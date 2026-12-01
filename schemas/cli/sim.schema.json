@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin sim --json startup output",
+  "type": "object",
+  "required": [
+    "listening",
+    "emulator"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "listening": {
+      "type": "string",
+      "pattern": "^.+:[0-9]+$"
+    },
+    "emulator": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

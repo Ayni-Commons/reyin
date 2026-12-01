@@ -1,0 +1,482 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin print --json output",
+  "type": "array",
+  "items": {
+    "oneOf": [
+      {
+        "type": "object",
+        "required": [
+          "id",
+          "printer",
+          "state",
+          "title",
+          "labels_total",
+          "labels_sent",
+          "labels_confirmed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "printer": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processing",
+              "paused",
+              "reconnecting",
+              "held",
+              "completed",
+              "canceled",
+              "failed",
+              "timeout"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "labels_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "labels_sent": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "labels_confirmed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "kind"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "pause_reason": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "job_continues": {
+            "const": true
+          },
+          "options": {
+            "type": "object",
+            "description": "The print options the CLI sent, with unset fields omitted.",
+            "additionalProperties": false,
+            "properties": {
+              "labelMode": {
+                "type": "string"
+              },
+              "tearOffset": {
+                "type": "integer"
+              },
+              "mediaTracking": {
+                "type": "string"
+              },
+              "mediaTopOffset": {
+                "type": "integer"
+              },
+              "mediaLeftOffset": {
+                "type": "integer"
+              },
+              "darknessPct": {
+                "type": "integer"
+              },
+              "resolution": {
+                "type": "object",
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "integer"
+                  },
+                  "y": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "roll": {
+                "type": "object",
+                "properties": {
+                  "index": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "speedIpsX10": {
+                "type": "integer"
+              },
+              "mediaSize": {
+                "type": "object",
+                "required": [
+                  "width"
+                ],
+                "properties": {
+                  "width": {
+                    "type": "integer"
+                  },
+                  "length": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "printMethod": {
+                "type": "string"
+              },
+              "copies": {
+                "type": "integer"
+              },
+              "cutEvery": {
+                "type": "integer"
+              },
+              "dither": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "threshold"
+                    ],
+                    "properties": {
+                      "threshold": {
+                        "type": "object",
+                        "required": [
+                          "level"
+                        ],
+                        "properties": {
+                          "level": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "scaling": {
+                "type": "string"
+              },
+              "orientation": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "options"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "const": "submitted"
+          },
+          "options": {
+            "type": "object",
+            "description": "The print options the CLI sent, with unset fields omitted.",
+            "additionalProperties": false,
+            "properties": {
+              "labelMode": {
+                "type": "string"
+              },
+              "tearOffset": {
+                "type": "integer"
+              },
+              "mediaTracking": {
+                "type": "string"
+              },
+              "mediaTopOffset": {
+                "type": "integer"
+              },
+              "mediaLeftOffset": {
+                "type": "integer"
+              },
+              "darknessPct": {
+                "type": "integer"
+              },
+              "resolution": {
+                "type": "object",
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "integer"
+                  },
+                  "y": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "roll": {
+                "type": "object",
+                "properties": {
+                  "index": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "speedIpsX10": {
+                "type": "integer"
+              },
+              "mediaSize": {
+                "type": "object",
+                "required": [
+                  "width"
+                ],
+                "properties": {
+                  "width": {
+                    "type": "integer"
+                  },
+                  "length": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "printMethod": {
+                "type": "string"
+              },
+              "copies": {
+                "type": "integer"
+              },
+              "cutEvery": {
+                "type": "integer"
+              },
+              "dither": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "threshold"
+                    ],
+                    "properties": {
+                      "threshold": {
+                        "type": "object",
+                        "required": [
+                          "level"
+                        ],
+                        "properties": {
+                          "level": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "scaling": {
+                "type": "string"
+              },
+              "orientation": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      {
+        "description": "The job-continues fallback emitted when the job snapshot could not be read at the wait deadline.",
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "job_continues"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "const": "timeout"
+          },
+          "job_continues": {
+            "const": true
+          },
+          "options": {
+            "type": "object",
+            "description": "The print options the CLI sent, with unset fields omitted.",
+            "additionalProperties": false,
+            "properties": {
+              "labelMode": {
+                "type": "string"
+              },
+              "tearOffset": {
+                "type": "integer"
+              },
+              "mediaTracking": {
+                "type": "string"
+              },
+              "mediaTopOffset": {
+                "type": "integer"
+              },
+              "mediaLeftOffset": {
+                "type": "integer"
+              },
+              "darknessPct": {
+                "type": "integer"
+              },
+              "resolution": {
+                "type": "object",
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "integer"
+                  },
+                  "y": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "roll": {
+                "type": "object",
+                "properties": {
+                  "index": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "speedIpsX10": {
+                "type": "integer"
+              },
+              "mediaSize": {
+                "type": "object",
+                "required": [
+                  "width"
+                ],
+                "properties": {
+                  "width": {
+                    "type": "integer"
+                  },
+                  "length": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "printMethod": {
+                "type": "string"
+              },
+              "copies": {
+                "type": "integer"
+              },
+              "cutEvery": {
+                "type": "integer"
+              },
+              "dither": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "threshold"
+                    ],
+                    "properties": {
+                      "threshold": {
+                        "type": "object",
+                        "required": [
+                          "level"
+                        ],
+                        "properties": {
+                          "level": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "scaling": {
+                "type": "string"
+              },
+              "orientation": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      {
+        "description": "A per-file submit failure: the file and the error, emitted instead of aborting the whole multi-file batch.",
+        "type": "object",
+        "required": ["file", "error"],
+        "additionalProperties": false,
+        "properties": {
+          "file": {"type": "string"},
+          "error": {
+            "type": "object",
+            "required": ["code", "kind", "message"],
+            "additionalProperties": false,
+            "properties": {
+              "code": {"type": "integer", "minimum": 0, "maximum": 255},
+              "kind": {"type": "string", "minLength": 1},
+              "message": {"type": "string"}
+            }
+          }
+        }
+      }
+    ]
+  }
+}

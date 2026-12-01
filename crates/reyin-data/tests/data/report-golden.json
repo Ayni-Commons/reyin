@@ -1,0 +1,25 @@
+{
+  "reportVersion": 1,
+  "rows": 2,
+  "valid": 1,
+  "withWarnings": 0,
+  "withErrors": 1,
+  "records": [
+    {
+      "index": 1,
+      "rowNo": 2,
+      "origin": { "index": 1, "line": 3, "sheet": null },
+      "status": "error",
+      "issues": [
+        { "code": "W-REC-WHITESPACE", "severity": "warning", "key": "name", "column": 0, "detail": null, "count": 1 },
+        { "code": "E-NUM-FORMAT", "severity": "error", "key": "qty", "column": 1, "detail": null, "count": 1 }
+      ]
+    }
+  ],
+  "byCode": { "E-NUM-FORMAT": 1, "W-REC-WHITESPACE": 1 },
+  "columns": [],
+  "unmappedColumns": [{ "column": 2, "header": "extra", "inferred": "text" }],
+  "missingRequired": [],
+  "tableDiagnostics": [],
+  "truncated": false
+}

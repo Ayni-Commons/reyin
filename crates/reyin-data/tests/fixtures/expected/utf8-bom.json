@@ -1,0 +1,107 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name",
+      "price",
+      "date"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "text",
+            "text": "Ana Example"
+          },
+          {
+            "kind": "text",
+            "text": "12.50"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-05"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "B-200"
+          },
+          {
+            "kind": "text",
+            "text": "ACME Test"
+          },
+          {
+            "kind": "text",
+            "text": "3.00"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-06"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 1,
+          "line": 3,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "C-300"
+          },
+          {
+            "kind": "text",
+            "text": "Cafe Example"
+          },
+          {
+            "kind": "text",
+            "text": "0.99"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-07"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 2,
+          "line": 4,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 125,
+      "encoding": "utf-8",
+      "format": "csv",
+      "name": null,
+      "sha256": "dc5d53ab387895042a6a613783f118e21d1fd7ee5dda38345c84a38f91b3e9da",
+      "sheet": null
+    }
+  }
+}

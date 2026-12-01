@@ -1,0 +1,20 @@
+schema_version = 1
+head_dots = 720
+dpi = 300
+
+# width_mm, printable_dots and verification are required. left_margin_dots is
+# optional because the standard requires it but does not document its values.
+[[media]]
+width_mm = 62
+printable_dots = 696
+verification = "verify"
+
+[[media]]
+width_mm = 29
+printable_dots = 306
+verification = "verify"
+
+[[media]]
+width_mm = 12
+printable_dots = 106
+verification = "verify"

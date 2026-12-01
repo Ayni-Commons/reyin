@@ -1,0 +1,21 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "t",
+  "name": "Étiquette 日本語 🏷",
+  "revision": 1,
+  "trigger": {
+    "kind": "manual"
+  },
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "set_variable",
+      "params": {
+        "name": "x",
+        "value": "Etiqueta de envio: Sao Paulo é 日本語 🏷 \"quoted\" back\\slash"
+      }
+    }
+  ],
+  "description": "café"
+}

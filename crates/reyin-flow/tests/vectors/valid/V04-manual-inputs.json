@@ -1,0 +1,29 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "t",
+  "name": "T",
+  "revision": 1,
+  "trigger": {
+    "kind": "manual",
+    "inputs": [
+      {
+        "name": "order_number"
+      },
+      {
+        "name": "note",
+        "default": "hi"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "set_variable",
+      "params": {
+        "name": "x",
+        "value": "{{ vars.order_number }}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+[package]
+name = "reyin-e2e-batch-automation"
+description = "End-to-end tests of batch and automation: a real control socket, a real webhook listener and a printer emulator (test-only)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Workspace-only test crate; never published. Its dependencies are path-only (versionless) like
+# `reyin-fixtures`, so they never reach a packaged manifest.
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+reyind = { path = "../../bins/reyind" }
+reyin = { path = "../../crates/reyin", features = ["sim", "flow", "hooks"] }
+reyin-batch = { path = "../../crates/reyin-batch", features = ["core"] }
+reyin-channel = { path = "../../crates/reyin-channel" }
+reyin-data = { path = "../../crates/reyin-data", default-features = false, features = ["csv", "json", "fs"] }
+reyin-driver-zpl = { path = "../../crates/reyin-driver-zpl" }
+reyin-flow = { path = "../../crates/reyin-flow" }
+reyin-hooks = { path = "../../crates/reyin-hooks", features = ["test-support"] }
+reyin-model = { workspace = true }
+base64 = "0.22"
+getrandom = "0.3"
+hmac = "0.12"
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+[target.'cfg(unix)'.dev-dependencies]
+# A pseudo-terminal for the scenarios that type a confirmation (safe API, no unsafe code; the
+# same features as the `reyin-cli` tests).
+rustix = { version = "1", default-features = false, features = ["std", "fs", "pty"] }
+
+[lints]
+workspace = true

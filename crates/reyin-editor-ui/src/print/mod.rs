@@ -1,0 +1,28 @@
+//! Print flow internals: the one-screen model, truthful result status, printer
+//! discovery, the per-printer settings, the send path and the print queue.
+//!
+//! The Print screen composes these; the modules are deliberately free of
+//! provider construction so they can be unit tested on the host.
+
+pub(crate) mod discovery;
+pub(crate) mod one;
+pub(crate) mod options;
+pub(crate) mod prefs;
+pub(crate) mod queue_drawer;
+pub(crate) mod realsize;
+pub(crate) mod recovery;
+pub(crate) mod send;
+pub(crate) mod status;
+pub(crate) mod wire;
+
+// The web build's queue owner: the browser storage and sending ports of
+// `reyin_editor_core::queue::WebQueue` (D2, P4). The desktop's owner is the core
+// queue, reached through the host, so this module is not compiled there.
+#[cfg(not(feature = "desktop"))]
+pub(crate) mod web_queue;
+
+#[cfg(feature = "desktop")]
+mod legacy;
+
+#[cfg(feature = "desktop")]
+pub use legacy::PrintPanel;

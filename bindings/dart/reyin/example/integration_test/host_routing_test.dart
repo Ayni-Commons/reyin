@@ -1,0 +1,123 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:reyin/src/api/errors.dart';
+import 'package:reyin/src/host.dart';
+import 'package:reyin/src/native.dart';
+
+/// Host-bridge routing regression (C2/H5/M3) on the device: no hardware needed.
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('host bridge routes nsd/ble/cancel methods', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('reyin-host-');
+    final channel = createManager(
+      jsonEncode({'dataDir': dir.path, 'mode': 'simulator'}),
+    );
+    final backend = PlatformHostBackend(channel);
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, (call) async {
+          calls.add(call);
+          return <String, dynamic>{};
+        });
+    try {
+      await backend.handle({
+        'op': 'nsd.register',
+        'registrationId': 1,
+        'instance': 'Reyin',
+        'serviceType': '_ipp._tcp.local.',
+        'subtypes': ['_print'],
+        'port': 8631,
+        'txt': [
+          ['ty', 'Reyin'],
+        ],
+      });
+      expect(calls.single.method, 'nsd.register');
+      await backend.handle({
+        'op': 'nsd.update',
+        'registrationId': 1,
+        'txt': [],
+      });
+      expect(calls.last.method, 'nsd.update');
+      await backend.handle({'op': 'nsd.unregister', 'registrationId': 1});
+      expect(calls.last.method, 'nsd.unregister');
+      await backend.handle({'op': 'scan', 'services': [], 'timeoutMs': 10});
+      expect(calls.last.method, 'ble.scan');
+      await backend.handle({
+        'op': 'write',
+        'connection': 1,
+        'characteristic': '0000ff01-0000-1000-8000-00805f9b34fb',
+        'data': base64Encode(List<int>.generate(400, (index) => index & 0xff)),
+        'withResponse': true,
+      });
+      expect(calls.last.arguments['data'], isA<String>());
+      await backend.cancel(3);
+      expect(calls.last.method, 'host.cancel');
+    } finally {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(hostChannel, null);
+      channel.free();
+      dir.deleteSync(recursive: true);
+    }
+  });
+
+  testWidgets('cancel is delivered while a registration is pending', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('reyin-host-');
+    final channel = createManager(
+      jsonEncode({'dataDir': dir.path, 'mode': 'simulator'}),
+    );
+    final backend = PlatformHostBackend(channel);
+    final calls = <MethodCall>[];
+    final started = Completer<void>();
+    final registration = Completer<Object?>();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, (call) async {
+          calls.add(call);
+          if (call.method == 'nsd.register') {
+            started.complete();
+            return registration.future;
+          }
+          if (call.method == 'host.cancel') {
+            if (!registration.isCompleted) {
+              registration.completeError(
+                PlatformException(code: 'E_TRANSPORT_TIMEOUT'),
+              );
+            }
+          }
+          return <String, dynamic>{};
+        });
+    try {
+      final pending = backend.handle({
+        'op': 'nsd.register',
+        'registrationId': 2,
+        'instance': 'Reyin',
+        'serviceType': '_ipp._tcp.local.',
+        'subtypes': <String>[],
+        'port': 8631,
+        'txt': <List<String>>[],
+      });
+      await started.future;
+      final settled = expectLater(pending, throwsA(isA<ReyinException>()));
+      await backend.cancel(2);
+      expect(calls.last.method, 'host.cancel');
+      expect(
+        registration.isCompleted,
+        isTrue,
+        reason: 'the platform must settle the pending result on cancel',
+      );
+      await settled;
+    } finally {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(hostChannel, null);
+      channel.free();
+      dir.deleteSync(recursive: true);
+    }
+  });
+}

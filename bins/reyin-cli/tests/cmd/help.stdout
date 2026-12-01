@@ -1,0 +1,40 @@
+Reyin printer tool
+
+Usage: reyin [OPTIONS] [COMMAND]
+
+Commands:
+  discover    Discover printers
+  add         Add a printer manually
+  forget      Remove a printer and its queued jobs
+  status      Show printer status
+  print       Print files
+  jobs        List jobs
+  job         Inspect or control a job
+  settings    Show or apply printer settings
+  calibrate   Calibrate a printer
+  identify    Identify a printer
+  setup       Inspect, list or apply printer setup without printing
+  render      Render a label document to a PNG preview
+  qr          Build a QR code, check that it fits and verify it
+  profile     List, show, validate, import or export device and media profiles
+  template    List, show or create documents from the built-in template catalog
+  serve       Run a foreground IPP server (optionally with the sync hub)
+  daemon      Query a running reyind over its local control socket
+  automation  The daemon's automation kill switch (talks to a running reyind)
+  hooks       Inbound webhooks and their connections (talks to a running reyind)
+  flow        Flows: import, approve, enable, run and follow them (talks to a running reyind)
+  inbox       The inbox for files the service-user daemon reads (Linux, service mode)
+  sim         Run a standalone TCP printer simulator on the simulator
+  batch       Print one label per row of a data file
+  help        Print this message or the help of the given subcommand(s)
+
+Options:
+      --json                Machine output: one JSON document per command
+      --data-dir <DIR>      Data directory for the journal, spool and profiles
+      --control-dir <DIR>   Service-user mode (Linux): the control directory of a daemon that runs as the account `reyin`, usually /run/reyin. Also read from REYIN_CONTROL_DIR; this flag wins. Never detected and never a fall back. The commands that talk to the daemon use it, and so does `inbox put`, which only uses it to check the service account and group and sends no request
+      --sim                 Use the in-process simulator instead of hardware
+      --sim-fault <SPEC>    Simulator fault, repeatable: paper-out-after-labels=N, stall-at-bytes=N, unplug-at-bytes=N[,replug-after-ms=N][,new-port], cover-open-at-bytes=N,duration-ms=N, power-cycle-at-bytes=N,off-for-ms=N, ribbon-out-after-labels=N, slow-link=BYTES_PER_SEC, drop-replies=0.0..=1.0
+      --log-level <FILTER>  Logging filter on stderr (default: warn, or RUST_LOG)
+      --no-color            Disable ANSI colors in logs (also honors NO_COLOR)
+  -h, --help                Print help
+  -V, --version             Print version

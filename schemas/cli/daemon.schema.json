@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin daemon --json output (JSON-RPC result)",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "version",
+        "mode",
+        "data_dir",
+        "printers",
+        "queues",
+        "ipp_addrs",
+        "hub_addrs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "data_dir": {
+          "type": "string"
+        },
+        "printers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "queues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "slug"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "ipp_addrs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hub_addrs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "token_required": {
+          "type": "boolean"
+        },
+        "batches": {
+          "type": "object",
+          "required": [
+            "active",
+            "paused"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "active": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "paused": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "automation": {
+          "type": "object",
+          "required": [
+            "paused",
+            "quarantined",
+            "connections",
+            "listening",
+            "queued_runs"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "paused": {
+              "type": "boolean"
+            },
+            "quarantined": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "connections": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "listening": {
+              "type": "boolean"
+            },
+            "queued_runs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "local_notices": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pollers": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "schedules": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "profile",
+          "state",
+          "needs_setup"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "minLength": 1
+          },
+          "needs_setup": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "printer",
+        "shared"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "printer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shared": {
+          "type": "boolean"
+        }
+      }
+    }
+  ]
+}

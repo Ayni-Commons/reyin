@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin flow list --json output",
+  "type": "object",
+  "required": [
+    "flows",
+    "next_cursor"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "flows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "flow_id",
+          "name",
+          "revision",
+          "enabled",
+          "updated_at",
+          "triggers",
+          "held",
+          "approved",
+          "state"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "flow_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "updated_at": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "triggers": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "held": {
+            "type": "boolean"
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "active_revision",
+              "imported_inactive"
+            ]
+          }
+        }
+      }
+    },
+    "next_cursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

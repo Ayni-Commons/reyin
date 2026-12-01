@@ -1,0 +1,1171 @@
+{
+ "note": "Vectors of the webhook verification standard, section 7; secrets are raw text, shorter than the store policy allows, so they run below it.",
+ "cases": [
+  {
+   "id": "SW-1",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "accept",
+   "matched": "current",
+   "delivery_id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+   "id_signed": true
+  },
+  {
+   "id": "SW-2",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232315}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Mismatch"
+  },
+  {
+   "id": "SW-3",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,hK4CWvngkaAwjY1pABLuUbOIkEJjW9tAapq1no4ojG0= v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "accept",
+   "matched": "current"
+  },
+  {
+   "id": "SW-4",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,hK4CWvngkaAwjY1pABLuUbOIkEJjW9tAapq1no4ojG0="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Mismatch"
+  },
+  {
+   "id": "SW-4b",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+    "whsec_MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,hK4CWvngkaAwjY1pABLuUbOIkEJjW9tAapq1no4ojG0="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "accept",
+   "matched": "previous"
+  },
+  {
+   "id": "SW-5",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265630,
+   "expect": "accept"
+  },
+  {
+   "id": "SW-6",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265631,
+   "expect": "reject",
+   "error": "TimestampOutOfWindow"
+  },
+  {
+   "id": "SW-7",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265029,
+   "expect": "reject",
+   "error": "TimestampOutOfWindow"
+  },
+  {
+   "id": "SW-8.0",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330.5"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "SW-8.1",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "+1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "SW-8.2",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     " 1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "SW-8.3",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "0x60"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "SW-8.4",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     ""
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "SW-8.5",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1111111111111111111111111"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "SW-9",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1a,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Mismatch"
+  },
+  {
+   "id": "SW-10.31",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Mismatch"
+  },
+  {
+   "id": "SW-10.33",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Mismatch"
+  },
+  {
+   "id": "SW-11",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= v1,AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE= v1,AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI= v1,AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM= v1,BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ= v1,BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU= v1,BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY= v1,BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "TooManyCandidates"
+  },
+  {
+   "id": "SW-12",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "MissingHeader"
+  },
+  {
+   "id": "SW-13.dup",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "SW-14.cap",
+   "scheme": {
+    "scheme": "standard_webhooks"
+   },
+   "secrets": [
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+   ],
+   "headers": [
+    [
+     "webhook-signature",
+     "v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    [
+     "webhook-timestamp",
+     "1614265330"
+    ],
+    [
+     "webhook-id",
+     "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ]
+   ],
+   "body": "{\"test\": 2432232314}",
+   "now": 1614265330,
+   "expect": "reject",
+   "error": "TooLarge"
+  },
+  {
+   "id": "SH-1",
+   "scheme": {
+    "scheme": "shopify"
+   },
+   "secrets": [
+    "hush"
+   ],
+   "headers": [
+    [
+     "X-Shopify-Hmac-Sha256",
+     "D0UMXmhjwBRi4y66TmhJrDlhQABD7zI2fm3p6/QLMo8="
+    ],
+    [
+     "X-Shopify-Webhook-Id",
+     "A"
+    ]
+   ],
+   "body": "{\"id\":820982911946154508,\"email\":\"jon@example.com\"}",
+   "now": 0,
+   "expect": "accept",
+   "delivery_id": "A",
+   "id_signed": false
+  },
+  {
+   "id": "SH-2",
+   "scheme": {
+    "scheme": "shopify"
+   },
+   "secrets": [
+    "hush"
+   ],
+   "headers": [
+    [
+     "x-shopify-hmac-sha256",
+     "D0UMXmhjwBRi4y66TmhJrDlhQABD7zI2fm3p6/QLMo8="
+    ]
+   ],
+   "body": "{\"id\":820982911946154508,\"email\":\"jon@example.com\"}",
+   "now": 0,
+   "expect": "accept"
+  },
+  {
+   "id": "SH-3",
+   "scheme": {
+    "scheme": "shopify"
+   },
+   "secrets": [
+    "hush"
+   ],
+   "headers": [
+    [
+     "X-Shopify-Hmac-Sha256",
+     "D0UMXmhjwBRi4y66TmhJrDlhQABD7zI2fm3p6/QLMo8="
+    ]
+   ],
+   "body": "{\"id\":820982911946154508, \"email\":\"jon@example.com\"}",
+   "now": 0,
+   "expect": "reject",
+   "error": "Mismatch"
+  },
+  {
+   "id": "SH-4",
+   "scheme": {
+    "scheme": "shopify"
+   },
+   "secrets": [
+    "hush2"
+   ],
+   "headers": [
+    [
+     "X-Shopify-Hmac-Sha256",
+     "D0UMXmhjwBRi4y66TmhJrDlhQABD7zI2fm3p6/QLMo8="
+    ]
+   ],
+   "body": "{\"id\":820982911946154508,\"email\":\"jon@example.com\"}",
+   "now": 0,
+   "expect": "reject",
+   "error": "Mismatch"
+  },
+  {
+   "id": "SH-5",
+   "scheme": {
+    "scheme": "shopify"
+   },
+   "secrets": [
+    "hush"
+   ],
+   "headers": [
+    [
+     "X-Shopify-Hmac-Sha256",
+     "D0UMXmhjwBRi4y66TmhJrDlhQABD7zI2fm3p6/QLMo8"
+    ]
+   ],
+   "body": "{\"id\":820982911946154508,\"email\":\"jon@example.com\"}",
+   "now": 0,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "SH-6",
+   "scheme": {
+    "scheme": "shopify"
+   },
+   "secrets": [
+    "hush"
+   ],
+   "headers": [
+    [
+     "X-Shopify-Hmac-Sha256",
+     "0f450c5e6863c01462e32eba4e6849ac3961400043ef32367e6de9ebf40b328f"
+    ]
+   ],
+   "body": "{\"id\":820982911946154508,\"email\":\"jon@example.com\"}",
+   "now": 0,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "SH-7",
+   "scheme": {
+    "scheme": "shopify"
+   },
+   "secrets": [
+    "hush"
+   ],
+   "headers": [
+    [
+     "X-Shopify-Hmac-Sha256",
+     "Knm8rWjeSXNIt2H0AOMT7DQ8/YSy8sQi/pEjbuUmGMs="
+    ]
+   ],
+   "body": "",
+   "now": 0,
+   "expect": "accept"
+  },
+  {
+   "id": "SH-8",
+   "scheme": {
+    "scheme": "shopify"
+   },
+   "secrets": [
+    "hush"
+   ],
+   "headers": [
+    [
+     "X-Shopify-Hmac-Sha256",
+     "D0UMXmhjwBRi4y66TmhJrDlhQABD7zI2fm3p6/QLMo8="
+    ],
+    [
+     "X-Shopify-Hmac-Sha256",
+     "D0UMXmhjwBRi4y66TmhJrDlhQABD7zI2fm3p6/QLMo8="
+    ]
+   ],
+   "body": "{\"id\":820982911946154508,\"email\":\"jon@example.com\"}",
+   "now": 0,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "SH-9",
+   "scheme": {
+    "scheme": "shopify"
+   },
+   "secrets": [
+    "hush"
+   ],
+   "headers": [],
+   "body": "{\"id\":820982911946154508,\"email\":\"jon@example.com\"}",
+   "now": 0,
+   "expect": "reject",
+   "error": "MissingHeader"
+  },
+  {
+   "id": "SH-10.tabs",
+   "scheme": {
+    "scheme": "shopify"
+   },
+   "secrets": [
+    "hush"
+   ],
+   "headers": [
+    [
+     "X-Shopify-Hmac-Sha256",
+     "\t D0UMXmhjwBRi4y66TmhJrDlhQABD7zI2fm3p6/QLMo8= \t"
+    ]
+   ],
+   "body": "{\"id\":820982911946154508,\"email\":\"jon@example.com\"}",
+   "now": 0,
+   "expect": "accept"
+  },
+  {
+   "id": "SH-11.timestamp-ignored",
+   "scheme": {
+    "scheme": "shopify"
+   },
+   "secrets": [
+    "hush"
+   ],
+   "headers": [
+    [
+     "X-Shopify-Hmac-Sha256",
+     "D0UMXmhjwBRi4y66TmhJrDlhQABD7zI2fm3p6/QLMo8="
+    ],
+    [
+     "X-Shopify-Triggered-At",
+     "1999-01-01T00:00:00Z"
+    ]
+   ],
+   "body": "{\"id\":820982911946154508,\"email\":\"jon@example.com\"}",
+   "now": 4000000000,
+   "expect": "accept"
+  },
+  {
+   "id": "WC-1",
+   "scheme": {
+    "scheme": "woocommerce"
+   },
+   "secrets": [
+    "woo-secret"
+   ],
+   "headers": [
+    [
+     "X-WC-Webhook-Signature",
+     "S0g5m+VMPhwuLo+x2434p+osi6bS8qxoGOYbEUDY3OQ="
+    ]
+   ],
+   "body": "{\"id\":727,\"status\":\"processing\",\"total\":\"20.00\"}",
+   "now": 0,
+   "expect": "accept",
+   "delivery_id": null,
+   "id_signed": false
+  },
+  {
+   "id": "WC-4",
+   "scheme": {
+    "scheme": "woocommerce"
+   },
+   "secrets": [
+    "woo-secret"
+   ],
+   "headers": [
+    [
+     "X-WC-Webhook-Signature",
+     "S0g5m+VMPhwuLo+x2434p+osi6bS8qxoGOYbEUDY3OQ="
+    ]
+   ],
+   "body": "{\"id\":727,\"status\":\"processing\",\"total\":\"20.00\" }",
+   "now": 0,
+   "expect": "reject",
+   "error": "Mismatch"
+  },
+  {
+   "id": "GH-1",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig"
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "f1717898a90897bd38e46adebc2487468debd3a5494a57f0cbbd40583b596aae"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 0,
+   "expect": "accept"
+  },
+  {
+   "id": "GH-1.upper",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig"
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "F1717898A90897BD38E46ADEBC2487468DEBD3A5494A57F0CBBD40583B596AAE"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 0,
+   "expect": "accept"
+  },
+  {
+   "id": "GH-2",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "prefix": "sha256="
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "sha256=f1717898a90897bd38e46adebc2487468debd3a5494a57f0cbbd40583b596aae"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 0,
+   "expect": "accept"
+  },
+  {
+   "id": "GH-2.noprefix",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "prefix": "sha256="
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "f1717898a90897bd38e46adebc2487468debd3a5494a57f0cbbd40583b596aae"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 0,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "GH-2.case",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "prefix": "sha256="
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "SHA256=f1717898a90897bd38e46adebc2487468debd3a5494a57f0cbbd40583b596aae"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 0,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "GH-3",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "format": "key_value",
+    "timestamp_key": "t",
+    "signature_key": "v1",
+    "signed_parts": [
+     "timestamp",
+     "body"
+    ]
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "t=1700000000,v1=17c36718d686a070db5f523ce4641e4fcbfe80188937bd2c9fb83b8264b2b2ac"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 1700000100,
+   "expect": "accept",
+   "timestamp": 1700000000
+  },
+  {
+   "id": "GH-3b",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "format": "key_value",
+    "timestamp_key": "t",
+    "signature_key": "v1",
+    "signed_parts": [
+     "timestamp",
+     "body"
+    ]
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "t=1700000000,v1=17c36718d686a070db5f523ce4641e4fcbfe80188937bd2c9fb83b8264b2b2ac"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 1700000301,
+   "expect": "reject",
+   "error": "TimestampOutOfWindow"
+  },
+  {
+   "id": "GH-3c",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "format": "key_value",
+    "timestamp_key": "t",
+    "signature_key": "v1",
+    "signed_parts": [
+     "timestamp",
+     "body"
+    ]
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "t=1700000000,v1=0000000000000000000000000000000000000000000000000000000000000000,v1=17c36718d686a070db5f523ce4641e4fcbfe80188937bd2c9fb83b8264b2b2ac"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 1700000100,
+   "expect": "accept"
+  },
+  {
+   "id": "GH-3d",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "format": "key_value",
+    "timestamp_key": "t",
+    "signature_key": "v1",
+    "signed_parts": [
+     "timestamp",
+     "body"
+    ]
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "v1=17c36718d686a070db5f523ce4641e4fcbfe80188937bd2c9fb83b8264b2b2ac"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 1700000100,
+   "expect": "reject",
+   "error": "MissingHeader"
+  },
+  {
+   "id": "GH-3e.dupt",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "format": "key_value",
+    "timestamp_key": "t",
+    "signature_key": "v1",
+    "signed_parts": [
+     "timestamp",
+     "body"
+    ]
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "t=1700000000,t=1700000001,v1=17c36718d686a070db5f523ce4641e4fcbfe80188937bd2c9fb83b8264b2b2ac"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 1700000100,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "GH-4",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "encoding": "base64url_nopad"
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "8XF4mKkIl7045GrevCSHRo3r06VJSlfwy71AWDtZaq4"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 0,
+   "expect": "accept"
+  },
+  {
+   "id": "GH-4.pad",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "encoding": "base64url_nopad"
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "8XF4mKkIl7045GrevCSHRo3r06VJSlfwy71AWDtZaq4="
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 0,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "GH-5",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "algorithm": "sha512"
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "95dc3e800e84d1ddf438beef13aad03752f9e07931eab49e99d686a655bab31411ddce13959633bcaa25b59d8d6d5dc19d8de92db72c733f970acff58aca64e3"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 0,
+   "expect": "accept"
+  },
+  {
+   "id": "GH-5.wrong-len",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "algorithm": "sha512"
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "f1717898a90897bd38e46adebc2487468debd3a5494a57f0cbbd40583b596aae"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 0,
+   "expect": "reject",
+   "error": "Malformed"
+  },
+  {
+   "id": "GH-7.signed-id",
+   "scheme": {
+    "scheme": "hmac",
+    "signature_header": "X-Sig",
+    "signed_parts": [
+     "id",
+     "body"
+    ],
+    "id_header": "X-Id"
+   },
+   "secrets": [
+    "generic-secret"
+   ],
+   "headers": [
+    [
+     "X-Sig",
+     "0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    [
+     "X-Id",
+     "e1"
+    ]
+   ],
+   "body": "{\"event\":\"order.paid\",\"id\":\"evt_1\"}",
+   "now": 0,
+   "expect": "reject",
+   "error": "Mismatch"
+  }
+ ]
+}

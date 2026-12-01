@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "E-ENC-UNSUPPORTED",
+    "message": "E-ENC-UNSUPPORTED: UTF-16 JSON is not supported"
+  }
+}

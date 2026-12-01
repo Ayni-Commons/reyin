@@ -1,0 +1,12 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -222,7 +222,8 @@
+ version = "0.2"
+ 
+ [dependencies.paste]
+-version = "1.0"
++package = "pastey"
++version = "=0.2.3"
+ 
+ [dependencies.profiling]
+ version = "1"

@@ -1,0 +1,7 @@
+# An unknown printer is exit 2 with a JSON error object.
+bin.name = "reyin"
+args = ["--sim", "--data-dir", "./data", "--json", "settings", "nope"]
+status = { code = 2 }
+
+[fs]
+sandbox = true

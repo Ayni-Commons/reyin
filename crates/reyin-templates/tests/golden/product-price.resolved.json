@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "product-price",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 35000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "product",
+      "kind": {
+        "type": "text",
+        "maxLen": 50
+      },
+      "label": "Product",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "price",
+      "kind": {
+        "type": "number",
+        "pattern": "#,##0.00"
+      },
+      "label": "Price",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "sku",
+      "kind": {
+        "type": "text",
+        "maxLen": 10
+      },
+      "label": "SKU (at most 10 characters fit the barcode)",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "promo",
+      "kind": {
+        "type": "boolean"
+      },
+      "label": "Promo",
+      "required": false,
+      "default": null
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "price-line",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 45000,
+        "h": 10000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "8.99",
+      "font": null,
+      "sizePt": 20.0,
+      "weight": 700,
+      "italic": false,
+      "align": "right",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "promo-flag",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 20000,
+        "h": 6000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": "promo",
+      "text": "PROMO",
+      "font": null,
+      "sizePt": 9.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "product-line",
+      "frame": {
+        "x": 2540,
+        "y": 13000,
+        "w": 45000,
+        "h": 8000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Organic Arabica 250 g",
+      "font": null,
+      "sizePt": 10.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "barcode",
+      "id": "sku-barcode",
+      "frame": {
+        "x": 2540,
+        "y": 22000,
+        "w": 44000,
+        "h": 8000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "symbology": "code128",
+      "data": "SKU-100234",
+      "moduleUm": 254,
+      "heightUm": 8000,
+      "humanReadable": "none",
+      "checkDigit": false,
+      "gs1": false
+    }
+  ],
+  "printDefaults": {
+    "labelMode": null,
+    "tearOffset": null,
+    "mediaTracking": null,
+    "mediaTopOffset": null,
+    "mediaLeftOffset": null,
+    "darknessPct": null,
+    "resolution": null,
+    "roll": null,
+    "speedIpsX10": null,
+    "mediaSize": null,
+    "printMethod": null,
+    "copies": null,
+    "cutEvery": null,
+    "dither": null,
+    "scaling": null,
+    "orientation": null
+  },
+  "lengthMode": {
+    "mode": "fixed"
+  },
+  "repeat": null,
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

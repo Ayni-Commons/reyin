@@ -1,0 +1,165 @@
+//! The one send path: a rendered label to the chosen target. The Print screen
+//! and the print queue both call [`send`], so a queued job leaves the app
+//! exactly as a single print does (same picture, same size, same adjustments).
+//!
+//! A job with several copies is the same single-label job sent again, one after
+//! another: the bytes of each copy are those of a one-copy print.
+//!
+//! On the desktop every send first waits for running printer searches to end
+//! and then holds the transports until it returns (`print::wire`).
+
+use crate::print::options::{Adjust, PrintTransport};
+use crate::print::status::{SendOrigin, SendOutcome, SendResult};
+
+/// The Simulator's choice value.
+pub(crate) const SIM: &str = "sim";
+
+/// Where the chosen target sends the job, for real headings.
+pub(crate) fn origin_of(choice: &str) -> SendOrigin {
+    #[cfg(feature = "desktop")]
+    {
+        if choice == SIM {
+            SendOrigin::Simulator
+        } else {
+            SendOrigin::Printer
+        }
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        if crate::raster_job::profile_of_choice(choice).is_some() {
+            SendOrigin::Printer
+        } else {
+            SendOrigin::Server
+        }
+    }
+}
+
+/// How the chosen target receives the job, for the options support rules.
+pub(crate) fn transport_of(choice: &str) -> PrintTransport {
+    #[cfg(feature = "desktop")]
+    {
+        let _ = choice;
+        PrintTransport::Desktop
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        if crate::raster_job::profile_of_choice(choice).is_some() {
+            PrintTransport::WebUsb
+        } else {
+            PrintTransport::WebServer
+        }
+    }
+}
+
+/// Whether the choice is a web print server (the browser build only).
+pub(crate) fn is_server(choice: &str) -> bool {
+    !cfg!(feature = "desktop") && origin_of(choice) == SendOrigin::Server
+}
+
+// ---- Desktop: real printers + the simulator -------------------------------------------------
+
+/// Send one rendered label to `target`.
+#[cfg(feature = "desktop")]
+pub(crate) async fn send(
+    target: String,
+    png: Vec<u8>,
+    w: i32,
+    l: i32,
+    adjust: Adjust,
+) -> Result<SendResult, String> {
+    // Every copy of every job comes through here: wait until no printer search
+    // is using the transports, then own them until this copy returns.
+    if !crate::print::wire::wait_for_searches().await {
+        return Err(crate::print::wire::SEARCH_DID_NOT_END.to_string());
+    }
+    let sending = crate::print::wire::SendInFlight::start();
+    tokio::task::spawn_blocking(move || {
+        let _sending = sending;
+        if target == SIM {
+            if !cfg!(debug_assertions) {
+                return Err("The simulator is only available in development builds.".into());
+            }
+            reyin_fake::print_to_fake(&png).map_err(|e| e.to_string())?;
+            Ok(SendResult {
+                origin: SendOrigin::Simulator,
+                outcome: SendOutcome::Sent {
+                    detail: "Sent to the simulator. No real printer was used.".to_string(),
+                },
+            })
+        } else {
+            let outcome = crate::real_print::print(&target, &png, w, l, adjust)?;
+            Ok(crate::print::status::from_outcome(&outcome))
+        }
+    })
+    .await
+    .map_err(|e| format!("print task failed: {e}"))?
+}
+
+// ---- Web: WebUSB or a print server ----------------------------------------------------------
+
+/// Send one rendered label to `target`.
+#[cfg(not(feature = "desktop"))]
+pub(crate) async fn send(
+    target: String,
+    png: Vec<u8>,
+    w: i32,
+    l: i32,
+    adjust: Adjust,
+    usb: Option<&crate::web_print::UsbSelection>,
+) -> Result<SendResult, String> {
+    if let Some(profile) = crate::raster_job::profile_of_choice(&target) {
+        let detail = crate::web_print::print_usb(usb, profile, &png, w, l, adjust).await?;
+        return Ok(SendResult {
+            origin: SendOrigin::Printer,
+            outcome: SendOutcome::Sent { detail },
+        });
+    }
+    let endpoint = crate::web_print::print_endpoint(&target).ok_or_else(|| {
+        "Press Choose a printer, or enter a print server address under Advanced.".to_string()
+    })?;
+    let state = crate::web_print::post_png(&endpoint, &png).await?;
+    Ok(SendResult {
+        origin: SendOrigin::Server,
+        outcome: SendOutcome::Reported {
+            detail: if state.is_empty() {
+                "The print server accepted the label.".to_string()
+            } else {
+                format!("The print server reported: {state}.")
+            },
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn a_simulator_target_has_a_simulator_origin() {
+        assert_eq!(origin_of("sim"), SendOrigin::Simulator);
+        assert_eq!(origin_of("n|usb:1"), SendOrigin::Printer);
+        assert!(!is_server("n|usb:1"));
+    }
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn the_send_waits_for_searches_before_it_touches_the_transports() {
+        let source = include_str!("send.rs");
+        let start = source.find("pub(crate) async fn send(").expect("send");
+        let body = &source[start..];
+        let wait = body.find("wait_for_searches().await").expect("wait");
+        let own = body.find("SendInFlight::start()").expect("own");
+        let blocking = body.find("spawn_blocking").expect("blocking");
+        assert!(wait < own && own < blocking);
+        // Nothing awaits between "the searches ended" and "this send owns them".
+        assert!(!body[wait + 25..own].contains(".await"));
+    }
+
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn a_server_target_has_a_server_origin() {
+        assert_eq!(origin_of("http://127.0.0.1:8632"), SendOrigin::Server);
+        assert!(is_server("http://127.0.0.1:8632"));
+    }
+}

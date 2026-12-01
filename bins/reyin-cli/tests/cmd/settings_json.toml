@@ -1,0 +1,17 @@
+# settings --json applies darkness and shows the applied layer.
+bin.name = "reyin"
+args = [
+  "--sim",
+  "--data-dir",
+  "./data",
+  "--json",
+  "settings",
+  "usb-printer-cli-sim",
+  "--media",
+  "4x6",
+  "--darkness",
+  "60",
+]
+
+[fs]
+sandbox = true

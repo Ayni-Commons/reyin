@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Reyin</title>
+    <!-- The dx build tool writes its configured title wherever its placeholder
+         stands. When a page has no placeholder it adds that title to the end of
+         the title element instead, and its default is the framework's own name,
+         which gave "Reyindioxus | ..." in the tab. The placeholder is kept here,
+         in a comment, so the title above stays as written: {app_title} -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2064%2064%27%20width%3D%2764%27%20height%3D%2764%27%3E%3Cstyle%3E.d%7Bdisplay%3Anone%7D%40media%20%28prefers-color-scheme%3Adark%29%7B.l%7Bdisplay%3Anone%7D.d%7Bdisplay%3Ainline%7D%7D%3C%2Fstyle%3E%3Cg%20class%3D%27l%27%20transform%3D%27scale%280.0625%29%27%3E%3Crect%20x%3D%2716%27%20y%3D%2716%27%20width%3D%27992%27%20height%3D%27992%27%20rx%3D%27214%27%20fill%3D%27%23F6F4ED%27%20stroke%3D%27%23B9BDB2%27%20stroke-width%3D%2732%27%2F%3E%3Cpath%20d%3D%27M234%2C222%20H790%20A104%20104%200%200%201%20894%2C326%20V502%20L594%2C802%20H234%20A104%20104%200%200%201%20130%2C698%20V326%20A104%20104%200%200%201%20234%2C222%20Z%27%20fill%3D%27%2320241F%27%2F%3E%3Cpath%20d%3D%27M594%2C802%20L894%2C502%20H654%20A60%2060%200%200%200%20594%2C562%20Z%27%20fill%3D%27%23C23B22%27%2F%3E%3C%2Fg%3E%3Cg%20class%3D%27d%27%20transform%3D%27scale%280.0625%29%27%3E%3Crect%20x%3D%273%27%20y%3D%273%27%20width%3D%271018%27%20height%3D%271018%27%20rx%3D%27230%27%20fill%3D%27%2320241F%27%2F%3E%3Cpath%20d%3D%27M234%2C222%20H790%20A104%20104%200%200%201%20894%2C326%20V502%20L594%2C802%20H234%20A104%20104%200%200%201%20130%2C698%20V326%20A104%20104%200%200%201%20234%2C222%20Z%27%20fill%3D%27%23F6F4ED%27%2F%3E%3Cpath%20d%3D%27M594%2C802%20L894%2C502%20H654%20A60%2060%200%200%200%20594%2C562%20Z%27%20fill%3D%27%23CB3E24%27%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+    <link rel="icon" href="/favicon.ico" sizes="48x48">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+    <link rel="mask-icon" href="/safari-pinned-tab.svg" color="#C23B22">
+    <meta name="theme-color" content="#16171A">
+    <script>
+      /* Ink & Paper theme: set data-theme before the app and its CSS
+         load, so a dark-preferring system never flashes a light screen. The app
+         keeps the same attribute in step afterwards (ui/tokens.rs). */
+      (function () {
+        try {
+          var stored = localStorage.getItem('reyin.theme');
+          var choice = stored === 'light' || stored === 'dark' ? stored : 'system';
+          var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved = choice === 'system' ? (dark ? 'dark' : 'light') : choice;
+          document.documentElement.setAttribute('data-theme', resolved);
+          var style = (localStorage.getItem('reyin.dark-style') || '').trim().toLowerCase();
+          if (style === 'midnight' || style === 'charcoal' || style === 'ink') {
+            document.documentElement.setAttribute('data-dark-style', style);
+          }
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="main"></div>
+  </body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin flow run|confirm-run|cancel|resolve --json output",
+  "type": "object",
+  "required": [
+    "run_id",
+    "state",
+    "seq"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "state": {
+      "type": "string",
+      "minLength": 1
+    },
+    "seq": {
+      "type": "integer"
+    },
+    "batches_untouched": {
+      "type": "boolean"
+    },
+    "idempotent_replay": {
+      "type": "boolean"
+    }
+  }
+}

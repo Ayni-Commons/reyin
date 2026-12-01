@@ -1,0 +1,7 @@
+{
+  "recipient": "Grace Hopper\n34 Cobol Court\nArlington VA 22201",
+  "order_no": "ORD-2026-010733",
+  "service": "standard",
+  "fragile": false,
+  "tracking_url": "https://track.example.com/ORD-2026-010733"
+}

@@ -1,0 +1,6 @@
+# status --json against the simulator.
+bin.name = "reyin"
+args = ["--sim", "--data-dir", "./data", "--json", "status"]
+
+[fs]
+sandbox = true

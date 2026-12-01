@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin profile import --json success output",
+  "type": "object",
+  "required": [
+    "imported",
+    "ok"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "imported": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ok": {
+      "const": true
+    }
+  }
+}

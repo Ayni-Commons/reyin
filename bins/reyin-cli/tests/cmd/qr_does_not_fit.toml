@@ -1,0 +1,19 @@
+# A payload that does not fit exits 6 with a machine-readable error.
+bin.name = "reyin"
+args = [
+  "--sim",
+  "--data-dir",
+  "./data",
+  "--json",
+  "qr",
+  "text",
+  "text=This payload is deliberately far too long to fit into a ten millimetre symbol.",
+  "--size",
+  "10mm",
+  "--dpi",
+  "203",
+]
+status = { code = 6 }
+
+[fs]
+sandbox = true

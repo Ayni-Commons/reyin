@@ -1,0 +1,58 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "qty",
+      "price",
+      "exp",
+      "neg"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "number",
+            "text": "9007199254740993"
+          },
+          {
+            "kind": "number",
+            "text": "1.10"
+          },
+          {
+            "kind": "number",
+            "text": "1E+2"
+          },
+          {
+            "kind": "number",
+            "text": "-0"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 1,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 74,
+      "encoding": "utf-8",
+      "format": "json",
+      "name": null,
+      "sha256": "ba85865a12147e14fbf3fe9088afd413cfdad39987f33ccd34b1131fd9ebda32",
+      "sheet": null
+    }
+  }
+}

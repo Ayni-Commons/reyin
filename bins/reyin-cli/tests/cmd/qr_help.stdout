@@ -1,0 +1,22 @@
+Build a QR code, check that it fits and verify it
+
+Usage: reyin qr [OPTIONS] <FORMAT> [KEY=VALUE]...
+
+Arguments:
+  <FORMAT>        Payload format: url, text, wifi, vcard, mecard, email, phone, sms, whatsapp, geo, event, pix, epc, crypto, app-store, gs1-digital-link, raw
+  [KEY=VALUE]...  Payload fields; repeated keys become arrays, object/array values are JSON
+
+Options:
+      --json                Machine output: one JSON document per command
+      --size <SIZE>         Square label area, e.g. 25mm (default: 25mm)
+      --data-dir <DIR>      Data directory for the journal, spool and profiles
+      --dpi <DPI>           Resolution (default: 203)
+      --control-dir <DIR>   Service-user mode (Linux): the control directory of a daemon that runs as the account `reyin`, usually /run/reyin. Also read from REYIN_CONTROL_DIR; this flag wins. Never detected and never a fall back. The commands that talk to the daemon use it, and so does `inbox put`, which only uses it to check the service account and group and sends no request
+      --ecc <LEVEL>         Error correction: L, M, Q or H (default: M; L gives the smallest symbol but may not scan reliably)
+      --out <OUT.svg|.png>  Write the symbol as SVG or PNG (by extension)
+      --sim                 Use the in-process simulator instead of hardware
+      --check               Verify the rendered symbol decodes, including ±1 dot of print growth
+      --sim-fault <SPEC>    Simulator fault, repeatable: paper-out-after-labels=N, stall-at-bytes=N, unplug-at-bytes=N[,replug-after-ms=N][,new-port], cover-open-at-bytes=N,duration-ms=N, power-cycle-at-bytes=N,off-for-ms=N, ribbon-out-after-labels=N, slow-link=BYTES_PER_SEC, drop-replies=0.0..=1.0
+      --log-level <FILTER>  Logging filter on stderr (default: warn, or RUST_LOG)
+      --no-color            Disable ANSI colors in logs (also honors NO_COLOR)
+  -h, --help                Print help

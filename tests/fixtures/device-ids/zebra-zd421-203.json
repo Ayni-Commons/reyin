@@ -1,0 +1,8 @@
+{
+  "usb_vid": 2655,
+  "usb_pid": 385,
+  "ieee1284": "MFG:Zebra Technologies;CMD:ZPL;MDL:ZTC ZD421-203dpi;",
+  "bt_name": "ZD421",
+  "ble_services": [],
+  "serial": null
+}

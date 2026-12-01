@@ -1,0 +1,91 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 1,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "B-200"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 1,
+          "line": 2,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "empty",
+            "text": ""
+          }
+        ],
+        "hidden": false,
+        "issues": [
+          {
+            "code": "E-JSON-SYNTAX",
+            "count": 1,
+            "location": "row 3 (line 3)",
+            "severity": "error",
+            "text": "column 7"
+          }
+        ],
+        "origin": {
+          "index": 2,
+          "line": 3,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "D-400"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 3,
+          "line": 4,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 56,
+      "encoding": "utf-8",
+      "format": "ndjson",
+      "name": null,
+      "sha256": "3203a4c678fbfe9d2b47403d271579d64a9bd72ad4fe32f3f3e1dca904f67851",
+      "sheet": null
+    }
+  }
+}

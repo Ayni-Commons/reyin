@@ -1,0 +1,71 @@
+[package]
+name = "reyin-transport-bt-classic"
+description = "Bluetooth Classic (SPP/RFCOMM) transport for Reyin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+android = []
+
+[dependencies]
+async-trait = "0.1"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+reyin-model.workspace = true
+tokio = { version = "1", default-features = false, features = ["net", "rt", "sync", "time"] }
+tracing = "0.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bluer = { version = "0.17.3", default-features = false, features = [
+    "bluetoothd",
+    "rfcomm",
+] }
+uuid = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = { version = "0.6.4", features = ["alloc", "std"] }
+objc2-core-foundation = { version = "0.3.1", default-features = false, features = [
+    "CFRunLoop",
+    "block2",
+    "objc2",
+    "std",
+] }
+objc2-foundation = { version = "0.3.1", default-features = false, features = [
+    "NSArray",
+    "NSObject",
+    "NSString",
+    "std",
+] }
+objc2-io-bluetooth = { version = "0.3.1", default-features = false, features = [
+    "Bluetooth",
+    "IOBluetoothDevice",
+    "IOBluetoothObject",
+    "IOBluetoothRFCOMMChannel",
+    "IOBluetoothSDPServiceRecord",
+    "IOBluetoothTypes",
+    "objc2",
+    "objc2-core-foundation",
+    "objc2-foundation",
+    "std",
+] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_Bluetooth",
+    "Win32_Foundation",
+    "Win32_Networking_WinSock",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "sync", "time", "test-util"] }
+
+[lints]
+workspace = true

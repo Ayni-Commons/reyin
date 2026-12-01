@@ -1,0 +1,72 @@
+[Unit]
+Description=Reyin print daemon
+Documentation=https://github.com/Ayni-Commons/reyin
+After=network-online.target bluetooth.target
+Wants=network-online.target
+# Service-user mode (T142): the account, the groups and the directories below are created by
+# packaging/linux/sysusers.d/reyin.conf and packaging/linux/tmpfiles.d/reyin.conf. The unit
+# refuses to start without them (ReadWritePaths and ReadOnlyPaths name directories that must
+# exist).
+# Prerequisites: systemd 247 or newer (ProtectProc= is 247, ProtectClock= is 245; an older
+# systemd does not know a key, ignores it and runs with less protection), and a group named lp
+# on the host (SupplementaryGroups= fails the start when a group is missing; the sysusers file
+# does not create lp, the distribution does).
+
+[Service]
+Type=simple
+User=reyin
+Group=reyin
+# reyin-control: the daemon must be a member of the control group (it refuses to start
+# otherwise). lp: USB printers (packaging/linux/70-reyin.rules). The Bluetooth group is added
+# by the install script as a drop-in only when the host has that group.
+SupplementaryGroups=reyin-control lp
+ExecStart=/usr/local/bin/reyind --config /etc/reyin/reyind.toml
+Restart=on-failure
+RestartSec=2
+# Stop timeout: the automation module stops within AUTOMATION_STOP_MAX (31 s), then the rest of
+# shutdown (closing the listeners and stores) runs; 60 s leaves room for both before SIGKILL.
+TimeoutStopSec=60
+
+# Files and directories. The data directory is the account's alone; the control directory and
+# the inbox are made by systemd-tmpfiles with their group and mode (not by the unit), because
+# a runtime directory would take the account's own group, not the control group.
+UMask=0077
+StateDirectory=reyin
+StateDirectoryMode=0700
+ConfigurationDirectory=reyin
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+PrivateTmp=yes
+# The daemon writes its data and the socket and token, and only reads the inbox: the people
+# in the control group put files there, the daemon never writes into it.
+ReadWritePaths=/var/lib/reyin /run/reyin
+ReadOnlyPaths=/var/lib/reyin-inbox
+
+# Privileges. No capabilities by default: the default binds are loopback high ports. To bind
+# a port below 1024, add a drop-in with
+#   [Service]
+#   AmbientCapabilities=CAP_NET_BIND_SERVICE
+#   CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+LimitCORE=0
+
+# Kernel and system surface. A system-call filter is deferred.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_BLUETOOTH
+
+# USB printers need the device nodes. A DevicePolicy allow list is to be tried on hardware
+# (hardware-pending, with Bluetooth over the system bus).
+PrivateDevices=no
+
+[Install]
+WantedBy=multi-user.target

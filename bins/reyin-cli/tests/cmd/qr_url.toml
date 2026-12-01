@@ -1,0 +1,21 @@
+# A checked URL QR as JSON (the PNG is written to the sandbox).
+bin.name = "reyin"
+args = [
+  "--sim",
+  "--data-dir",
+  "./data",
+  "--json",
+  "qr",
+  "url",
+  "url=https://example.com/labels",
+  "--size",
+  "25mm",
+  "--dpi",
+  "203",
+  "--check",
+  "--out",
+  "./qr.png",
+]
+
+[fs]
+sandbox = true

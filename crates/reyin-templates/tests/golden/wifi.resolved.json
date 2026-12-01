@@ -1,0 +1,184 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "wifi",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 30000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "network",
+      "kind": {
+        "type": "text",
+        "maxLen": 32
+      },
+      "label": "Network name (SSID)",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "security",
+      "kind": {
+        "type": "choice",
+        "options": [
+          "wep",
+          "wpa",
+          "nopass"
+        ]
+      },
+      "label": "Security",
+      "required": false,
+      "default": "wpa"
+    },
+    {
+      "key": "wifi_key",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Password",
+      "required": false,
+      "default": null
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "ssid-line",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 19000,
+        "h": 11000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "GuestNet-2.4",
+      "font": null,
+      "sizePt": 8.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "hint-line",
+      "frame": {
+        "x": 2540,
+        "y": 15000,
+        "w": 19000,
+        "h": 5000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Scan to join",
+      "font": null,
+      "sizePt": 8.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "hint2-line",
+      "frame": {
+        "x": 2540,
+        "y": 21000,
+        "w": 19000,
+        "h": 4000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "",
+      "font": null,
+      "sizePt": 6.5,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "qr",
+      "id": "wifi-qr",
+      "frame": {
+        "x": 22000,
+        "y": 2000,
+        "w": 26000,
+        "h": 26000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "payload": {
+        "format": "wifi",
+        "hidden": false,
+        "password": "demo-guest-key-2026",
+        "security": "wpa",
+        "ssid": "GuestNet-2.4"
+      },
+      "ecc": "M",
+      "minModuleUm": 400,
+      "version": null,
+      "logo": null
+    }
+  ],
+  "printDefaults": {
+    "labelMode": null,
+    "tearOffset": null,
+    "mediaTracking": null,
+    "mediaTopOffset": null,
+    "mediaLeftOffset": null,
+    "darknessPct": null,
+    "resolution": null,
+    "roll": null,
+    "speedIpsX10": null,
+    "mediaSize": null,
+    "printMethod": null,
+    "copies": null,
+    "cutEvery": null,
+    "dither": null,
+    "scaling": null,
+    "orientation": null
+  },
+  "lengthMode": {
+    "mode": "fixed"
+  },
+  "repeat": null,
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin jobs output",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "id",
+      "printer",
+      "state",
+      "title",
+      "labels_total",
+      "labels_sent",
+      "labels_confirmed"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "printer": {
+        "type": "string",
+        "minLength": 1
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "processing",
+          "paused",
+          "reconnecting",
+          "held",
+          "completed",
+          "canceled",
+          "failed",
+          "timeout"
+        ]
+      },
+      "title": {
+        "type": "string"
+      },
+      "labels_total": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "labels_sent": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "labels_confirmed": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "error": {
+        "type": "object",
+        "required": [
+          "code",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "pause_reason": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "job_continues": {
+        "const": true
+      }
+    }
+  }
+}

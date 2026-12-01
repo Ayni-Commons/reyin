@@ -1,0 +1,17 @@
+/* The pack library: list actions, the editor, the import review and the save panel. */
+.pk-actions, .pk-row-actions { display:flex; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-2); }
+.pk-editor, .pk-import { display:flex; flex-direction:column; gap:var(--space-3); }
+.pk-field { display:flex; flex-direction:column; gap:var(--space-1); }
+.pk-field input[type="text"], .pk-field input[type="number"], .pk-field select, .pk-save-panel input[type="text"] { min-height:var(--control-h); padding:0 var(--space-2); border:1px solid var(--border-control); border-radius:var(--radius-control); background:var(--surface-panel); color:var(--text-primary); max-width:100%; }
+.pk-row { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); }
+.pk-member-edit { display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-panel); color:var(--text-primary); min-width:0; }
+.pk-members-edit { display:flex; flex-direction:column; gap:var(--space-3); }
+.pk-problems { padding:var(--space-2) var(--space-3); border:1px solid var(--status-danger); border-radius:var(--radius-control); background:var(--surface-panel); }
+.pk-problems ul { margin:0; padding-left:var(--space-4); }
+.pk-locked { margin:0; padding:var(--space-2) var(--space-3); border:1px dashed var(--border-control); border-radius:var(--radius-control); color:var(--text-secondary); overflow-wrap:anywhere; }
+.pk-review-members { display:flex; flex-direction:column; gap:var(--space-2); margin:0; padding-left:var(--space-4); overflow-wrap:anywhere; }
+.pk-digest { margin:0; font-family:var(--font-mono); letter-spacing:0.02em; overflow-wrap:anywhere; color:var(--text-primary); }
+.pk-digest-label { margin:0; color:var(--text-secondary); font-size:var(--text-meta); }
+.pk-save-panel { display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-panel); color:var(--text-primary); }
+.pk-save-panel h3 { margin:0; }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .pk-row, .pk.narrow .pk-row, .pk-editor.narrow .pk-row { flex-direction:column; align-items:stretch; }

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin flow import --json output",
+  "type": "object",
+  "required": [
+    "flow_id",
+    "revision",
+    "state",
+    "enabled",
+    "summary",
+    "summary_hash"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "flow_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "state": {
+      "const": "imported_inactive"
+    },
+    "enabled": {
+      "const": false
+    },
+    "summary": {
+      "type": "object"
+    },
+    "summary_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "renamed_connections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "alias",
+          "host"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "type": "string",
+            "minLength": 1
+          },
+          "host": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "idempotent_replay": {
+      "type": "boolean"
+    },
+    "running_revision": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "running_enabled": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,86 @@
+menu File
+  New label []
+  ---
+  Home []
+  ---
+  Save label []
+  Open label… []
+  ---
+  Save as template… []
+  Browse templates []
+  ---
+  Print… []
+  ---
+  Settings… []
+menu Edit
+  Undo [Cmd/Ctrl+Z]
+  Redo [Shift+Cmd/Ctrl+Z]
+  ---
+  Cut element [Cmd/Ctrl+X]
+  Copy element [Cmd/Ctrl+C]
+  Paste element [Cmd/Ctrl+V]
+  Duplicate element [Cmd/Ctrl+D]
+  Delete element [Del]
+  ---
+  Select nothing [Esc]
+menu Insert
+  Text []
+  QR code []
+  Barcode []
+  Rectangle []
+  Ellipse []
+  Line []
+  Date []
+  Counter []
+  Table []
+menu Arrange
+  Bring to front []
+  Forward []
+  Backward []
+  Send to back []
+  ---
+  Lock or unlock []
+  Hide or show []
+  Rename… []
+menu View
+  Zoom: fit to window []
+  Zoom: actual size (1:1) []
+  Zoom: 100% []
+  Zoom: 75% []
+  Zoom: 50% []
+  Zoom: 25% []
+  ---
+  Snap to guides and grid []
+  Grid: next step (off / 1 mm / 5 mm) []
+  Show guides []
+  Show rulers []
+  Add horizontal guide []
+  Add vertical guide []
+  ---
+  Templates []
+  ---
+  Label properties… []
+  Expand all sections []
+  Collapse all sections []
+  Reset layout (collapse panels, expand sections) []
+menu Printers
+  Printer setup… []
+  Manage printers… []
+  ---
+  Print a test label []
+  Use the printer's resolution []
+menu Automations
+  Edit variables… []
+  Insert a counter []
+  Insert a date []
+menu Help
+  Welcome []
+  Keyboard shortcuts []
+  About Reyin []
+welcome
+  Open | Open a label file from your computer. | Cmd/Ctrl+O | enabled=true
+  Templates | Start from a ready-made label, filtered for your printer. |  | enabled=true
+  Design | Draw a label on the canvas. Close this screen to start here. | Esc | enabled=true
+  Batch job | Print many labels from a spreadsheet. |  | enabled=false
+  Automations | Counters, dates and rules that fill labels for you. |  | enabled=false
+  Print | Pick a printer and print the label you have open. |  | enabled=true

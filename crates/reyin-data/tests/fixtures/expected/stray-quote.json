@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "E-CSV-STRAY-QUOTE",
+    "message": "E-CSV-STRAY-QUOTE: stray quote in a field (line 2) (row 1)"
+  }
+}

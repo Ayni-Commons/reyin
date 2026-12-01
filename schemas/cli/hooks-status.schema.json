@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin hooks status --json output (JSON-RPC result of hooks.status)",
+  "type": "object",
+  "required": [
+    "listener",
+    "connections",
+    "open_connections",
+    "connections_refused",
+    "tls_handshake_failures",
+    "warnings"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "listener": {
+      "type": "object",
+      "required": [
+        "state",
+        "tls",
+        "allow_non_loopback"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tls": {
+          "type": "boolean"
+        },
+        "tls_not_after": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "allow_non_loopback": {
+          "type": "boolean"
+        }
+      }
+    },
+    "connections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "connection",
+          "accepted",
+          "duplicate",
+          "rejected",
+          "secret_ok",
+          "queue_depth"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "type": "string",
+            "minLength": 1
+          },
+          "last_verified_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "accepted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duplicate": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejected": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "secret_ok": {
+            "type": "boolean"
+          },
+          "queue_depth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "queue_depth_capped": {
+            "type": "boolean",
+            "description": "True on every connection when the pending scan returned its cap of 1,024 rows (queue_depth is then a lower bound) or could not be read (queue_depth is then not known). Absent from an older daemon (read as false)."
+          },
+          "clock_skew_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "polling": {},
+          "credential": {},
+          "expiring_soon": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "open_connections": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "connections_refused": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "tls_handshake_failures": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "expiring_window_secs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "held_expiring": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin qr --json output",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "ecc",
+    "module_dots",
+    "module_um",
+    "size_um",
+    "dpi",
+    "checked",
+    "out",
+    "warnings"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 40
+    },
+    "ecc": {
+      "type": "string",
+      "enum": [
+        "L",
+        "M",
+        "Q",
+        "H"
+      ]
+    },
+    "module_dots": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "module_um": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "size_um": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "dpi": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "checked": {
+      "type": "boolean"
+    },
+    "out": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

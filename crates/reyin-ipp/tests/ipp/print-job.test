@@ -1,0 +1,14 @@
+# IPP conformance: Print-Job
+{
+    OPERATION Print-Job
+    GROUP operation-attributes-tag
+    ATTR charset attributes-charset utf-8
+    ATTR naturalLanguage attributes-natural-language en
+    ATTR uri printer-uri $uri
+    ATTR nameWithoutLanguage job-name "Conformance job"
+    ATTR mimeMediaType document-format image/png
+    FILE tests/ipp/label.png
+    STATUS successful-ok
+    EXPECT job-id OF-TYPE integer
+    EXPECT job-state OF-TYPE enum
+}

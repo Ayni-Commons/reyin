@@ -1,0 +1,86 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "t",
+  "name": "T",
+  "revision": 1,
+  "trigger": {
+    "kind": "manual"
+  },
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "set_variable",
+      "params": {
+        "name": "x",
+        "value": "x"
+      },
+      "when": {
+        "all": [
+          {
+            "op": "eq",
+            "path": "trigger.payload.a",
+            "value": "x"
+          },
+          {
+            "op": "ne",
+            "path": "trigger.payload.a",
+            "value": "x"
+          },
+          {
+            "op": "gt",
+            "path": "trigger.payload.a",
+            "value": "x"
+          },
+          {
+            "op": "ge",
+            "path": "trigger.payload.a",
+            "value": "x"
+          },
+          {
+            "op": "lt",
+            "path": "trigger.payload.a",
+            "value": "x"
+          },
+          {
+            "op": "le",
+            "path": "trigger.payload.a",
+            "value": "x"
+          },
+          {
+            "op": "contains",
+            "path": "trigger.payload.a",
+            "value": "x"
+          },
+          {
+            "op": "starts_with",
+            "path": "trigger.payload.a",
+            "value": "x"
+          },
+          {
+            "op": "ends_with",
+            "path": "trigger.payload.a",
+            "value": "x"
+          },
+          {
+            "op": "in",
+            "path": "trigger.payload.b",
+            "value": [
+              "a",
+              1,
+              true
+            ]
+          },
+          {
+            "exists": "trigger.payload.c"
+          },
+          {
+            "not": {
+              "exists": "trigger.payload.d"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

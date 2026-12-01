@@ -1,0 +1,58 @@
+# Rejections of our strict reader that the oracle (calamine, a lenient reader) accepts.
+# One entry per code, with the reason; reviewed with the allowlist (F1-150, outcome D).
+# An input we reject with a code that is not listed here, while the oracle accepts it,
+# fails the differential test.
+
+[[strict]]
+code = "E-XLSX-NUMFMT"
+reason = "An xf names a number-format id that is neither built in nor defined (F1-135); calamine reads it as a plain number."
+
+[[strict]]
+code = "E-XLSX-STYLE-INDEX"
+reason = "A cell style index outside cellXfs (F1-134); calamine ignores it."
+
+
+[[strict]]
+code = "E-XLSX-CELL-TYPE"
+reason = "A cell type or type-by-child combination outside the matrix (F1-130, F1-170); calamine guesses."
+
+[[strict]]
+code = "E-XLSX-ORDER"
+reason = "Rows or cells out of order or repeated (F1-131); calamine sorts them into its range."
+
+[[strict]]
+code = "E-XLSX-REF"
+reason = "A cell reference that disagrees with its row, or is reversed or out of bounds (F1-131); calamine wraps or clamps."
+
+[[strict]]
+code = "E-MERGED-IN-DATA"
+reason = "Merged cells in the data region are refused by design (F1-037); calamine reads the top-left cell."
+
+[[strict]]
+code = "E-XLSX-UNSUPPORTED-PART"
+reason = "A package part outside the allowlist (F1-111); calamine ignores parts it does not know."
+
+[[strict]]
+code = "E-XLSX-UNSUPPORTED-ELEMENT"
+reason = "An element outside the allowlist (F1-112, F1-113, F1-134); calamine skips unknown elements."
+
+[[strict]]
+code = "E-XLSX-UNSUPPORTED-ATTRIBUTE"
+reason = "An attribute outside the allowlist (F1-114); calamine skips unknown attributes."
+
+[[strict]]
+code = "E-WORKBOOK-INVALID"
+reason = "Repeated singleton elements and malformed attribute values (F1-113, F1-132); calamine takes the last or the first."
+
+[[strict]]
+code = "E-SHEET-NOT-FOUND"
+reason = "Only hidden sheets and no name given (F1-030); calamine can still open them by name."
+
+[[strict]]
+code = "E-LIMIT-COLUMNS"
+reason = "A used range wider than 512 columns (F1-136); calamine builds the dense range."
+
+[[strict]]
+code = "E-LIMIT-CELLS"
+reason = "A used range over 1,000,000 cells (F1-136); calamine builds the dense range."
+

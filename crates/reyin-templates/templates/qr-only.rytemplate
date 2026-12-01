@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "qr-only",
+  "media": {
+    "size": {
+      "width": 40000,
+      "length": 40000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "link",
+      "kind": {
+        "type": "text",
+        "maxLen": 200
+      },
+      "label": "Link",
+      "required": true
+    },
+    {
+      "key": "caption",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Caption",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "qr",
+      "id": "main-qr",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 35000,
+        "h": 35000
+      },
+      "payload": {
+        "format": "url",
+        "url": "{{link}}"
+      },
+      "minModuleUm": 500
+    },
+    {
+      "type": "text",
+      "id": "caption-line",
+      "frame": {
+        "x": 2540,
+        "y": 37500,
+        "w": 35000,
+        "h": 100
+      },
+      "printIf": "caption",
+      "text": "{{default caption \"\"}}",
+      "sizePt": 6,
+      "weight": 400,
+      "align": "center",
+      "valign": "top",
+      "fit": "none"
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

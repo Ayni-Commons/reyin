@@ -1,0 +1,63 @@
+[
+  {
+    "package": "selectors-0.24.0",
+    "sha256": "0c37578180969d00692904465fb7f6b3d50b9a2b952b87c23d0e2e5cb5013416",
+    "repository": "https://github.com/servo/servo",
+    "vcs": {
+      "git": {
+        "sha1": "e82d7868d999d84f6d59719e4c397e5252aecb85"
+      },
+      "path_in_vcs": "components/selectors"
+    },
+    "license": "MPL-2.0"
+  },
+  {
+    "package": "pulp-0.22.3",
+    "sha256": "046aa45b989642ec2e4717c8e72d677b13edd831a4d3b6cf37d9a3e54912496a",
+    "repository": "https://github.com/sarah-quinones/pulp/",
+    "vcs": {
+      "git": {
+        "sha1": "5eb07fd7b68edf0a5e19f71737d315f72a510295"
+      },
+      "path_in_vcs": "pulp"
+    },
+    "license": "MIT"
+  },
+  {
+    "package": "rav1e-0.8.1",
+    "sha256": "43b6dd56e85d9483277cde964fd1bdb0428de4fec5ebba7540995639a21cb32b",
+    "repository": "https://github.com/xiph/rav1e/",
+    "vcs": {
+      "git": {
+        "sha1": "38806721f718e7ae6919e72385bc305bf824ef81"
+      },
+      "path_in_vcs": ""
+    },
+    "license": "BSD-2-Clause"
+  },
+  {
+    "package": "glib-macros-0.18.5",
+    "sha256": "0bb0228f477c0900c880fd78c8759b95c7636dbd7842707f49e132378aa2acdc",
+    "repository": "https://github.com/gtk-rs/gtk-rs-core",
+    "vcs": {
+      "git": {
+        "sha1": "42b9caf98e03ded086362d9653ca58fe94dc8658"
+      },
+      "path_in_vcs": "glib-macros"
+    },
+    "license": "MIT"
+  },
+  {
+    "package": "gtk3-macros-0.18.2",
+    "sha256": "52ff3c5b21f14f0736fed6dcfc0bfb4225ebf5725f3c0209edeec181e4d73e9d",
+    "repository": "https://github.com/gtk-rs/gtk3-rs",
+    "vcs": {
+      "git": {
+        "sha1": "00133512bfc8bbb8e9be59b20e93406c6a3eeb21",
+        "dirty": true
+      },
+      "path_in_vcs": "gtk3-macros"
+    },
+    "license": "MIT"
+  }
+]

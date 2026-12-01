@@ -1,0 +1,177 @@
+{
+  "table": {
+    "diagnostics": [
+      {
+        "code": "W-ROW-PADDED",
+        "count": 1,
+        "location": "first at line 3",
+        "severity": "warning",
+        "text": null
+      }
+    ],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name",
+      "price",
+      "date"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "text",
+            "text": "Ana Example"
+          },
+          {
+            "kind": "text",
+            "text": "12.50"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-05"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "B-200"
+          },
+          {
+            "kind": "text",
+            "text": "ACME Test"
+          },
+          {
+            "kind": "text",
+            "text": "3.00"
+          },
+          {
+            "kind": "empty",
+            "text": ""
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 1,
+          "line": 3,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "C-300"
+          },
+          {
+            "kind": "text",
+            "text": "Cafe Example"
+          },
+          {
+            "kind": "text",
+            "text": "0.99"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-07"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 2,
+          "line": 4,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "D-400"
+          },
+          {
+            "kind": "text",
+            "text": "Dee Example"
+          },
+          {
+            "kind": "text",
+            "text": "1.00"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-08"
+          }
+        ],
+        "hidden": false,
+        "issues": [
+          {
+            "code": "E-ROW-RAGGED",
+            "count": 1,
+            "location": "row 4 (line 5)",
+            "severity": "error",
+            "text": "expected 4, got 5"
+          }
+        ],
+        "origin": {
+          "index": 3,
+          "line": 5,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "E-500"
+          },
+          {
+            "kind": "text",
+            "text": "Eve Example"
+          },
+          {
+            "kind": "text",
+            "text": "2.00"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-09"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 4,
+          "line": 6,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 185,
+      "encoding": "utf-8",
+      "format": "csv",
+      "name": null,
+      "sha256": "2d40b057f706680dffd0639900d7599c175f0fcb7fe07c91521c9cb899421147",
+      "sheet": null
+    }
+  }
+}

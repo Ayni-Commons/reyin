@@ -1,0 +1,31 @@
+schema_version = 1
+id = "phomemo-m110"
+vendor = "Phomemo"
+model = "M110"
+driver = "escpos"
+driver_options = { variant = "phomemo", raster_command = "gs-v-0", max_band_rows = 255, cut = "none", density_command = "phomemo" }
+features = ["gap_sensor", "mark_sensor", "continuous", "status_query"]
+label_modes = ["tear-off"]
+print_methods = ["direct-thermal"]
+
+[match]
+ble_service = ["0000ff00-0000-1000-8000-00805f9b34fb"]
+
+[media]
+resolutions = [{ x = 203, y = 203 }]
+resolution_query = false
+max_width_dots = 384
+min_length_mm = 6.35
+max_length_mm = 300
+print_area_offset_dots = 0
+
+[ranges]
+darkness = { min = 0, max = 100, default = 50, native_min = 0, native_max = 0 }
+speed_ips_x10 = { min = 10, max = 30, default = 20 }
+
+[transport.ble]
+mtu_target = 185
+write_without_response = true
+chunk_delay_ms = 10
+service = "0000ff00-0000-1000-8000-00805f9b34fb"
+write_characteristic = "0000ff02-0000-1000-8000-00805f9b34fb"

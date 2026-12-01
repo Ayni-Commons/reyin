@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "Hello",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 30000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "elements": [
+    {
+      "type": "text",
+      "id": "greeting",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 40000,
+        "h": 10000
+      },
+      "text": "Hello, Reyin!",
+      "sizePt": 12,
+      "weight": 400,
+      "align": "center",
+      "valign": "middle"
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "example"
+    ]
+  }
+}

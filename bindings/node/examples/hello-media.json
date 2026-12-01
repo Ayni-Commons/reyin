@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK3V00000000000000000A",
+  "name": "50x30 mm die-cut",
+  "kind": "die-cut",
+  "size": {
+    "width": 50000,
+    "length": 30000
+  },
+  "gapOrMark": 3000,
+  "labelsAcross": 1,
+  "columnGap": 0,
+  "cornerRadius": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "dpi": "use-printer",
+  "options": {
+    "labelMode": "tear-off",
+    "mediaTracking": "gap"
+  }
+}

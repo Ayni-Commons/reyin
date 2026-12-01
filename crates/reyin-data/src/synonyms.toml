@@ -1,0 +1,165 @@
+# Built-in synonym groups (spec F2 section 4, F2-031). Terms are stored in spaced
+# form (F2-020). A term belongs to exactly one group. Languages shipped in v1:
+# `en` and `pt-BR`; the es, de and fr terms are deferred (RR-30) and are not in
+# this file. Adding a term bumps `table_version` (F2-032).
+table_version = "1"
+
+[[group]]
+id = "name"
+en = ["name", "full name"]
+pt-BR = ["nome", "nome completo"]
+
+[[group]]
+id = "product_name"
+en = ["product name", "product", "item", "item name"]
+pt-BR = ["nome do produto", "produto", "item"]
+
+[[group]]
+id = "description"
+en = ["description", "desc"]
+pt-BR = ["descricao", "desc"]
+
+[[group]]
+id = "sku"
+en = ["sku", "item code", "product code", "article number", "ref", "reference"]
+pt-BR = ["codigo", "codigo do produto", "cod produto", "referencia"]
+
+[[group]]
+id = "barcode"
+en = ["barcode", "ean", "ean 13", "gtin", "upc"]
+pt-BR = ["codigo de barras", "codigo de barra", "cod barras"]
+
+[[group]]
+id = "price"
+en = ["price", "unit price"]
+pt-BR = ["preco", "preco unitario", "valor", "valor unitario"]
+
+[[group]]
+id = "currency"
+en = ["currency"]
+pt-BR = ["moeda"]
+
+[[group]]
+id = "quantity"
+en = ["quantity", "qty"]
+pt-BR = ["quantidade", "qtd", "qtde", "quant"]
+
+[[group]]
+id = "unit"
+en = ["unit", "unit of measure", "uom"]
+pt-BR = ["unidade", "unidade de medida"]
+
+[[group]]
+id = "date"
+en = ["date"]
+pt-BR = ["data"]
+
+[[group]]
+id = "expiry"
+en = ["expiry", "expiry date", "expiration date", "best before", "use by", "bbe", "exp"]
+pt-BR = ["validade", "data de validade", "vencimento", "data de vencimento", "val"]
+
+[[group]]
+id = "production_date"
+en = ["production date", "manufacturing date", "packed on"]
+pt-BR = ["data de fabricacao", "data de producao", "fabricacao"]
+
+[[group]]
+id = "weight"
+en = ["weight", "net weight"]
+pt-BR = ["peso", "peso liquido"]
+
+[[group]]
+id = "lot"
+en = ["lot", "lot number", "batch", "batch number"]
+pt-BR = ["lote", "numero do lote"]
+
+[[group]]
+id = "brand"
+en = ["brand", "manufacturer"]
+pt-BR = ["marca", "fabricante"]
+
+[[group]]
+id = "category"
+en = ["category"]
+pt-BR = ["categoria"]
+
+[[group]]
+id = "color"
+en = ["color", "colour"]
+pt-BR = ["cor"]
+
+[[group]]
+id = "size"
+en = ["size"]
+pt-BR = ["tamanho"]
+
+[[group]]
+id = "notes"
+en = ["notes", "note", "comments"]
+pt-BR = ["observacao", "observacoes", "obs"]
+
+[[group]]
+id = "recipient"
+en = ["recipient", "ship to"]
+pt-BR = ["destinatario", "nome do destinatario"]
+
+[[group]]
+id = "customer"
+en = ["customer", "customer name"]
+pt-BR = ["cliente", "nome do cliente"]
+
+[[group]]
+id = "address"
+en = ["address", "street", "street address", "address line", "address 1"]
+pt-BR = ["endereco", "endereco 1", "rua", "logradouro"]
+
+[[group]]
+id = "address2"
+en = ["address 2", "address line 2"]
+pt-BR = ["complemento", "endereco 2"]
+
+[[group]]
+id = "city"
+en = ["city", "town"]
+pt-BR = ["cidade"]
+
+[[group]]
+id = "state"
+en = ["state", "province", "region"]
+pt-BR = ["estado", "uf"]
+
+[[group]]
+id = "postal_code"
+en = ["postal code", "zip", "zip code", "postcode"]
+pt-BR = ["cep", "codigo postal"]
+
+[[group]]
+id = "country"
+en = ["country"]
+pt-BR = ["pais"]
+
+[[group]]
+id = "phone"
+en = ["phone", "phone number", "telephone", "tel", "mobile"]
+pt-BR = ["telefone", "fone", "celular"]
+
+[[group]]
+id = "email"
+en = ["email", "e mail", "mail"]
+pt-BR = ["correio eletronico"]
+
+[[group]]
+id = "order_number"
+en = ["order", "order number", "order no", "order id"]
+pt-BR = ["pedido", "numero do pedido", "no pedido", "n pedido", "nro pedido"]
+
+[[group]]
+id = "tracking"
+en = ["tracking", "tracking number", "tracking code"]
+pt-BR = ["rastreio", "codigo de rastreio", "codigo de rastreamento"]
+
+[[group]]
+id = "copies"
+en = ["copies", "copy count", "number of labels", "labels"]
+pt-BR = ["copias", "numero de copias", "etiquetas", "quantidade de etiquetas", "qtd etiquetas"]

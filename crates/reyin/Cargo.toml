@@ -1,0 +1,135 @@
+[package]
+name = "reyin"
+description = "Reyin facade crate: the public Rust API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["usb", "bluetooth", "tcp", "drivers-all", "formats", "pdf", "render", "templates", "import-compat", "qr", "blocking"]
+usb = ["dep:reyin-transport-usb"]
+bluetooth = ["dep:reyin-transport-bt-classic", "dep:reyin-transport-ble"]
+tcp = ["dep:reyin-transport-tcp"]
+drivers-all = ["drivers-zpl", "drivers-tspl", "drivers-escpos", "drivers-brother", "drivers-dymo", "drivers-epl", "drivers-cpcl", "drivers-niimbot", "drivers-brother-pt"]
+formats = ["reyin-core/formats"]
+pdf = ["reyin-core/pdf", "dep:reyin-pdf"]
+pdf-worker = ["pdf", "reyin-core/pdf-worker"]
+# Developer builds only (AR-1): PDFium is never part of a shipped build; see
+# KNOWN-ISSUES.md and `cargo xtask release-check features`.
+pdfium = ["pdf", "reyin-core/pdfium", "reyin-pdf/pdfium"]
+render = ["reyin-core/render", "dep:reyin-render"]
+templates = ["render", "reyin-core/templates", "dep:reyin-templates"]
+# The deprecated `reyin::templates::import` shim (forwards to `reyin-data`); removed with it.
+import-compat = ["templates", "reyin-templates/import-compat", "reyin-templates/csv"]
+qr = ["dep:reyin-qr"]
+sim = ["dep:reyin-sim"]
+blocking = ["dep:tokio"]
+ipp-server = ["dep:reyin-ipp", "dep:tokio", "dep:uuid", "formats"]
+sync = ["dep:reyin-sync"]
+# Batch automation glue (`reyin::automation`): the SQLite stores and `BatchPrintPort`. Not in `default`.
+flow = ["templates", "dep:rusqlite", "dep:sha2", "dep:libc", "dep:reyin-flow", "dep:reyin-batch", "dep:reyin-data", "dep:time", "dep:serde_json"]
+# The hook stores (deliveries and poll cursors) over the same `automation.db`. Needs `flow`; not in `default`.
+hooks = ["flow", "dep:reyin-hooks", "dep:bytes"]
+# Data files, mapping and presets (`reyin::data`): the CSV, TSV, JSON and NDJSON readers and the
+# file preset store. No `xlsx`; no service. Not in `default`.
+data = ["dep:reyin-data", "reyin-data/csv", "reyin-data/json", "reyin-data/fs"]
+# Batch planning, the runner, the journal adapters, label packs and the queue (`reyin::batch`),
+# and the in-process `BatchService` (needs a Tokio runtime; `blocking` adds a blocking handle),
+# re-exported from `reyin-batch`. Not in `default`.
+batch = ["data", "templates", "render", "formats", "dep:reyin-batch", "dep:tokio", "dep:time", "reyin-data/pack"]
+# One client of the daemon's control socket (`reyin::control`): the editor and other hosts talk to `reyind` through it.
+control-client = ["dep:tokio", "dep:serde_json", "dep:zeroize", "dep:libc", "dep:rustix"]
+# Test hooks of the pack service (`PackService::live_handles` and two more) and the token-free
+# queue wrappers (`queue_print_all`, `queue_resume_group`): the facade's own tests only. It also
+# forwards to `reyin-batch/test-util` for the test-only queue calls behind them. Never in
+# `default`; a release build does not have them.
+test-util = ["reyin-batch?/test-util"]
+hub = ["sync"]
+hub-postgres = ["hub", "reyin-sync/hub-postgres"]
+drivers-zpl = ["dep:reyin-driver-zpl"]
+drivers-tspl = ["dep:reyin-driver-tspl"]
+drivers-escpos = ["dep:reyin-driver-escpos"]
+drivers-brother = ["dep:reyin-driver-brother-ql"]
+drivers-dymo = ["dep:reyin-driver-dymo"]
+drivers-epl = ["dep:reyin-driver-epl"]
+drivers-cpcl = ["dep:reyin-driver-cpcl"]
+drivers-niimbot = ["dep:reyin-driver-niimbot"]
+drivers-brother-pt = ["dep:reyin-driver-brother-pt"]
+
+[dependencies]
+reyin-model.workspace = true
+reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.1", default-features = false }
+tracing = "0.1"
+tokio = { version = "1", optional = true, default-features = false, features = ["rt", "rt-multi-thread", "sync", "time", "net", "macros", "io-util"] }
+reyin-transport-usb = { path = "../reyin-transport-usb", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-transport-bt-classic = { path = "../reyin-transport-bt-classic", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-transport-tcp = { path = "../reyin-transport-tcp", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-pdf = { path = "../reyin-pdf", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-ipp = { path = "../reyin-ipp", version = "0.1.0-alpha.1", optional = true }
+reyin-sync = { path = "../reyin-sync", version = "0.1.0-alpha.1", optional = true }
+uuid = { version = "1", features = ["v5"], optional = true }
+rusqlite = { version = "0.41", features = ["bundled"], optional = true }
+sha2 = { version = "0.10", optional = true }
+libc = { version = "0.2", optional = true }
+reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.1", optional = true }
+reyin-hooks = { path = "../reyin-hooks", version = "0.1.0-alpha.1", optional = true }
+reyin-batch = { path = "../reyin-batch", version = "0.1.0-alpha.1", optional = true, features = ["core"] }
+reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.1", optional = true, default-features = false }
+time = { version = "0.3", optional = true }
+bytes = { version = "1", optional = true }
+serde_json = { version = "1", optional = true }
+zeroize = { version = "1", optional = true }
+reyin-sim = { path = "../reyin-sim", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-driver-zpl = { path = "../reyin-driver-zpl", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-driver-escpos = { path = "../reyin-driver-escpos", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-driver-brother-ql = { path = "../reyin-driver-brother-ql", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-driver-brother-pt = { path = "../reyin-driver-brother-pt", version = "0.1.0-alpha.1", optional = true }
+reyin-driver-dymo = { path = "../reyin-driver-dymo", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-driver-epl = { path = "../reyin-driver-epl", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-driver-cpcl = { path = "../reyin-driver-cpcl", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-driver-niimbot = { path = "../reyin-driver-niimbot", version = "0.1.0-alpha.1", optional = true, default-features = false }
+
+# The user id of this process (feature `control-client`); the same crate and features as the daemon uses.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", optional = true, default-features = false, features = ["std", "process"] }
+
+[dev-dependencies]
+# Dev-only dependency; reyin-ffi depends on this crate, so a version here would be
+# an unpublishable dev cycle. Versionless means Cargo strips it from the
+# published manifest (workspace tests still use the path dependency).
+reyin-ffi = { path = "../reyin-ffi" }
+reyin-ipp = { path = "../reyin-ipp", version = "0.1.0-alpha.1" }
+# The test proofs of `reyin-batch` (feature `test-util`) build a plan whose origin is a local
+# file, to pin the service's origin check. Versionless like `reyin-ffi`: stripped on publish.
+reyin-batch = { path = "../reyin-batch", features = ["core", "test-util"] }
+reyin-fixtures.workspace = true
+reyin-driver-zpl = { path = "../reyin-driver-zpl", version = "0.1.0-alpha.1", default-features = false }
+reyin-sim = { path = "../reyin-sim", version = "0.1.0-alpha.1", default-features = false }
+tempfile = "3"
+serde_json = "1"
+# The flow engine drives the SQLite stores in their scenario tests (feature `flow`).
+reyin-flow = { path = "../reyin-flow", features = ["testing"] }
+reyin-hooks = { path = "../reyin-hooks", features = ["test-support"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+
+[lints]
+workspace = true
+
+[[example]]
+name = "sim-print"
+required-features = ["blocking", "sim", "drivers-zpl"]
+
+[[test]]
+name = "control_token_residue"
+required-features = ["control-client"]
+
+[[test]]
+name = "pack_service"
+required-features = ["batch", "test-util"]

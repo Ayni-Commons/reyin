@@ -1,0 +1,50 @@
+{
+  "format": "reyin-label-pack",
+  "version": 1,
+  "id": "builtin-key-set-list",
+  "name": "Key set from a list",
+  "description": "Prints a public key label and a fingerprint label for every row of a list of keys or devices. Public keys only.",
+  "created": "2026-11-18T00:00:00Z",
+  "updated": "2026-11-18T00:00:00Z",
+  "source": {
+    "format": "any",
+    "header": "present",
+    "skipRows": 0,
+    "ragged": "error",
+    "hiddenRows": "keep"
+  },
+  "data": {
+    "shape": "rows",
+    "order": "member",
+    "onInvalid": "skipEntry"
+  },
+  "members": [
+    {
+      "id": "public",
+      "title": "SSH public key",
+      "required": true,
+      "template": { "id": "key:ssh-62x62" },
+      "printerRole": "public",
+      "repeat": "perRow",
+      "copies": { "const": 1 },
+      "columns": [
+        { "key": "key_name", "column": { "by-header": "key_name" }, "trim": false },
+        { "key": "key_text", "column": { "by-header": "public_key" }, "trim": false }
+      ]
+    },
+    {
+      "id": "fingerprint",
+      "title": "Fingerprint",
+      "required": false,
+      "template": { "id": "key:fingerprint-62x40" },
+      "printerRole": "fingerprint",
+      "repeat": "perRow",
+      "include": { "nonEmpty": { "by-header": "fingerprint" } },
+      "copies": { "const": 1 },
+      "columns": [
+        { "key": "key_name", "column": { "by-header": "key_name" }, "trim": false },
+        { "key": "fingerprint", "column": { "by-header": "fingerprint" }, "trim": false }
+      ]
+    }
+  ]
+}

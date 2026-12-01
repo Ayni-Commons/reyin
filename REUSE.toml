@@ -1,0 +1,178 @@
+version = 1
+
+# Every file defaults to the repository's dual licence.
+[[annotations]]
+path = ["**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Fernando Sanjar Mazzilli"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# Printer profile data and built-in templates are CC0-1.0.
+[[annotations]]
+path = [
+    "crates/reyin-profiles/profiles/**",
+    "crates/reyin-templates/templates/**",
+    "crates/reyin-templates/tests/golden/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Fernando Sanjar Mazzilli"
+SPDX-License-Identifier = "CC0-1.0"
+
+# The template generator is code, not data: dual-licensed like the rest of the code.
+[[annotations]]
+path = ["crates/reyin-templates/templates/generate.py"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Fernando Sanjar Mazzilli"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# Bundled fonts carry the SIL Open Font License 1.1.
+[[annotations]]
+path = [
+    "crates/reyin-render/fonts/*.ttf",
+    "crates/reyin-render/fonts/OFL-*.txt",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "The respective font authors; see crates/reyin-render/fonts/README.md"
+SPDX-License-Identifier = "OFL-1.1"
+
+# The Reyin application icon artwork (and the Reyin name and logo) are brand assets: they are not
+# under the code licences. See LICENSES/LicenseRef-Reyin-Brand.txt. A fork changes the name and artwork.
+[[annotations]]
+path = [
+    "packaging/icons/**",
+    "crates/reyin-editor-ui/public/**",
+    "crates/reyin-editor-ui/assets/window-icon-256.rgba",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Fernando Sanjar Mazzilli"
+SPDX-License-Identifier = "LicenseRef-Reyin-Brand"
+
+# The documentation next to the brand assets is ordinary project text under the code licences.
+[[annotations]]
+path = [
+    "packaging/icons/README.md",
+    "packaging/icons/MANIFEST.md",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Fernando Sanjar Mazzilli"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# Printable label icons are separately licensed third-party artwork.
+[[annotations]]
+path = ["crates/reyin-editor-ui/assets/label-icons/lucide-*.png"]
+precedence = "override"
+SPDX-FileCopyrightText = "Lucide Icons and Contributors"
+SPDX-License-Identifier = "ISC"
+
+[[annotations]]
+path = ["crates/reyin-editor-ui/assets/label-icons/lucide-catalog.*"]
+precedence = "override"
+SPDX-FileCopyrightText = "Lucide Icons and Contributors; Cole Bemis"
+SPDX-License-Identifier = "ISC AND MIT"
+
+[[annotations]]
+path = ["crates/reyin-editor-ui/assets/label-icons/tabler-*.png"]
+precedence = "override"
+SPDX-FileCopyrightText = "Paweł Kuna"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["crates/reyin-editor-ui/assets/label-icons/bootstrap-*.png"]
+precedence = "override"
+SPDX-FileCopyrightText = "The Bootstrap Authors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["crates/reyin-editor-ui/public/label-icon-licenses.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "Lucide Icons and Contributors; Paweł Kuna; The Bootstrap Authors"
+SPDX-License-Identifier = "ISC AND MIT"
+
+# Unofficial translations of the licence texts and of the licensing and trademark guides, kept for
+# information only. The English texts prevail. The translations of the licence texts are derived
+# from the MIT and Apache-2.0 licence texts; the translation work is under the code licences.
+[[annotations]]
+path = [
+    "docs/licensing/**",
+    "TRADEMARKS.*.md",
+    "LICENSING.*.md",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Fernando Sanjar Mazzilli"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# Notices of third-party components: the compilation is project text; each quoted licence text
+# belongs to its authors.
+[[annotations]]
+path = ["THIRD_PARTY_NOTICES"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Fernando Sanjar Mazzilli; quoted licence texts: their respective authors"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# Patched third-party crates, vendored byte for byte with their patches. Each keeps its own licence.
+[[annotations]]
+path = ["vendor/README.md", "vendor/provenance.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Fernando Sanjar Mazzilli"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+[[annotations]]
+path = ["vendor/glib-macros-0.18.5/**", "vendor/gtk3-macros-0.18.2/**", "vendor/patches/glib-macros-*.patch", "vendor/patches/gtk3-macros-*.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = "The gtk-rs Project Developers"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["vendor/pulp-0.22.3/**", "vendor/patches/pulp-*.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = "sarah quiñones"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["vendor/rav1e-0.8.1/**", "vendor/patches/rav1e-*.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = "2017-2023 the rav1e contributors"
+SPDX-License-Identifier = "BSD-2-Clause"
+
+[[annotations]]
+path = ["vendor/selectors-0.24.0/**", "vendor/patches/selectors-*.patch", "vendor/MPL-2.0.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "The Servo Project Developers"
+SPDX-License-Identifier = "MPL-2.0"
+
+# The placeholder launcher icons and launch images of the Flutter example come from the Flutter
+# project templates.
+[[annotations]]
+path = [
+    "bindings/dart/reyin/example/android/app/src/main/res/mipmap-*/ic_launcher.png",
+    "bindings/dart/reyin/example/ios/Runner/Assets.xcassets/**/*.png",
+    "bindings/dart/reyin/example/macos/Runner/Assets.xcassets/**/*.png",
+    "bindings/dart/reyin/example/windows/runner/resources/app_icon.ico",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2014 The Flutter Authors"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = ["vendor/patches/glib-macros-*.patch", "vendor/patches/gtk3-macros-*.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = ["The gtk-rs Project Developers", "2026 Fernando Sanjar Mazzilli"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["vendor/patches/pulp-*.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = ["sarah quiñones", "2026 Fernando Sanjar Mazzilli"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["vendor/patches/rav1e-*.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2017-2023 the rav1e contributors", "2026 Fernando Sanjar Mazzilli"]
+SPDX-License-Identifier = "BSD-2-Clause"
+
+[[annotations]]
+path = ["vendor/patches/selectors-*.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = ["The Servo Project Developers", "2026 Fernando Sanjar Mazzilli"]
+SPDX-License-Identifier = "MPL-2.0"

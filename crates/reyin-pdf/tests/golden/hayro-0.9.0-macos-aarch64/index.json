@@ -1,0 +1,44 @@
+[
+  {
+    "name": "vector_2x1in_203",
+    "width": 406,
+    "height": 203,
+    "black_dots": 13942,
+    "sha256": "233f4d9991ffd138bc35ab99d93cfa3e24e0dd3a2eb97148ff8bfb68c4edb122"
+  },
+  {
+    "name": "vector_2x1in_300",
+    "width": 600,
+    "height": 300,
+    "black_dots": 30763,
+    "sha256": "18183efa175d4020e456bae2c8abcc0edd4ce9ed3c4a5ddaa9c4ddc33e88a52c"
+  },
+  {
+    "name": "raster_4x6_203",
+    "width": 812,
+    "height": 1218,
+    "black_dots": 30136,
+    "sha256": "0a22418836cf2140bac22f28c4e3160863627fee2a9644f7b9ae320d48bb5a7d"
+  },
+  {
+    "name": "raster_4x6_300",
+    "width": 1200,
+    "height": 1800,
+    "black_dots": 66036,
+    "sha256": "84962dc5bb3f707845bcdfc8bf031fd0a8f832d70e0cca686c6bf5667ff77b96"
+  },
+  {
+    "name": "carrier_4x6_on_letter_203",
+    "width": 812,
+    "height": 1218,
+    "black_dots": 103164,
+    "sha256": "330d433e78f13bc404d347a228e21cd02d008dd31c59e1b92c34b4cb5c6aedb7"
+  },
+  {
+    "name": "carrier_4x6_on_letter_300",
+    "width": 1200,
+    "height": 1800,
+    "black_dots": 226092,
+    "sha256": "388695ba1992a60a6f8ed5d2fe3cefbdeb2b135f653f0f8314a5fcdc92b8e421"
+  }
+]

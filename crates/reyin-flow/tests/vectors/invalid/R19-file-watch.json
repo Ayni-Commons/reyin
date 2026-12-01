@@ -1,0 +1,45 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "base",
+  "name": "Base",
+  "revision": 1,
+  "requires": {
+    "connections": [
+      {
+        "alias": "shop",
+        "kind": "shopify"
+      }
+    ],
+    "printers": [
+      {
+        "alias": "label-printer"
+      }
+    ],
+    "templates": [
+      {
+        "alias": "shipping-label"
+      }
+    ]
+  },
+  "trigger": {
+    "kind": "file_watch",
+    "path": "x"
+  },
+  "limits": {
+    "max_prints_per_run": 5
+  },
+  "steps": [
+    {
+      "id": "label",
+      "kind": "print_label",
+      "params": {
+        "template": "shipping-label",
+        "printer": "label-printer",
+        "data": {
+          "order_name": "{{ trigger.payload.name }}"
+        }
+      }
+    }
+  ]
+}

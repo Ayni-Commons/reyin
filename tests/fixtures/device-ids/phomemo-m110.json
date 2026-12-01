@@ -1,0 +1,8 @@
+{
+  "usb_vid": null,
+  "usb_pid": null,
+  "ieee1284": null,
+  "bt_name": "M110",
+  "ble_services": ["0000ff00-0000-1000-8000-00805f9b34fb"],
+  "serial": null
+}

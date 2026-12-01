@@ -1,0 +1,198 @@
+/* canvas — split out of the former style.css.
+   Canvas region, workspace, zoom overlay and the canvas header groups.
+   Component primitives live in styles/shell.css; this file owns this region. */
+
+.workspace { background:var(--surface-workspace); border:1px solid var(--border-subtle); border-radius:var(--radius-control); min-height:320px; height:100%; padding:var(--space-5); overflow:auto; display:flex; }
+
+.canvas-frame { margin:0 auto; }
+
+.canvas { box-shadow:var(--shadow-canvas); flex:none; }
+
+.preview-error { margin:0; max-width:340px; padding:14px; border:1px dashed var(--status-danger); border-radius:var(--radius-control); color:var(--status-danger); background:var(--surface-panel); }
+
+.element { display:block; width:100%; text-align:left; margin-bottom:6px; }
+
+.element.selected { border-color:var(--action-primary); box-shadow:inset 3px 0 0 var(--action-primary); }
+
+/* Canvas header: small labelled groups (File, Edit, View, Label, Add element). */
+.groups { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:stretch; }
+
+.group { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; border:1px solid var(--border-subtle); border-radius:var(--radius-control); padding:6px 10px 8px; margin:0; background:var(--surface-page); position:relative; }
+
+.group-title { flex-basis:100%; font-size:var(--text-tick); text-transform:uppercase; letter-spacing:.7px; color:var(--text-secondary); line-height:1; }
+
+.group .size input { width:64px; }
+
+.group-hint { flex-basis:100%; margin:0; font-size:var(--text-caption); max-width:340px; }
+
+.group button { padding:4px 11px; }
+
+/* Round 4 layout: groups one per line, zoom on the canvas, recents grid, browse window. */
+.groups { flex-direction:column; flex-wrap:nowrap; }
+
+.groups > .group { flex:0 0 auto; width:100%; }
+
+.workspace-wrap { position:relative; }
+
+.zoom-overlay { position:absolute; top:8px; right:8px; z-index:5; background:color-mix(in srgb, var(--surface-panel) 88%, transparent); border:1px solid var(--border-subtle); border-radius:var(--radius-control); padding:3px 8px; }
+
+.zoom-overlay select { padding:2px 6px; font-size:var(--text-meta); }
+
+/* The canvas region keeps its own file (the canvas module owns it). */
+/* Narrow: the zoom control may sit below the corner rather than over the label. */
+
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .zoom-overlay { top:auto; bottom:var(--space-2); }
+
+
+/* Rulers, selection handles, guides, marquee, rotation handle and the
+   floating multi-selection bar. The label itself stays token-invariant. */
+
+.canvas-root { outline:none; }
+.canvas-root:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); border-radius:var(--radius-small); }
+.canvas-root.panning, .canvas-root.panning .canvas { cursor:grabbing; }
+.canvas-body { display:flex; align-items:flex-start; }
+.canvas-body .canvas-frame { margin:0; }
+
+/* 24 px mm rulers: major tick every 10 mm, number every 20 mm. */
+.canvas-ruler { background:var(--surface-workspace); color:var(--text-secondary); user-select:none; }
+.canvas-ruler-h { border-bottom:1px solid var(--border-subtle); }
+.canvas-ruler-v { border-right:1px solid var(--border-subtle); }
+.ruler-tick { width:1px; height:5px; background:var(--border-control); pointer-events:none; }
+.canvas-ruler-h .ruler-tick { width:1px; height:5px; }
+.canvas-ruler-v .ruler-tick { width:5px; height:1px; }
+.ruler-tick.major { background:var(--text-secondary); }
+.canvas-ruler-h .ruler-tick.major { height:10px; }
+.canvas-ruler-v .ruler-tick.major { width:10px; }
+.ruler-tick.active { background:var(--action-primary); }
+.ruler-label { font:400 var(--text-tick)/10px var(--font-mono); color:var(--text-secondary); transform:translateX(-50%); pointer-events:none; white-space:nowrap; }
+.ruler-label.vertical { writing-mode:vertical-rl; transform:translateY(-50%) rotate(180deg); }
+
+/* Selection: 2 px canvas-selection outline, white handles with an ink border. */
+.canvas-element { border-color:color-mix(in srgb, var(--canvas-selection) 32%, transparent); }
+.canvas-element.selected { border-color:var(--canvas-selection); }
+.canvas-element.selected.primary { box-shadow:0 0 0 calc(1px / var(--ui-scale, 1)) var(--canvas-selection); }
+.canvas-handle { background:var(--canvas-handle); border:1px solid var(--canvas-ink); box-sizing:border-box; }
+.canvas-rotate { border-radius:50%; background:var(--surface-panel); border:1px solid var(--border-control); box-shadow:var(--shadow-popover); display:grid; place-items:center; }
+.canvas-rotate::after { content:"\21BB"; font:600 var(--text-tick)/1 var(--font-ui); color:var(--text-primary); }
+.canvas-lock { position:absolute; right:2px; top:2px; display:grid; place-items:center; width:18px; height:18px; border-radius:var(--radius-small); background:var(--surface-panel); color:var(--text-secondary); border:1px solid var(--border-subtle); }
+.canvas-lock .icon { width:12px; height:12px; }
+
+/* Grid: a faint ink line every grid step, under the elements. */
+.canvas-grid { background:var(--canvas-grid); opacity:0.35; pointer-events:none; }
+
+/* Guides: 1 px dashed accent for the user guides; solid while snapping. */
+.canvas-guide { background:var(--canvas-selection); opacity:0.65; }
+.canvas-guide.vertical { background:repeating-linear-gradient(to bottom, var(--canvas-selection) 0 4px, transparent 4px 8px); }
+.canvas-guide.horizontal { background:repeating-linear-gradient(to right, var(--canvas-selection) 0 4px, transparent 4px 8px); }
+.canvas-snap-guide { background:var(--canvas-selection); opacity:0.9; pointer-events:none; }
+.canvas-marquee { border:1px dashed var(--action-primary); background:color-mix(in srgb, var(--action-primary) 8%, transparent); pointer-events:none; }
+.canvas-multibox { pointer-events:none; }
+
+/* The multi-selection action bar (also reachable on touch/narrow). */
+.canvas-selection-bar { position:absolute; bottom:var(--space-2); left:var(--space-2); z-index:10; display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1); max-width:calc(100% - 2 * var(--space-2)); padding:var(--space-1) var(--space-2); background:var(--surface-raised); border:1px solid var(--border-subtle); border-radius:var(--radius-control); box-shadow:var(--shadow-popover); }
+.selection-count { margin-right:var(--space-1); color:var(--text-secondary); font:500 var(--text-caption)/16px var(--font-ui); white-space:nowrap; }
+.canvas-selection-bar .tool { min-height:26px; padding:0 8px; border:1px solid transparent; border-radius:var(--radius-small); background:none; color:var(--text-primary); font:500 var(--text-caption)/18px var(--font-ui); cursor:pointer; }
+.canvas-selection-bar .tool:hover:not(:disabled) { border-color:var(--border-control); }
+.canvas-selection-bar .tool:disabled { color:var(--text-disabled); cursor:not-allowed; }
+
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .canvas-selection-bar .tool { min-height:44px; padding:0 10px; font-size:var(--text-body); }
+
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .ruler-label { font-size:var(--text-tick); }
+
+
+/* Touch: dragging on the label must not scroll the page; handles get a larger
+   invisible hit area at narrow widths (44 px guidance). Pointer-event/touch
+   selection beyond this is deferred (documented in the crate spec). */
+.canvas, .canvas-handle, .canvas-rotate, .canvas-guide, .canvas-ruler { touch-action: none; }
+
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .canvas-handle::after { content: ""; position: absolute; inset: -8px; }
+
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .canvas-rotate { min-width: 44px; min-height: 44px; }
+
+
+/* In-place text typing (double-click a text element): the field fills the
+   element's overlay, so the caret is in the element and the box moves and
+   scales with the canvas. */
+.canvas-text-edit-input { position:absolute; inset:0; width:100%; height:100%; box-sizing:border-box; z-index:3; resize:none; margin:0; padding:2px; border:2px solid var(--canvas-selection); border-radius:2px; outline:none; overflow:hidden; color:var(--canvas-ink); background:var(--canvas-surface); font:400 var(--text-body)/1.15 var(--font-ui); }
+.canvas-text-edit-input.invert { color:var(--canvas-surface); background:var(--canvas-ink); }
+.canvas-text-edit-input:focus { border-color:var(--action-primary); box-shadow:0 0 0 2px color-mix(in srgb, var(--action-primary) 28%, transparent); }
+
+.canvas-text-editor { position: absolute; inset: 0; z-index: 4; }
+
+/* Styled parts while typing: a layer behind the box draws the text with its bold,
+   italic, underlined and struck parts, and the box above it shows only its caret
+   and selection. The layer has the box's own frame, padding, wrapping and (set by
+   the script) font, so each letter of the box sits over its letter in the layer.
+   Bold is a stroke and italic a slant on each word: neither changes how wide the
+   text is, so the caret does not drift. */
+.canvas-text-mirror { position:absolute; inset:0; width:100%; height:100%; box-sizing:border-box; z-index:2; margin:0; padding:2px; border:2px solid transparent; border-radius:2px; overflow:hidden; visibility:hidden; pointer-events:none; user-select:none; white-space:pre-wrap; overflow-wrap:break-word; color:var(--canvas-ink); background:var(--canvas-surface); font:400 var(--text-body)/1.15 var(--font-ui); }
+.canvas-text-mirror.invert { color:var(--canvas-surface); background:var(--canvas-ink); }
+.canvas-text-editor.styled .canvas-text-mirror { visibility:visible; }
+.canvas-text-editor.styled .canvas-text-edit-input { color:transparent; background:transparent; caret-color:var(--canvas-ink); }
+.canvas-text-editor.styled .canvas-text-edit-input.invert { color:transparent; background:transparent; caret-color:var(--canvas-surface); }
+.canvas-text-editor.styled .canvas-text-edit-input::selection { color:transparent; background:color-mix(in srgb, var(--action-primary) 32%, transparent); }
+.canvas-text-mirror .run-b { -webkit-text-stroke:0.04em currentColor; paint-order:stroke fill; }
+.canvas-text-mirror .run-i { display:inline-block; transform:skewX(-12deg); }
+.canvas-text-mirror .run-u { text-decoration-line:underline; }
+.canvas-text-mirror .run-s { text-decoration-line:line-through; }
+.canvas-text-mirror .run-u.run-s { text-decoration-line:underline line-through; }
+.canvas-text-palette {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 8px);
+    visibility: hidden;
+    transform-origin: top left;
+    width: max-content;
+    max-width: min(290px, calc(100vw - 36px));
+    display: grid;
+    gap: 4px;
+    padding: 7px;
+    background: var(--surface-panel);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-popover);
+    color: var(--text-primary);
+    line-height: 1.2;
+    cursor: auto;
+}
+.text-palette-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.text-palette-row > input, .text-palette-row > select { flex: 1 1 0; width: auto; min-width: 0; }
+.text-palette-row > input[type=number] { flex: 0 0 64px; }
+.text-palette-row button { min-width: 27px; min-height: 27px; padding-inline: 4px; }
+.text-palette-row button[aria-pressed="true"] { background: var(--surface-raised); border-color: var(--action-primary); }
+/* Mixed: only a part of the selection has the style. */
+.text-palette-row button[aria-pressed="mixed"] { background: var(--surface-raised); border-color: var(--action-primary); border-style: dashed; }
+
+.canvas-quick-editor {
+    position:absolute;
+    left:0;
+    top:100%;
+    z-index:5;
+    visibility:hidden;
+    transform-origin:top left;
+    width:max-content;
+    max-width:290px;
+    display:grid;
+    grid-template-columns:minmax(0, 1fr) auto;
+    align-items:start;
+    gap:var(--space-1);
+    padding:var(--space-1);
+    border:1px solid var(--border-control);
+    border-radius:var(--radius-panel);
+    background:var(--surface-panel);
+    color:var(--text-primary);
+    box-shadow:var(--shadow-popover);
+    cursor:auto;
+}
+.canvas-quick-tools { display:grid; gap:var(--space-1); min-width:0; }
+.canvas-quick-tools .insp-field { margin:0; }
+.canvas-quick-tools .insp-field input:not([type="range"]),
+.canvas-quick-tools textarea, .canvas-quick-tools select { max-width:100%; min-width:0; }
+.canvas-quick-tools input, .canvas-quick-tools textarea { user-select:text; }
+.canvas-quick-tools textarea { width:180px; resize:vertical; }
+.canvas-quick-tools .field-control input { width:90px; }
+.canvas-quick-editor p { grid-column:1 / -1; margin:0; max-width:230px; }
+.canvas-quick-editor .quick-properties { align-self:center; }
+.quick-table-buttons { display:flex; flex-wrap:wrap; gap:var(--space-1); }
+.canvas-quick-editor button, .canvas-quick-editor input, .canvas-quick-editor select { touch-action:manipulation; }
+:root:is([data-layout="narrow"], [data-layout="compact"]) .canvas-quick-editor button { min-height:44px; }

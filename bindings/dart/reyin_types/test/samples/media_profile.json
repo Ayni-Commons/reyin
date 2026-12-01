@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK3V00000000000000000A",
+  "name": "DK-22205 continuous 62 mm",
+  "kind": "continuous",
+  "size": { "width": 62000 },
+  "labelsAcross": 1,
+  "columnGap": 0,
+  "cornerRadius": 0,
+  "margins": { "top": 1520, "right": 1520, "bottom": 1520, "left": 1520 },
+  "dpi": "use-printer",
+  "options": {
+    "labelMode": "tear-off",
+    "darknessPct": 50,
+    "mediaTracking": "continuous",
+    "roll": "main",
+    "speedIpsX10": 30,
+    "printMethod": "direct-thermal",
+    "dither": "floyd-steinberg",
+    "scaling": "fit"
+  }
+}

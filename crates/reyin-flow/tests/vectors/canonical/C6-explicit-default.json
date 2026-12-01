@@ -1,0 +1,21 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "minimal",
+  "name": "Minimal",
+  "revision": 1,
+  "trigger": {
+    "kind": "manual"
+  },
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "set_variable",
+      "params": {
+        "name": "greeting",
+        "value": "Hello {{trigger.payload.name}}"
+      },
+      "on_error": "stop"
+    }
+  ]
+}

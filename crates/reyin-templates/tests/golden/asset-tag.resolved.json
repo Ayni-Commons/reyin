@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "asset-tag",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 25000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "asset_id",
+      "kind": {
+        "type": "text",
+        "maxLen": 11
+      },
+      "label": "Asset id (at most 11 characters fit the barcode)",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "owner",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Owner",
+      "required": false,
+      "default": null
+    }
+  ],
+  "elements": [
+    {
+      "type": "barcode",
+      "id": "asset-barcode",
+      "frame": {
+        "x": 2000,
+        "y": 2000,
+        "w": 45500,
+        "h": 6000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "symbology": "code128",
+      "data": "NB-2026-014",
+      "moduleUm": 254,
+      "heightUm": 6000,
+      "humanReadable": "none",
+      "checkDigit": false,
+      "gs1": false
+    },
+    {
+      "type": "qr",
+      "id": "asset-qr",
+      "frame": {
+        "x": 33200,
+        "y": 8200,
+        "w": 14800,
+        "h": 14800
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "payload": {
+        "format": "text",
+        "text": "NB-2026-014"
+      },
+      "ecc": "M",
+      "minModuleUm": 400,
+      "version": null,
+      "logo": null
+    },
+    {
+      "type": "text",
+      "id": "owner-line",
+      "frame": {
+        "x": 2000,
+        "y": 9000,
+        "w": 29000,
+        "h": 6000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Infra team",
+      "font": null,
+      "sizePt": 8.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "seq-no",
+      "frame": {
+        "x": 2000,
+        "y": 16000,
+        "w": 29000,
+        "h": 5000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "SEQ-000001",
+      "font": null,
+      "sizePt": 9.0,
+      "weight": 600,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    }
+  ],
+  "printDefaults": {
+    "labelMode": null,
+    "tearOffset": null,
+    "mediaTracking": null,
+    "mediaTopOffset": null,
+    "mediaLeftOffset": null,
+    "darknessPct": null,
+    "resolution": null,
+    "roll": null,
+    "speedIpsX10": null,
+    "mediaSize": null,
+    "printMethod": null,
+    "copies": null,
+    "cutEvery": null,
+    "dither": null,
+    "scaling": null,
+    "orientation": null
+  },
+  "lengthMode": {
+    "mode": "fixed"
+  },
+  "repeat": null,
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

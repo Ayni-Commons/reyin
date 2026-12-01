@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "id": "zebra-zd421-203",
+  "vendor": "Zebra",
+  "model": "ZD421-203dpi",
+  "driver": "zpl",
+  "driver_options": { "homed": true },
+  "match": {
+    "usb": [{ "vid": 2652, "pid": 61509 }],
+    "ieee1284": [{ "mfg": "Zebra Technologies", "mdl": "ZD4(20|21)" }],
+    "bt_name": ["ZD421.*"],
+    "ble_service": ["6e400001-b5a3-f393-e0a9-e50e24dcca9e"]
+  },
+  "media": {
+    "resolutions": [{ "x": 203, "y": 203 }],
+    "resolution_query": true,
+    "max_width_dots": 832,
+    "min_length_mm": 6.35,
+    "max_length_mm": 990.6,
+    "print_area_offset_dots": 0
+  },
+  "features": [
+    "cutter",
+    "gap_sensor",
+    "mark_sensor",
+    "continuous",
+    "status_query",
+    "native_barcodes",
+    "ribbon",
+    "persist_settings"
+  ],
+  "label_modes": ["peel-off", "cutter", "cutter-delayed", "rewind", "tear-off"],
+  "print_methods": ["direct-thermal", "thermal-transfer"],
+  "rolls": ["main", "auto"],
+  "ranges": {
+    "darkness": { "min": 0, "max": 100, "default": 50, "native_min": 0, "native_max": 30 },
+    "speed_ips_x10": { "min": 20, "max": 60, "default": 20 },
+    "tear_offset_um": { "min": -12000, "max": 12000, "default": 0 },
+    "media_offset_um": { "min": -4000, "max": 4000, "default": 0 }
+  },
+  "transport": {
+    "chunk_bytes": 16384,
+    "usb": { "interface": 0 },
+    "tcp": { "port": 9100 },
+    "ble": {
+      "mtu_target": 512,
+      "write_without_response": true,
+      "chunk_delay_ms": 10,
+      "service": "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+      "write_characteristic": "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
+      "notify_characteristic": "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    }
+  },
+  "quirks": {
+    "needs_reset_before_job": false,
+    "status_only_when_idle": true,
+    "inverted_bitmap": false,
+    "feed_after_reload": true
+  }
+}

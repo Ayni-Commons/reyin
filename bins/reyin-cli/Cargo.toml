@@ -1,0 +1,59 @@
+[package]
+name = "reyin-cli"
+description = "Reyin command-line interface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "reyin"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+reyin = { path = "../../crates/reyin", version = "0.1.0-alpha.1", features = ["ipp-server", "sim", "hub", "pdf-worker", "control-client"] }
+reyin-data = { path = "../../crates/reyin-data", version = "0.1.0-alpha.1", default-features = false, features = ["csv", "json", "fs"] }
+reyin-batch = { path = "../../crates/reyin-batch", version = "0.1.0-alpha.1", features = ["core"] }
+reyin-core = { path = "../../crates/reyin-core", version = "0.1.0-alpha.1", default-features = false }
+# The local-origin proof: only `reyin-cli` (here), `reyin-core` and the editor may name it
+# (deny.toml wrapper rule). It is minted in one place, `src/origin.rs`.
+reyin-local-origin = { path = "../../crates/reyin-local-origin", version = "0.1.0-alpha.1" }
+reyin-channel = { path = "../../crates/reyin-channel", version = "0.1.0-alpha.1" }
+reyin-model = { path = "../../crates/reyin-model", version = "0.1.0-alpha.1" }
+reyin-driver-zpl = { path = "../../crates/reyin-driver-zpl", version = "0.1.0-alpha.1" }
+reyin-profiles = { path = "../../crates/reyin-profiles", version = "0.1.0-alpha.1" }
+clap = "4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = "0.3"
+toml = "0.9"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "net", "io-util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3"
+serde_json = "1"
+trycmd = "1"
+jsonschema = { version = "0.60", default-features = false }
+
+# The daemon control client is Unix-only, so its live JSON-RPC integration test is
+# too: linking reyind (which has a Unix compile_error) from a CLI test must not
+# affect the Windows build.
+[target.'cfg(unix)'.dependencies]
+# Opening data files with O_NOFOLLOW (safe API, no unsafe code).
+rustix = { version = "1", default-features = false, features = ["std", "fs", "termios", "process"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+# A pseudo-terminal for the interactive-confirmation test (safe API, no unsafe code).
+rustix = { version = "1", default-features = false, features = ["std", "fs", "pty"] }
+reyind = { path = "../../bins/reyind" }
+# A signed webhook delivery for the automation tests (the same crates and versions as the
+# `reyind` tests; already in the lockfile).
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"

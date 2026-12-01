@@ -1,0 +1,25 @@
+/* The Connections screen. Tokens only; light and dark follow the tokens. */
+.conn-screen { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
+.conn-readonly { padding:var(--space-2) var(--space-3); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-quiet); color:var(--text-primary); }
+.conn-two { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.4fr); gap:var(--space-4); align-items:start; }
+.conn-rows { display:flex; flex-direction:column; gap:var(--space-2); min-width:0; }
+.conn-items { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-2); }
+.conn-item { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1) var(--space-3); padding:var(--space-2) var(--space-3); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-panel); }
+.conn-item.is-open { border-color:var(--action-primary); background:var(--surface-selected); }
+.conn-row { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-1); min-height:var(--control-h-compact); text-align:left; }
+.conn-detail { display:flex; flex-direction:column; gap:var(--space-3); min-width:0; padding:var(--space-3) var(--space-4); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-panel); }
+.conn-detail-title { margin:0; font-size:var(--text-panel-title); }
+.conn-chips { display:flex; flex-wrap:wrap; gap:var(--space-2); }
+.conn-facts { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:var(--space-2) var(--space-4); margin:0; font-size:var(--text-body); color:var(--text-primary); }
+.conn-facts dt { color:var(--text-secondary); font-weight:600; }
+.conn-facts dd { margin:0; overflow-wrap:anywhere; }
+.conn-list-plain { margin:var(--space-1) 0 0; padding-left:var(--space-5); }
+.conn-quarantine { padding:var(--space-2) var(--space-3); border:1px solid var(--status-danger); border-radius:var(--radius-panel); color:var(--text-primary); }
+.conn-quarantine p { margin:0 0 var(--space-2); }
+.conn-guide { display:flex; flex-direction:column; gap:var(--space-2); max-width:72ch; padding-top:var(--space-3); border-top:1px solid var(--border-subtle); }
+.conn-guide-title { margin:0; font-size:var(--text-panel-title); color:var(--text-primary); }
+.conn-guide-steps { margin:0; padding-left:var(--space-5); display:flex; flex-direction:column; gap:var(--space-2); color:var(--text-primary); font-size:var(--text-body); }
+@media (max-width: 800px) {
+  .conn-two { grid-template-columns:minmax(0, 1fr); }
+  .conn-facts { grid-template-columns:minmax(0, 1fr); }
+}

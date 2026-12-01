@@ -1,0 +1,38 @@
+/* The Batch workspace, step 1 and the stepper around it. Tokens only; light and dark follow the tokens. */
+.batch-workspace { display:flex; flex-direction:column; gap:var(--space-4); min-height:0; }
+.batch-step { display:flex; flex-direction:column; gap:var(--space-4); max-width:1100px; }
+.batch-heading { display:flex; flex-direction:column; gap:var(--space-1); }
+.batch-step-title { margin:0; font-size:var(--text-section); color:var(--text-primary); font-family:var(--font-ui); }
+.batch-step-title:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); }
+.batch-step-note { font-size:var(--text-body); color:var(--text-secondary); }
+.batch-muted { margin:0; font-size:var(--text-body); color:var(--text-secondary); overflow-wrap:anywhere; }
+.batch-name { font-weight:600; color:var(--text-primary); overflow-wrap:anywhere; }
+.batch-two { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:var(--space-4); align-items:start; }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .batch-two { grid-template-columns:minmax(0,1fr); }
+.batch-drop { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--space-3); padding:var(--space-7) var(--space-5); border:2px dashed var(--border-strong); border-radius:var(--radius-panel); background:var(--surface-quiet); text-align:center; }
+.batch-drop.dragging { border-color:var(--action-primary); background:var(--surface-selected); }
+.batch-drop-big { font-size:var(--text-section); color:var(--text-primary); }
+.batch-panel { display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-4); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-panel); }
+.batch-panel-title { margin:0; font-size:var(--text-panel-title); color:var(--text-primary); }
+.batch-list { margin:0; padding-left:var(--space-5); font-size:var(--text-body); color:var(--text-primary); }
+.batch-banner { display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-4); border:1px solid var(--border-subtle); border-left-width:4px; border-radius:var(--radius-panel); background:var(--surface-quiet); }
+.batch-banner.warning { border-left-color:var(--status-warning); }
+.batch-banner.danger { border-left-color:var(--status-danger); }
+.batch-banner-text { margin:0; font-size:var(--text-body); color:var(--text-primary); overflow-wrap:anywhere; }
+.batch-actions { display:flex; flex-wrap:wrap; gap:var(--space-2); }
+.batch-details summary { cursor:pointer; color:var(--text-secondary); font-size:var(--text-body); }
+.batch-file { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3); }
+.batch-badge { padding:0 var(--space-2); border:1px solid var(--border-control); border-radius:var(--radius-pill); font-size:var(--text-meta); color:var(--text-primary); background:var(--surface-raised); }
+.batch-chip { display:inline-block; margin-right:var(--space-1); padding:0 var(--space-2); border:1px solid var(--border-subtle); border-radius:var(--radius-pill); font-size:var(--text-meta); color:var(--text-primary); overflow-wrap:anywhere; }
+.batch-table-wrap { overflow:auto; max-width:100%; border:1px solid var(--border-subtle); border-radius:var(--radius-panel); }
+.batch-table-wrap:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); }
+.batch-table { border-collapse:collapse; width:100%; font-size:var(--text-body); color:var(--text-primary); }
+.batch-table th, .batch-table td { padding:var(--space-2) var(--space-3); border-bottom:1px solid var(--border-subtle); text-align:left; white-space:nowrap; max-width:28ch; overflow:hidden; text-overflow:ellipsis; }
+.batch-table thead th { background:var(--surface-quiet); color:var(--text-primary); font-weight:600; }
+.batch-rowno { font-weight:400; color:var(--text-primary); }
+.batch-choice { display:flex; align-items:center; gap:var(--space-3); }
+.batch-choice-label { min-width:14ch; font-size:var(--text-body); color:var(--text-secondary); }
+.batch-select { min-height:var(--control-h); padding:0 var(--space-2); border:1px solid var(--border-control); border-radius:var(--radius-control); background:var(--surface-panel); color:var(--text-primary); font:400 var(--text-control)/20px var(--font-ui); }
+.batch-select:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); }
+.batch-foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:var(--space-3); padding-top:var(--space-3); border-top:1px solid var(--border-subtle); }
+.batch-foot .btn:first-child:not(.primary) { margin-right:auto; }

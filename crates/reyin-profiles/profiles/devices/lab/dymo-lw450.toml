@@ -1,0 +1,28 @@
+schema_version = 1
+id = "dymo-lw450"
+vendor = "DYMO"
+model = "LW450"
+driver = "dymo"
+driver_options = { generation = "lw4" }
+features = ["gap_sensor", "status_query"]
+label_modes = ["tear-off"]
+print_methods = ["direct-thermal"]
+
+[match]
+# Source: https://devicehunt.com/view/type/usb/vendor/0922/device/0020
+usb = [{ vid = 0x0922, pid = 0x0020 }]
+
+[media]
+resolutions = [{ x = 300, y = 300 }, { x = 300, y = 600 }]
+resolution_query = false
+max_width_dots = 672
+min_length_mm = 6.35
+max_length_mm = 990
+print_area_offset_dots = 0
+
+[ranges]
+darkness = { min = 0, max = 100, default = 50, native_min = 0, native_max = 3 }
+speed_ips_x10 = { min = 0, max = 0, default = 0 }
+
+[transport.usb]
+interface = 0

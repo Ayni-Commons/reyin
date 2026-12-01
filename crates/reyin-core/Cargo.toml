@@ -1,0 +1,115 @@
+[package]
+name = "reyin-core"
+description = "Reyin print engine: printer actors, journal, recovery and confirmation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["formats", "pdf", "render", "templates"]
+# PNG, JPEG, PWG and URF input via `reyin-formats`.
+formats = ["dep:reyin-formats"]
+# PDF input via `reyin-pdf` (also enables `formats`: the PDF adapter fits
+# pages through `reyin-formats`).
+pdf = ["dep:reyin-pdf", "formats"]
+# The embedder can render untrusted PDFs in the hardened worker child instead of
+# in-process.
+pdf-worker = ["pdf", "reyin-pdf/worker"]
+# Developer builds only: compile the PDFium engine into the embedder's
+# dependency graph so `reyin_pdf::pdfium` can be installed with
+# `Manager::builder().pdf_backend(..)`. Shipped builds keep it off (AR-1: no
+# real sandbox); `cargo xtask release-check features` fails when it is on.
+pdfium = ["pdf", "reyin-pdf/pdfium"]
+# Static resolved label rendering.
+render = ["dep:reyin-render"]
+# Variable/data resolution, with journaled counter allocation at submit time.
+templates = ["render", "dep:reyin-templates"]
+
+[dependencies]
+reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.1", optional = true }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.1", optional = true, default-features = false }
+# Portable atomic publication: Unix parent sync and Windows write-through move.
+atomicwrites = "=0.4.4"
+bytes = "1"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false }
+
+reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.1" }
+reyin-model.workspace = true
+reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.1" }
+rusqlite = { version = "0.41", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+time = { version = "0.3", features = ["serde"] }
+zeroize = "1"
+tokio = { version = "1", default-features = false, features = [
+    "fs",
+    "io-util",
+    "macros",
+    "rt",
+    "sync",
+    "time",
+] }
+tracing = "0.1"
+ulid = "1"
+reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.1", optional = true }
+reyin-pdf = { path = "../reyin-pdf", version = "0.1.0-alpha.1", optional = true, default-features = false, features = [
+    "hayro",
+] }
+
+[dev-dependencies]
+async-trait = "0.1"
+# Test-only: compare the printed date with the editor's own resolution.
+reyin-editor-core = { path = "../reyin-editor-core", version = "0.1.0-alpha.1" }
+time = { version = "0.3", features = ["macros"] }
+futures-core = "0.3"
+futures-util = "0.3"
+reyin-driver-brother-ql = { path = "../reyin-driver-brother-ql", version = "0.1.0-alpha.1" }
+reyin-driver-brother-pt = { path = "../reyin-driver-brother-pt", version = "0.1.0-alpha.1" }
+reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.1" }
+reyin-driver-niimbot = { path = "../reyin-driver-niimbot", version = "0.1.0-alpha.1" }
+reyin-driver-zpl = { path = "../reyin-driver-zpl", version = "0.1.0-alpha.1" }
+reyin-driver-epl = { path = "../reyin-driver-epl", version = "0.1.0-alpha.1" }
+reyin-driver-cpcl = { path = "../reyin-driver-cpcl", version = "0.1.0-alpha.1" }
+reyin-driver-escpos = { path = "../reyin-driver-escpos", version = "0.1.0-alpha.1" }
+reyin-driver-dymo = { path = "../reyin-driver-dymo", version = "0.1.0-alpha.1" }
+# Tests mint a local-user proof with the proof crate itself (core is an allowed dependent).
+reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.1" }
+# Test-only fixture crate is workspace-private (publish = false); versionless so
+# Cargo strips it from the published manifest.
+reyin-fixtures = { path = "../reyin-fixtures" }
+reyin-model = { workspace = true, features = ["testing"] }
+reyin-sim = { path = "../reyin-sim", version = "0.1.0-alpha.1" }
+tempfile = "3"
+tokio = { version = "1", default-features = false, features = [
+    "macros",
+    "rt-multi-thread",
+    "test-util",
+    "time",
+] }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "engine_sim"
+required-features = ["formats"]
+
+[[test]]
+name = "recovery_matrix"
+required-features = ["formats"]
+
+[[test]]
+name = "recovery_performance"
+required-features = ["formats"]
+
+[[test]]
+name = "secret_jobs"
+required-features = ["formats", "templates"]
+
+[[test]]
+name = "batch_v4"
+required-features = ["formats", "templates"]

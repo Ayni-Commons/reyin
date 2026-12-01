@@ -1,0 +1,15 @@
+[package]
+name = "reyin-alloc-probe"
+description = "Counting global allocator for the allocation-budget tests (dev-dependency only)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Workspace-only test support, consumed as a dev-dependency; never published or shipped.
+# It holds the one `unsafe impl GlobalAlloc` the budget tests need, so that the
+# library crates keep `forbid(unsafe_code)` (F1-171).
+publish = false
+
+[lints]
+workspace = true

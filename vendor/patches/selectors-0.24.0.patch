@@ -1,0 +1,46 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -37,8 +37,8 @@
+ [dependencies.derive_more]
+ version = "0.99"
+ 
+-[dependencies.fxhash]
+-version = "0.2"
++[dependencies.rustc-hash]
++version = "=2.1.3"
+ 
+ [dependencies.log]
+ version = "0.4"
+--- a/bloom.rs
++++ b/bloom.rs
+@@ -283,7 +283,7 @@
+ 
+ #[test]
+ fn create_and_insert_some_stuff() {
+-    use fxhash::FxHasher;
++    use rustc_hash::FxHasher;
+     use std::hash::{Hash, Hasher};
+     use std::mem::transmute;
+ 
+--- a/lib.rs
++++ b/lib.rs
+@@ -11,7 +11,7 @@
+ extern crate cssparser;
+ #[macro_use]
+ extern crate derive_more;
+-extern crate fxhash;
++extern crate rustc_hash;
+ #[macro_use]
+ extern crate log;
+ extern crate phf;
+--- a/nth_index_cache.rs
++++ b/nth_index_cache.rs
+@@ -3,7 +3,7 @@
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
+ use crate::tree::OpaqueElement;
+-use fxhash::FxHashMap;
++use rustc_hash::FxHashMap;
+ 
+ /// A cache to speed up matching of nth-index-like selectors.
+ ///

@@ -1,0 +1,19 @@
+[package]
+name = "reyin-queue-conformance"
+description = "Conformance tests of the Reyin print queue contract."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+reyin-model = { workspace = true }
+async-trait = "0.1"
+bytes = "1"
+futures-util = { version = "0.3", default-features = false }
+serde_json = "1"

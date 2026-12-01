@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin flow delete --json output",
+  "type": "object",
+  "required": [
+    "flow_id",
+    "deleted"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "flow_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "deleted": {
+      "const": true
+    },
+    "idempotent_replay": {
+      "type": "boolean"
+    }
+  }
+}

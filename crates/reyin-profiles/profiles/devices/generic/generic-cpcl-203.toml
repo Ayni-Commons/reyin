@@ -1,0 +1,23 @@
+schema_version = 1
+id = "generic-cpcl-203"
+vendor = "Generic"
+model = "CPCL 203 dpi"
+driver = "cpcl"
+driver_options = { graphics = "cg", sgd = true }
+features = ["tear_bar", "gap_sensor", "continuous", "status_query"]
+label_modes = ["tear-off"]
+print_methods = ["direct-thermal"]
+
+[match]
+
+[media]
+resolutions = [{ x = 203, y = 203 }]
+resolution_query = false
+max_width_dots = 384
+min_length_mm = 6.35
+max_length_mm = 990
+print_area_offset_dots = 0
+
+[ranges]
+darkness = { min = 0, max = 100, default = 50, native_min = 0, native_max = 3 }
+speed_ips_x10 = { min = 20, max = 40, default = 20 }

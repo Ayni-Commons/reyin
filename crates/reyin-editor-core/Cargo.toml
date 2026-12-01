@@ -1,0 +1,50 @@
+[package]
+name = "reyin-editor-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Editor state, command/undo model, resolve contract."
+
+[dependencies]
+reyin-model = { workspace = true }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.1", default-features = false }
+# "Today" for Date elements: the person's local date, read when the editor resolves.
+time = "0.3"
+# The IANA zone type of `DateClock::Fixed`; the zone lookup itself lives in reyin-templates.
+time-tz = { version = "2", default-features = false, features = ["db"] }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.1" }
+reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.1" }
+# The print queue keeps each job's picture as base64 text (already in the lockfile).
+base64 = "0.22"
+# The queue's event stream (`PrintQueueContract::events`); `reyin-model` already names it.
+futures-core = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# The two API traits of the batch and automation screens (already in the lockfile).
+async-trait = "0.1"
+# A typed key is wiped from memory when it is cleared or dropped (`screens/pack/key.rs`, already in the lockfile).
+zeroize = "1"
+# Grapheme clusters for styled text runs (`text_runs.rs`): a selection or an edit never splits one
+# (already in the lockfile).
+unicode-segmentation = "1"
+# One warning when a library file holds a template this build leaves out (`store.rs`, already in the lockfile).
+tracing = "0.1"
+
+[dev-dependencies]
+serde_json = "1"
+# `datetime!` in the DateClock tests only.
+time = { version = "0.3", features = ["macros"] }
+# Schema guard of the flow builder: tests parse every document the builder writes with the
+# strict parser. A dev-dependency only: the normal graph of this crate (the web path) is unchanged.
+reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.1" }
+# The print queue contract's shared conformance suite (Q1 to Q19) and the one fake printer the
+# web owner runs it against. Dev-only: the web build links neither.
+reyin-queue-conformance = { path = "../reyin-queue-conformance" }
+bytes = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

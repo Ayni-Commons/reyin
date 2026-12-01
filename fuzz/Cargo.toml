@@ -1,0 +1,589 @@
+[package]
+name = "reyin-fuzz"
+version = "0.0.0"
+# Separate cargo-fuzz workspace; never published.
+publish = false
+edition = "2024"
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.10"
+bytes = "1"
+reyin-driver-brother-ql = { path = "../crates/reyin-driver-brother-ql" }
+reyin-driver-brother-pt = { path = "../crates/reyin-driver-brother-pt" }
+reyin-driver-cpcl = { path = "../crates/reyin-driver-cpcl" }
+reyin-driver-dymo = { path = "../crates/reyin-driver-dymo" }
+reyin-driver-epl = { path = "../crates/reyin-driver-epl" }
+reyin-driver-escpos = { path = "../crates/reyin-driver-escpos" }
+reyin-driver-niimbot = { path = "../crates/reyin-driver-niimbot" }
+reyin-driver-tspl = { path = "../crates/reyin-driver-tspl" }
+reyin-driver-zpl = { path = "../crates/reyin-driver-zpl" }
+reyin-formats = { path = "../crates/reyin-formats" }
+reyin-pdf = { path = "../crates/reyin-pdf", features = ["worker", "hayro", "pdfium"] }
+reyin-model = { path = "../crates/reyin-model", features = ["testing"] }
+reyin-sim = { path = "../crates/reyin-sim" }
+reyin-connect = { path = "../crates/reyin-connect" }
+reyin-ffi = { path = "../crates/reyin-ffi", default-features = false, features = ["host-ble"] }
+reyin-ipp = { path = "../crates/reyin-ipp" }
+reyin-templates = { path = "../crates/reyin-templates" }
+reyin-data = { path = "../crates/reyin-data", features = ["xlsx"] }
+reyin-alloc-probe = { path = "../crates/reyin-alloc-probe" }
+reyin-flow = { path = "../crates/reyin-flow" }
+ed25519-dalek = "2"
+serde_json = "1"
+reyin-qr = { path = "../crates/reyin-qr" }
+reyin-sync = { path = "../crates/reyin-sync" }
+reyin-channel = { path = "../crates/reyin-channel" }
+reyin-raster = { path = "../crates/reyin-raster" }
+
+# Fuzz targets cover each parser
+# (PWG/URF, PNG, JPEG, PDF, IPP, label JSON, driver status replies).
+[[bin]]
+name = "ipp_request"
+path = "fuzz_targets/ipp_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ffi_host_codec"
+path = "fuzz_targets/ffi_host_codec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ffi_label_admission"
+path = "fuzz_targets/ffi_label_admission.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdf"
+path = "fuzz_targets/pdf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hayro"
+path = "fuzz_targets/hayro.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "templates_csv"
+path = "fuzz_targets/templates_csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "templates_expr"
+path = "fuzz_targets/templates_expr.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "smoke"
+path = "fuzz_targets/smoke.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "png"
+path = "fuzz_targets/png.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jpeg"
+path = "fuzz_targets/jpeg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pwg"
+path = "fuzz_targets/pwg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "urf"
+path = "fuzz_targets/urf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zpl_status"
+path = "fuzz_targets/zpl_status.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zpl_probe"
+path = "fuzz_targets/zpl_probe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "brother_ql_status"
+path = "fuzz_targets/brother_ql_status.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "brother_ql_probe"
+path = "fuzz_targets/brother_ql_probe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "brother_pt_status"
+path = "fuzz_targets/brother_pt_status.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "brother_pt_probe"
+path = "fuzz_targets/brother_pt_probe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dymo_status"
+path = "fuzz_targets/dymo_status.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tspl_status"
+path = "fuzz_targets/tspl_status.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tspl_probe"
+path = "fuzz_targets/tspl_probe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "escpos_status"
+path = "fuzz_targets/escpos_status.rs"
+test = false
+doc = false
+bench = false
+[[bin]]
+name = "escpos_probe"
+path = "fuzz_targets/escpos_probe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "epl_probe"
+path = "fuzz_targets/epl_probe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "epl_status"
+path = "fuzz_targets/epl_status.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cpcl_probe"
+path = "fuzz_targets/cpcl_probe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cpcl_status"
+path = "fuzz_targets/cpcl_status.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "niimbot_packet"
+path = "fuzz_targets/niimbot_packet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "qr_payload"
+path = "fuzz_targets/qr_payload.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "niimbot_probe"
+path = "fuzz_targets/niimbot_probe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "niimbot_status"
+path = "fuzz_targets/niimbot_status.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "connect_frame"
+path = "fuzz_targets/connect_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "connect_offer"
+path = "fuzz_targets/connect_offer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sync_frame"
+path = "fuzz_targets/sync_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sync_tickets"
+path = "fuzz_targets/sync_tickets.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sync_pairing"
+path = "fuzz_targets/sync_pairing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sync_item"
+path = "fuzz_targets/sync_item.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "raster"
+path = "fuzz_targets/raster.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_csv"
+path = "fuzz_targets/fuzz_csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_json"
+path = "fuzz_targets/fuzz_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_ndjson"
+path = "fuzz_targets/fuzz_ndjson.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_preset_parse"
+path = "fuzz_targets/fuzz_preset_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_pack_parse"
+path = "fuzz_targets/fuzz_pack_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_pack_expand"
+path = "fuzz_targets/fuzz_pack_expand.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "channel_endpoint"
+path = "fuzz_targets/channel_endpoint.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_xlsx_zip"
+path = "fuzz_targets/fuzz_xlsx_zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_xlsx_xml"
+path = "fuzz_targets/fuzz_xlsx_xml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_xlsx_reader"
+path = "fuzz_targets/fuzz_xlsx_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_xlsx_numfmt"
+path = "fuzz_targets/fuzz_xlsx_numfmt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_xlsx_cellref"
+path = "fuzz_targets/fuzz_xlsx_cellref.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+
+[[bin]]
+name = "fuzz_zpl_value"
+path = "fuzz_targets/fuzz_zpl_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_zpl_raster_only"
+path = "fuzz_targets/fuzz_zpl_raster_only.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_epl_value"
+path = "fuzz_targets/fuzz_epl_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_epl_raster_only"
+path = "fuzz_targets/fuzz_epl_raster_only.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_cpcl_value"
+path = "fuzz_targets/fuzz_cpcl_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_cpcl_raster_only"
+path = "fuzz_targets/fuzz_cpcl_raster_only.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_tspl_value"
+path = "fuzz_targets/fuzz_tspl_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_tspl_raster_only"
+path = "fuzz_targets/fuzz_tspl_raster_only.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_escpos_value"
+path = "fuzz_targets/fuzz_escpos_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_escpos_raster_only"
+path = "fuzz_targets/fuzz_escpos_raster_only.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_dymo_value"
+path = "fuzz_targets/fuzz_dymo_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_dymo_raster_only"
+path = "fuzz_targets/fuzz_dymo_raster_only.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_brother_ql_value"
+path = "fuzz_targets/fuzz_brother_ql_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_brother_ql_raster_only"
+path = "fuzz_targets/fuzz_brother_ql_raster_only.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_brother_pt_value"
+path = "fuzz_targets/fuzz_brother_pt_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_brother_pt_raster_only"
+path = "fuzz_targets/fuzz_brother_pt_raster_only.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_niimbot_value"
+path = "fuzz_targets/fuzz_niimbot_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_niimbot_raster_only"
+path = "fuzz_targets/fuzz_niimbot_raster_only.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_parse_flow"
+path = "fuzz_targets/fuzz_parse_flow.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_interpolate"
+path = "fuzz_targets/fuzz_interpolate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_condition_eval"
+path = "fuzz_targets/fuzz_condition_eval.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_encode_path_value"
+path = "fuzz_targets/fuzz_encode_path_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_zpl_raw"
+path = "fuzz_targets/fuzz_zpl_raw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_dymo_raw"
+path = "fuzz_targets/fuzz_dymo_raw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_epl_raw"
+path = "fuzz_targets/fuzz_epl_raw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_cpcl_raw"
+path = "fuzz_targets/fuzz_cpcl_raw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_tspl_raw"
+path = "fuzz_targets/fuzz_tspl_raw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_escpos_raw"
+path = "fuzz_targets/fuzz_escpos_raw.rs"
+test = false
+doc = false
+bench = false

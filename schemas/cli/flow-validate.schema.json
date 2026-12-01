@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin flow validate --json output",
+  "type": "object",
+  "required": [
+    "valid",
+    "issues",
+    "required_connections",
+    "required_hosts"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "valid": {
+      "type": "boolean"
+    },
+    "bound": {
+      "type": "boolean"
+    },
+    "runnable": {
+      "type": "boolean"
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "required_connections": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "required_hosts": {
+      "type": "array"
+    }
+  }
+}

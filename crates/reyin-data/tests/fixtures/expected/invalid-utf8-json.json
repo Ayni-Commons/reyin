@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "E-ENC-INVALID",
+    "message": "E-ENC-INVALID: invalid UTF-8 at offset 10"
+  }
+}

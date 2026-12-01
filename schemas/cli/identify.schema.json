@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin identify --json output",
+  "type": "object",
+  "required": [
+    "printer",
+    "identified"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "printer": {
+      "type": "string",
+      "minLength": 1
+    },
+    "identified": {
+      "const": true
+    }
+  }
+}

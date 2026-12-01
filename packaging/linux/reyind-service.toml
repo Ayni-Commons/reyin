@@ -1,0 +1,30 @@
+# Reyin daemon policy for the Linux service-user mode (T142, CA-30).
+# Installed by `reyin-service install` as /etc/reyin/reyind.toml, owner root, group reyin,
+# mode 0640. The daemon refuses to start if the file, or any directory above it, is not
+# owned by root or can be written by anyone else. Edit it only as root.
+#
+# The line `allowed_users = [...]` is managed by `reyin-service join` and `leave`: keep it
+# on one line, with plain account names in double quotes.
+data_dir = "/var/lib/reyin"
+
+[ipp]
+enabled = true
+bind = ["127.0.0.1:8631"]
+share_new_printers = false
+tls = { mode = "self-signed" }
+
+[control]
+mode = "service"
+socket = "/run/reyin/reyind.sock"
+token = "/run/reyin/control.token"
+group = "reyin-control"
+allowed_users = []
+
+[automation]
+# Switch the batch, flow and hook methods on only when you use them.
+# enabled = true
+input_dirs = ["/var/lib/reyin-inbox"]
+
+[log]
+level = "info"
+format = "text"

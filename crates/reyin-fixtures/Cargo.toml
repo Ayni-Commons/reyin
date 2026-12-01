@@ -1,0 +1,18 @@
+[package]
+name = "reyin-fixtures"
+description = "Test fixtures for Reyin crates (dev-dependency only)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Workspace-only test fixtures consumed as a dev-dependency; not a public API.
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[lints]
+workspace = true

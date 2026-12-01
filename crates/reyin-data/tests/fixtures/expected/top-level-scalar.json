@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "E-JSON-SHAPE",
+    "message": "E-JSON-SHAPE: the top-level value must be an array or an object with records"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "deliveries": [
+    "Accepted",
+    "Duplicate",
+    "Stale"
+  ],
+  "flow": "example-shopify-paid-label",
+  "print": [
+    {
+      "batch_key": "flow:<run>:label",
+      "copies": 1,
+      "labels": 1,
+      "printer": "label-printer",
+      "rows": [
+        {
+          "address1": "1 Example Street",
+          "city": "Exampleville",
+          "country": "ZZ",
+          "order_name": "#SYN-9001",
+          "postal_code": "00000",
+          "recipient": "Sample Recipient"
+        }
+      ],
+      "template": "shipping-label"
+    }
+  ],
+  "run_state": "Succeeded",
+  "synthetic": true
+}

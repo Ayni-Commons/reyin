@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "name-badge",
+  "media": {
+    "size": {
+      "width": 62000,
+      "length": 100000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "attendee",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Name",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "company",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Company",
+      "required": false,
+      "default": null
+    },
+    {
+      "key": "role",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Role",
+      "required": false,
+      "default": null
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "attendee-line",
+      "frame": {
+        "x": 5000,
+        "y": 8000,
+        "w": 52000,
+        "h": 14000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Jane Doe",
+      "font": null,
+      "sizePt": 16.0,
+      "weight": 700,
+      "italic": false,
+      "align": "center",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "company-line",
+      "frame": {
+        "x": 5000,
+        "y": 26000,
+        "w": 52000,
+        "h": 8000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": "company",
+      "text": "Reyin",
+      "font": null,
+      "sizePt": 11.0,
+      "weight": 400,
+      "italic": false,
+      "align": "center",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "role-line",
+      "frame": {
+        "x": 5000,
+        "y": 36000,
+        "w": 52000,
+        "h": 8000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": "role",
+      "text": "Speaker",
+      "font": null,
+      "sizePt": 10.0,
+      "weight": 400,
+      "italic": false,
+      "align": "center",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "qr",
+      "id": "checkin-qr",
+      "frame": {
+        "x": 17000,
+        "y": 50000,
+        "w": 28000,
+        "h": 28000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "payload": {
+        "format": "text",
+        "text": "Jane Doe"
+      },
+      "ecc": "M",
+      "minModuleUm": 500,
+      "version": null,
+      "logo": null
+    }
+  ],
+  "printDefaults": {
+    "labelMode": null,
+    "tearOffset": null,
+    "mediaTracking": null,
+    "mediaTopOffset": null,
+    "mediaLeftOffset": null,
+    "darknessPct": null,
+    "resolution": null,
+    "roll": null,
+    "speedIpsX10": null,
+    "mediaSize": null,
+    "printMethod": null,
+    "copies": null,
+    "cutEvery": null,
+    "dither": null,
+    "scaling": null,
+    "orientation": null
+  },
+  "lengthMode": {
+    "mode": "fixed"
+  },
+  "repeat": null,
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

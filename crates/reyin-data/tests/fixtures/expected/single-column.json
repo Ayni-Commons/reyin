@@ -1,0 +1,53 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "B-200"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 1,
+          "line": 3,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 16,
+      "encoding": "utf-8",
+      "format": "csv",
+      "name": null,
+      "sha256": "cb8dc5b8f3fa5830f06de47c33460567babf5583085a10f50f9f8e6179ea4493",
+      "sheet": null
+    }
+  }
+}

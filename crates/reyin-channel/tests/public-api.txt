@@ -1,0 +1,66 @@
+endpoint: enum Host variant Ip(IpAddr)
+endpoint: enum Host variant Name(String)
+endpoint: enum Scheme variant Http
+endpoint: enum Scheme variant Https
+endpoint: enum Scheme variant Ws
+endpoint: enum Scheme variant Wss
+endpoint: pub const MAX_ENDPOINT_BYTES: usize
+endpoint: pub const fn as_str(self) -> &'static str
+endpoint: pub const fn host(&self) -> &Host
+endpoint: pub const fn is_tls(&self) -> bool
+endpoint: pub const fn is_tls(self) -> bool
+endpoint: pub const fn port(&self) -> u16
+endpoint: pub const fn scheme(&self) -> Scheme
+endpoint: pub enum Host
+endpoint: pub enum Scheme
+endpoint: pub fn authority(&self) -> String
+endpoint: pub fn check_bind(address: SocketAddr, tls_configured: bool) -> Result<(), ChannelError>
+endpoint: pub fn check_bind_text(text: &str, tls_configured: bool) -> Result<SocketAddr, ChannelError>
+endpoint: pub fn check_http(url: &str, pinned: bool) -> Result<Endpoint, ChannelError>
+endpoint: pub fn check_websocket(url: &str, pinned: bool) -> Result<Endpoint, ChannelError>
+endpoint: pub fn host_text(&self) -> String
+endpoint: pub fn is_loopback(&self) -> bool
+endpoint: pub fn path_and_query(&self) -> &str
+endpoint: pub fn server_name(&self) -> Result<ServerName<'static>, ChannelError>
+endpoint: pub fn url(&self) -> String
+endpoint: pub struct Endpoint
+endpoint: pub struct EndpointPolicy
+error: enum ChannelError variant BadHost(&'static str)
+error: enum ChannelError variant BadPort
+error: enum ChannelError variant Malformed(&'static str)
+error: enum ChannelError variant PinWithPlaintext
+error: enum ChannelError variant PlaintextRemote
+error: enum ChannelError variant Tls(String)
+error: enum ChannelError variant UnsupportedScheme(&'static str)
+error: enum ChannelError variant UserInfo
+error: pub const ERROR_CODE: &str
+error: pub const fn code(&self) -> &'static str
+error: pub enum ChannelError
+error: pub fn into_model(self) -> ModelError
+lib: pub mod endpoint
+lib: pub mod error
+lib: pub mod pin
+lib: pub mod tls
+lib: pub use endpoint::{Endpoint, EndpointPolicy, Host, Scheme}
+lib: pub use error::{ChannelError, ERROR_CODE}
+lib: pub use pin::Pin
+lib: pub use tls::{ChannelKind, RootsPolicy, Trust}
+pin: pub fn host(&self) -> &ServerName<'static>
+pin: pub fn new(endpoint: &Endpoint, sha256: [u8; 32]) -> Result<Self, ChannelError>
+pin: pub struct Pin
+tls: enum ChannelKind variant AutomationEgress
+tls: enum ChannelKind variant Jwks
+tls: enum ChannelKind variant Relay
+tls: enum ChannelKind variant Sync
+tls: enum RootsPolicy variant BundledPublicRoots
+tls: enum Trust variant Pinned(Pin)
+tls: enum Trust variant PublicRoots
+tls: enum Trust variant Roots(Vec<CertificateDer<'static>>)
+tls: pub const CHANNEL_KINDS: [ChannelKind; 4]
+tls: pub const fn name(self) -> &'static str
+tls: pub const fn roots_policy(kind: ChannelKind) -> RootsPolicy
+tls: pub enum ChannelKind
+tls: pub enum RootsPolicy
+tls: pub enum Trust
+tls: pub fn client_config(trust: Trust) -> Result<Arc<ClientConfig>, ChannelError>
+tls: pub fn server_config( chain: Vec<CertificateDer<'static>>, key: PrivateKeyDer<'static>, ) -> Result<Arc<ServerConfig>, ChannelError>

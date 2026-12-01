@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "id": "woocommerce",
+  "display_name": "WooCommerce",
+  "scheme": { "scheme": "woocommerce" },
+  "topic_header": "X-WC-Webhook-Topic",
+  "known_topics": [
+    "order.created", "order.updated", "order.deleted", "product.*", "customer.*", "coupon.*"
+  ],
+  "scopes": ["read"],
+  "auth": { "type": "basic" },
+  "rate": { "requests_per_second": 5, "burst": 10 },
+  "poll": {
+    "method": "GET",
+    "list_path": "/wp-json/wc/v3/orders",
+    "since_param": "modified_after",
+    "page_param": "page",
+    "page_size_param": "per_page",
+    "page_size": { "default": 50, "max": 100 },
+    "pagination": "page",
+    "items_pointer": "",
+    "id_pointer": "/id",
+    "version_pointer": "/date_modified_gmt"
+  },
+  "field_map": {
+    "order_id": "/id",
+    "status": "/status",
+    "total": "/total",
+    "modified": "/date_modified_gmt"
+  },
+  "verify_status": {
+    "signature": "verified",
+    "topic": "unverified",
+    "known_topics": "verified",
+    "scopes": "unverified",
+    "auth": "verified",
+    "rate": "unverified",
+    "poll": "unverified",
+    "field_map": "unverified"
+  }
+}

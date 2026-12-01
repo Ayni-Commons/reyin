@@ -1,0 +1,94 @@
+# cargo-deny configuration. Dependency rules are in the contributing guide.
+[graph]
+all-features = true
+# Development dependencies are not shipped: the oracle test crate `calamine` (F1-150) is outside this
+# graph, so only a normal or build edge to it fails `bans` below (spec F1-172).
+# This line also takes every other dev-only crate out of the
+# advisories, licences and sources checks of THIS config; the known case is RUSTSEC-2026-0542
+# (humantime, unmaintained, via `trycmd`, dev-only). The dev graph is checked by its own run:
+# `scripts/check-deny-dev.sh` (`deny-dev.toml`, advisories and sources over the dev graph, with the
+# dated ignore of 0542). Both runs belong to the local gate list; hosted CI is not used.
+exclude-dev = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# Exception reviewed 2026-11-02: RUSTSEC-2026-0192 is informational
+# unmaintained status (no patched versions), not a known vulnerability.
+# https://rustsec.org/advisories/RUSTSEC-2026-0192.html
+# fontdb (used by cosmic-text/usvg) requires this parser; switching shaping
+# stacks is outside the renderer's scope. Revisit at each dependency audit. Exposure includes
+# bundled fonts AND opt-in system fonts/add_font data. Callers must supply
+# trusted font files; this is not a sandbox for hostile fonts. No claim that
+# bundled hashes constrain add_font. See reyin-render spec, Font trust boundary.
+ignore = ["RUSTSEC-2026-0192"]
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+unused-allowed-license = "allow"
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "CC0-1.0",
+    "OFL-1.1",
+]
+
+# Exception added 2026-11-02 (before the dated-reason rule): libfuzzer-sys bundles LLVM's
+# libFuzzer under the permissive NCSA licence. It is used
+# only by the fuzz crate, which is never published or shipped.
+[[licenses.exceptions]]
+crate = "libfuzzer-sys"
+allow = ["NCSA"]
+
+# Licence exception:
+# webpki-roots carries the Mozilla public root list as data under the permissive
+# CDLA-Permissive-2.0. The channel policy bundles those roots instead of reading the
+# operating-system store. cargo-deny scopes an exception by crate name, so it covers the
+# crate `webpki-roots` in every version and for every dependant (reyin-channel directly,
+# reyin-sync through tokio-tungstenite too), and no other crate.
+# Review trigger: re-check at every webpki-roots update, whenever `cargo deny check licenses`
+# output changes, and if the crate changes licence or is dropped (then delete this entry).
+# A test (reyin-channel docs::license_exceptions_are_exactly_the_reviewed_ones) fails if
+# another exception is added without a new decision.
+[[licenses.exceptions]]
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # No chrono anywhere in the workspace (reyin-model spec: use `time`).
+    { crate = "chrono" },
+    # No spreadsheet library in a shipped build (F1-110, F1-172).
+    # `calamine` is only the dev-dependency test oracle of `reyin-data` (F1-150), which this file
+    # does not check (it excludes dev dependencies); `scripts/check-no-calamine.sh` is the strict gate.
+    { crate = "calamine" },
+    # The local-origin proof (spec CORE-9: the user-started local-file exception) is unforgeable only while few crates can
+    # name it: `reyin-core` (the token type) and the two entry points where a person starts a
+    # batch (`reyin-cli`, `reyin-editor-ui`). Every other crate, the daemon, flow, hooks,
+    # batch and the facade included, must never depend on it directly. A dependency edge is not
+    # a cargo feature, so feature unification cannot widen this list. The workspace tests
+    # `build::local_origin_only_allowed_dependents` and `build::local_origin_cannot_be_minted_elsewhere`
+    # check the same list and that no crate re-exports the proof. `reyin-editor-ui` is a
+    # dependent (optional, feature `native-api`).
+    { crate = "reyin-local-origin", wrappers = ["reyin-core", "reyin-cli", "reyin-editor-ui"] },
+    # `reyin-flow` is a pure model, parser and validator layer: it has no network, storage or print-engine dependency
+    # (its direct list is reyin-model, serde, serde_json, sha2 and thiserror). cargo-deny cannot scope a ban to one
+    # dependent, so the workspace test `no_network_dependencies` in `crates/reyin-flow/tests/rules.rs` checks the tree.
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

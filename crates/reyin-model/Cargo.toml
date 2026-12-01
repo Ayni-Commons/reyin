@@ -1,0 +1,40 @@
+[package]
+name = "reyin-model"
+description = "Shared vocabulary and contracts for Reyin: units, options, raster, Driver and Transport traits."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# NullDriver and LoopbackTransport for other crates' tests.
+testing = ["tokio/sync"]
+
+[dependencies]
+async-trait = "0.1"
+base64 = "0.22"
+bitflags = "2"
+bytes = { version = "1", features = ["serde"] }
+futures-core = "0.3"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+tokio = { version = "1", default-features = false, features = ["sync"] }
+ulid = { version = "1", features = ["serde"] }
+uuid = { version = "1", features = ["serde"] }
+
+[dev-dependencies]
+proptest = "1"
+# Self dev-dependency: enables the `testing` feature for this crate's own tests.
+# Deliberately versionless so Cargo strips it from the published manifest; a
+# versioned self dependency can never resolve before the first publish.
+reyin-model = { path = ".", features = ["testing"] }
+tokio = { version = "1", default-features = false, features = ["sync", "rt", "macros", "time"] }
+toml = "0.9"
+
+[lints]
+workspace = true

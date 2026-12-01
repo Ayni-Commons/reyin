@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeviceProfile",
+  "description": "One printer model (profiles/devices/**/*.toml). Keys are snake_case and lengths are millimetres, matching the TOML files; unknown keys are rejected (serde deny_unknown_fields). Mirrored by reyin_model::device::DeviceProfile; keep in sync with the serde attributes there and with the schemars export of `cargo xtask schemas`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "vendor", "model", "driver", "media", "ranges"],
+  "properties": {
+    "schema_version": { "type": "integer", "minimum": 1 },
+    "id": { "type": "string", "description": "unique kebab-case id, e.g. zebra-zd421-203" },
+    "vendor": { "type": "string" },
+    "model": { "type": "string" },
+    "driver": { "type": "string", "description": "driver id, e.g. zpl" },
+    "driver_options": { "type": "object", "additionalProperties": true, "default": {} },
+    "match": { "$ref": "#/$defs/MatchRules", "default": {} },
+    "media": { "$ref": "#/$defs/MediaLimits" },
+    "features": { "$ref": "#/$defs/Features", "default": [] },
+    "label_modes": { "type": "array", "items": { "$ref": "#/$defs/LabelMode" }, "default": [] },
+    "print_methods": { "type": "array", "items": { "$ref": "#/$defs/PrintMethod" }, "default": [] },
+    "rolls": { "type": "array", "items": { "$ref": "#/$defs/Roll" }, "default": [] },
+    "ranges": { "$ref": "#/$defs/Ranges" },
+    "transport": { "$ref": "#/$defs/TransportTuning", "default": {} },
+    "quirks": { "$ref": "#/$defs/Quirks", "default": {} }
+  },
+  "$defs": {
+    "MatchRules": {
+      "title": "MatchRules",
+      "description": "Identity rules and explicit-choice hints; the strongest identity rule wins.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "usb": { "type": "array", "items": { "$ref": "#/$defs/UsbMatch" }, "default": [] },
+        "ieee1284": { "type": "array", "items": { "$ref": "#/$defs/Ieee1284Match" }, "default": [] },
+        "bt_name": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "bt_name_hint": { "description": "Bluetooth name regexes that nominate explicit profile choices only. They cannot establish identity, authorize active probes, or strengthen BLE-service evidence.", "type": "array", "items": { "type": "string" }, "default": [] },
+        "ble_service": { "type": "array", "items": { "type": "string", "format": "uuid" }, "default": [] }
+      }
+    },
+    "UsbMatch": {
+      "title": "UsbMatch",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vid", "pid"],
+      "properties": {
+        "vid": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "pid": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "product": { "type": "string", "description": "Regular expression the USB product string must match; a device that reports no product string does not match." },
+        "manufacturer": { "type": "string", "description": "Regular expression the USB manufacturer string must match (same rules)." },
+        "weak": { "type": "boolean", "default": false, "description": "Only nominates the profile as a candidate (never chosen on its own); for ids shared by unrelated printers." }
+      }
+    },
+    "Ieee1284Match": {
+      "title": "Ieee1284Match",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mfg", "mdl"],
+      "properties": {
+        "mfg": { "type": "string", "description": "MFG value, compared exactly" },
+        "mdl": { "type": "string", "description": "MDL regular expression" }
+      }
+    },
+    "MediaLimits": {
+      "title": "MediaLimits",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resolutions", "max_width_dots", "min_length_mm", "max_length_mm"],
+      "properties": {
+        "resolutions": { "type": "array", "items": { "$ref": "#/$defs/Dpi" } },
+        "resolution_query": { "type": "boolean", "default": false },
+        "max_width_dots": { "type": "integer", "minimum": 1 },
+        "min_length_mm": { "type": "number", "minimum": 0 },
+        "max_length_mm": { "type": "number", "minimum": 0 },
+        "print_area_offset_dots": { "type": "integer", "minimum": 0, "default": 0 }
+      }
+    },
+    "Dpi": {
+      "title": "Dpi",
+      "description": "Resolution in dots per inch; x and y differ on some printers. The minimum is validation-only; serde accepts any u16.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "integer", "minimum": 1 },
+        "y": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "Features": {
+      "title": "Features",
+      "description": "Hardware features, serialized as snake_case names.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "cutter",
+          "peeler",
+          "tear_bar",
+          "gap_sensor",
+          "mark_sensor",
+          "continuous",
+          "multi_roll",
+          "status_query",
+          "native_barcodes",
+          "ribbon",
+          "calibrate",
+          "persist_settings",
+          "rewinder"
+        ]
+      }
+    },
+    "LabelMode": {
+      "title": "LabelMode",
+      "type": "string",
+      "enum": ["tear-off", "peel-off", "cutter", "cutter-delayed", "rewind", "applicator", "kiosk"]
+    },
+    "PrintMethod": {
+      "title": "PrintMethod",
+      "type": "string",
+      "enum": ["direct-thermal", "thermal-transfer"]
+    },
+    "Roll": {
+      "x-dart-name": "Roll",
+      "description": "Which roll to print on (serde externally tagged).",
+      "oneOf": [
+        { "title": "RollMain", "const": "main" },
+        {
+          "title": "RollIndex",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["index"],
+          "properties": { "index": { "type": "integer", "minimum": 0, "maximum": 255 } }
+        },
+        { "title": "RollAuto", "const": "auto" }
+      ]
+    },
+    "Ranges": {
+      "title": "Ranges",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["darkness", "speed_ips_x10"],
+      "properties": {
+        "darkness": { "$ref": "#/$defs/DarknessRange" },
+        "speed_ips_x10": { "$ref": "#/$defs/IntRange" },
+        "tear_offset_um": { "anyOf": [{ "$ref": "#/$defs/IntRange" }, { "type": "null" }] },
+        "media_offset_um": { "anyOf": [{ "$ref": "#/$defs/IntRange" }, { "type": "null" }] }
+      }
+    },
+    "DarknessRange": {
+      "title": "DarknessRange",
+      "description": "Darkness range: percent for users, plus the printer's native scale.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max", "default", "native_min", "native_max"],
+      "properties": {
+        "min": { "type": "integer" },
+        "max": { "type": "integer" },
+        "default": { "type": "integer" },
+        "native_min": { "type": "integer" },
+        "native_max": { "type": "integer" }
+      }
+    },
+    "IntRange": {
+      "title": "IntRange",
+      "description": "An inclusive integer range with a default value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max", "default"],
+      "properties": {
+        "min": { "type": "integer" },
+        "max": { "type": "integer" },
+        "default": { "type": "integer" }
+      }
+    },
+    "TransportTuning": {
+      "title": "TransportTuning",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chunk_bytes": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+        "chunk_delay_ms": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "usb": { "anyOf": [{ "$ref": "#/$defs/UsbTuning" }, { "type": "null" }] },
+        "ble": { "anyOf": [{ "$ref": "#/$defs/BleTuning" }, { "type": "null" }] },
+        "tcp": { "anyOf": [{ "$ref": "#/$defs/TcpTuning" }, { "type": "null" }] }
+      }
+    },
+    "UsbTuning": {
+      "title": "UsbTuning",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "interface": { "type": "integer", "minimum": 0, "maximum": 255, "default": 0 }
+      }
+    },
+    "BleTuning": {
+      "title": "BleTuning",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mtu_target": { "anyOf": [{ "type": "integer", "minimum": 23 }, { "type": "null" }] },
+        "write_without_response": { "type": "boolean", "default": false },
+        "chunk_delay_ms": { "type": "integer", "minimum": 0, "default": 0 },
+        "service": { "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] },
+        "write_characteristic": { "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] },
+        "notify_characteristic": { "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] }
+      }
+    },
+    "TcpTuning": {
+      "title": "TcpTuning",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": { "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 65535 }, { "type": "null" }] }
+      }
+    },
+    "Quirks": {
+      "title": "Quirks",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "needs_reset_before_job": { "type": "boolean", "default": false },
+        "status_only_when_idle": { "type": "boolean", "default": false },
+        "inverted_bitmap": { "type": "boolean", "default": false },
+        "feed_after_reload": { "type": "boolean", "default": false }
+      }
+    }
+  }
+}

@@ -1,0 +1,70 @@
+[package]
+name = "reyin-batch"
+description = "Batch printing for Reyin: batch types, row range, copies and the chunk planner."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Test-only switches (the control character policy `Allow`); never enabled by a product build.
+test-util = []
+# Adapters over `reyin-core`: the print engine, the batch journal and the printer queries.
+# Only a host that links the engine turns it on; planning and the runner need no engine.
+core = ["dep:reyin-core", "dep:bytes", "dep:tokio", "dep:tokio-stream", "dep:async-trait", "reyin-core/formats"]
+# (`reyin-core/formats`: picture items are PNG input.)
+
+[dependencies]
+bytes = { version = "1", optional = true }
+tokio = { version = "1", optional = true, default-features = false, features = ["sync", "time", "rt"] }
+# The queue's event stream (`PrintQueueContract::events`): a broadcast receiver as a stream.
+tokio-stream = { version = "0.1", optional = true, default-features = false, features = ["sync"] }
+async-trait = { version = "0.1", optional = true }
+reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.1", optional = true, default-features = false, features = ["templates"] }
+reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.1", default-features = false, features = ["pack"] }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.1" }
+reyin-model = { workspace = true }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+time = "0.3"
+zeroize = "1"
+ulid = "1"
+# The in-process QR decoder of the secret round trip (LP-843); already used by `reyin-qr`.
+quircs = "0.10"
+# The keyed MAC of the secrets of a pack run (LP-822), in process only.
+hmac = "0.12"
+getrandom = "0.3"
+
+[dev-dependencies]
+proptest = "1"
+# The plan tests compare the preview with the local zone the print path uses.
+time-tz = { version = "2", default-features = false, features = ["db"] }
+bytes = "1"
+reyin-driver-brother-ql = { path = "../reyin-driver-brother-ql", version = "0.1.0-alpha.1" }
+reyin-driver-cpcl = { path = "../reyin-driver-cpcl", version = "0.1.0-alpha.1" }
+reyin-driver-dymo = { path = "../reyin-driver-dymo", version = "0.1.0-alpha.1" }
+reyin-driver-epl = { path = "../reyin-driver-epl", version = "0.1.0-alpha.1" }
+reyin-driver-escpos = { path = "../reyin-driver-escpos", version = "0.1.0-alpha.1" }
+reyin-driver-niimbot = { path = "../reyin-driver-niimbot", version = "0.1.0-alpha.1" }
+reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.1" }
+reyin-driver-zpl = { path = "../reyin-driver-zpl", version = "0.1.0-alpha.1" }
+reyin-sim = { path = "../reyin-sim", version = "0.1.0-alpha.1" }
+tempfile = "3"
+reyin-fixtures = { workspace = true }
+reyin-queue-conformance = { path = "../reyin-queue-conformance" }
+async-trait = "0.1"
+reyin-alloc-probe = { workspace = true }
+# Derived-byte needles of the secret canary scan (LP1 section 21.6, step 7).
+sha1 = "0.10"
+md-5 = "0.11"
+tokio = { version = "1", default-features = false, features = ["macros", "rt-multi-thread", "time", "test-util"] }
+# Test builds get the proof constructors and the `Allow` policy; product builds never do.
+reyin-batch = { path = ".", features = ["test-util", "core"] }

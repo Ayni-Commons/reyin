@@ -1,0 +1,6 @@
+sku,name,price,date
+A-100,Ana Example,12.50,2026-01-05
+B-200,ACME Test,3.00
+C-300,Cafe Example,0.99,2026-01-07
+D-400,Dee Example,1.00,2026-01-08,extra
+E-500,Eve Example,2.00,2026-01-09

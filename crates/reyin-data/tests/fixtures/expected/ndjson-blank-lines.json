@@ -1,0 +1,61 @@
+{
+  "table": {
+    "diagnostics": [
+      {
+        "code": "W-ROW-EMPTY-DROPPED",
+        "count": 2,
+        "location": "first at line 2",
+        "severity": "warning",
+        "text": null
+      }
+    ],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 1,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "B-200"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 3,
+          "line": 4,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 37,
+      "encoding": "utf-8",
+      "format": "ndjson",
+      "name": null,
+      "sha256": "a91bac2ffe2feeb9f4b311ec6ceb2addc13eb1badb89656895125bcb94e7b5f5",
+      "sheet": null
+    }
+  }
+}

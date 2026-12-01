@@ -1,0 +1,800 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -36,9 +36,6 @@
+ [dependencies.proc-macro-crate]
+ version = "2.0"
+ 
+-[dependencies.proc-macro-error]
+-version = "1.0"
+-
+ [dependencies.proc-macro2]
+ version = "1.0"
+ 
+--- a/src/boxed_derive.rs
++++ b/src/boxed_derive.rs
+@@ -1,7 +1,7 @@
+ // Take a look at the license at the top of the repository in the LICENSE file.
+ 
+ use proc_macro2::{Ident, TokenStream};
+-use proc_macro_error::abort_call_site;
++
+ use quote::quote;
+ 
+ use crate::utils::{crate_ident_new, parse_nested_meta_items, NestedMetaItem};
+@@ -107,9 +107,12 @@
+ 
+     match found {
+         Ok(None) => {
+-            abort_call_site!(
+-                "#[derive(glib::Boxed)] requires #[boxed_type(name = \"BoxedTypeName\")]"
++            return syn::Error::new(
++                proc_macro2::Span::call_site(),
++                format!("#[derive(glib::Boxed)] requires #[boxed_type(name = \"BoxedTypeName\")]"),
+             )
++            .into_compile_error()
++            .into()
+         }
+         Err(e) => return e.to_compile_error(),
+         Ok(_) => {}
+--- a/src/closure.rs
++++ b/src/closure.rs
+@@ -1,7 +1,7 @@
+ // Take a look at the license at the top of the repository in the LICENSE file.
+ 
+ use proc_macro2::{Ident, Span, TokenStream};
+-use proc_macro_error::abort;
++
+ use quote::{quote, ToTokens, TokenStreamExt};
+ use syn::{ext::IdentExt, spanned::Spanned, Token};
+ 
+@@ -96,11 +96,10 @@
+             "watch" => CaptureKind::Watch,
+             "weak-allow-none" => CaptureKind::WeakAllowNone,
+             "to-owned" => CaptureKind::ToOwned,
+-            k => abort!(
+-                idents,
++            k => return Err(syn::Error::new_spanned(idents, format!(
+                 "Unknown keyword `{}`, only `watch`, `weak-allow-none`, `to-owned` and `strong` are allowed",
+                 k,
+-            ),
++            ))),
+         })
+     }
+ }
+@@ -124,18 +123,22 @@
+         };
+         if alias.is_none() {
+             if name.to_string() == "self" {
+-                abort!(
++                return Err(syn::Error::new_spanned(
+                     name,
++                    format!(
+                     "Can't use `self` as variable name. Try storing it in a temporary variable or \
+                     rename it using `as`."
+-                );
++                ),
++                ));
+             }
+             if name.to_string().contains('.') {
+-                abort!(
++                return Err(syn::Error::new(
+                     name.span(),
+-                    "`{}`: Field accesses are not allowed as is, you must rename it!",
+-                    name
+-                );
++                    format!(
++                        "`{}`: Field accesses are not allowed as is, you must rename it!",
++                        name
++                    ),
++                ));
+             }
+         }
+         Ok(Capture {
+@@ -162,11 +165,17 @@
+                 let capture = input.parse::<Capture>()?;
+                 if capture.kind == CaptureKind::Watch {
+                     if let Some(existing) = captures.iter().find(|c| c.kind == CaptureKind::Watch) {
+-                        abort!(
+-                            capture.start,
+-                            "Only one `@watch` capture is allowed per closure";
+-                            note = existing.start => "Previous `@watch` found here"
+-                        );
++                        {
++                            let mut error = syn::Error::new(
++                                capture.start,
++                                "Only one `@watch` capture is allowed per closure",
++                            );
++                            error.combine(syn::Error::new(
++                                existing.start,
++                                "Previous `@watch` found here",
++                            ));
++                            return Err(error);
++                        };
+                     }
+                 }
+                 captures.push(capture);
+@@ -185,13 +194,18 @@
+         }
+         let mut closure = input.parse::<syn::ExprClosure>()?;
+         if closure.asyncness.is_some() {
+-            abort!(closure, "Async closure not allowed");
++            return Err(syn::Error::new_spanned(
++                closure,
++                format!("Async closure not allowed"),
++            ));
+         }
+         if !captures.is_empty() && closure.capture.is_none() {
+-            abort!(
++            return Err(syn::Error::new_spanned(
+                 closure,
++                format!(
+                 "Closure with captures needs to be \"moved\" so please add `move` before closure"
+-            )
++            ),
++            ));
+         }
+         let args = closure
+             .inputs
+@@ -272,7 +286,46 @@
+     input: proc_macro::TokenStream,
+     constructor: &'static str,
+ ) -> proc_macro::TokenStream {
+-    let mut closure = syn::parse_macro_input!(input as Closure);
++    let mut closure = match syn::parse::<Closure>(input) {
++        Ok(closure) => closure,
++        Err(error) => {
++            let errors = error.into_compile_error();
++            // This macro expands in expression position. A block keeps every
++            // combined diagnostic syntactically visible to the compiler.
++            return quote!({ #errors }).into();
++        }
++    };
+     closure.constructor = constructor;
+     closure.into_token_stream().into()
+ }
++
++#[cfg(test)]
++mod diagnostic_tests {
++    use super::*;
++    #[test]
++    fn invalid_captures_are_errors_and_duplicate_watch_keeps_both_locations() {
++        for (input, expected) in [
++            ("@unknown value => move || {}", "Unknown keyword"),
++            ("@strong self => move || {}", "Can't use `self`"),
++            (
++                "@strong value.field => move || {}",
++                "Field accesses are not allowed",
++            ),
++            ("async || {}", "Async closure not allowed"),
++            ("@strong value => || {}", "needs to be"),
++        ] {
++            let error = syn::parse_str::<Closure>(input)
++                .err()
++                .expect("structured parse error");
++            assert!(error.to_string().contains(expected), "{error}");
++        }
++        let error = syn::parse_str::<Closure>("@watch first, @watch second => move || {}")
++            .err()
++            .expect("duplicate watch");
++        let errors = error.into_iter().map(|e| e.to_string()).collect::<Vec<_>>();
++        assert_eq!(errors.len(), 2);
++        assert!(errors[0].contains("Only one"));
++        assert!(errors[1].contains("Previous `@watch`"));
++        assert!(syn::parse_str::<Closure>("@strong value => move || value").is_ok());
++    }
++}
+--- a/src/derived_properties_attribute.rs
++++ b/src/derived_properties_attribute.rs
+@@ -1,7 +1,7 @@
+ // Take a look at the license at the top of the repository in the LICENSE file.
+ 
+ use proc_macro2::TokenStream;
+-use proc_macro_error::abort_call_site;
++
+ use quote::quote;
+ 
+ pub const WRONG_PLACE_MSG: &str =
+@@ -19,7 +19,11 @@
+ 
+     let trait_path = match &trait_ {
+         Some(path) => &path.1,
+-        None => abort_call_site!(WRONG_PLACE_MSG),
++        None => {
++            return syn::Error::new(proc_macro2::Span::call_site(), WRONG_PLACE_MSG.to_string())
++                .into_compile_error()
++                .into()
++        }
+     };
+ 
+     let mut has_property = false;
+--- a/src/enum_derive.rs
++++ b/src/enum_derive.rs
+@@ -2,7 +2,7 @@
+ 
+ use heck::{ToKebabCase, ToUpperCamelCase};
+ use proc_macro2::TokenStream;
+-use proc_macro_error::abort_call_site;
++
+ use quote::{quote, quote_spanned};
+ use syn::{punctuated::Punctuated, spanned::Spanned, token::Comma, Data, Ident, Variant};
+ 
+@@ -64,7 +64,14 @@
+ 
+     let enum_variants = match input.data {
+         Data::Enum(ref e) => &e.variants,
+-        _ => abort_call_site!("#[derive(glib::Enum)] only supports enums"),
++        _ => {
++            return syn::Error::new(
++                proc_macro2::Span::call_site(),
++                format!("#[derive(glib::Enum)] only supports enums"),
++            )
++            .into_compile_error()
++            .into()
++        }
+     };
+ 
+     let mut gtype_name = NestedMetaItem::<syn::LitStr>::new("name")
+@@ -74,7 +81,12 @@
+ 
+     match found {
+         Ok(None) => {
+-            abort_call_site!("#[derive(glib::Enum)] requires #[enum_type(name = \"EnumTypeName\")]")
++            return syn::Error::new(
++                proc_macro2::Span::call_site(),
++                format!("#[derive(glib::Enum)] requires #[enum_type(name = \"EnumTypeName\")]"),
++            )
++            .into_compile_error()
++            .into()
+         }
+         Err(e) => return e.to_compile_error(),
+         Ok(attr) => attr,
+--- a/src/error_domain_derive.rs
++++ b/src/error_domain_derive.rs
+@@ -1,7 +1,7 @@
+ // Take a look at the license at the top of the repository in the LICENSE file.
+ 
+ use proc_macro2::TokenStream;
+-use proc_macro_error::abort_call_site;
++
+ use quote::quote;
+ use syn::Data;
+ 
+@@ -12,7 +12,14 @@
+ 
+     let enum_variants = match input.data {
+         Data::Enum(ref e) => &e.variants,
+-        _ => abort_call_site!("#[derive(glib::ErrorDomain)] only supports enums"),
++        _ => {
++            return syn::Error::new(
++                proc_macro2::Span::call_site(),
++                format!("#[derive(glib::ErrorDomain)] only supports enums"),
++            )
++            .into_compile_error()
++            .into()
++        }
+     };
+ 
+     let mut domain_name = NestedMetaItem::<syn::LitStr>::new("name")
+@@ -22,9 +29,14 @@
+ 
+     match found {
+         Ok(None) => {
+-            abort_call_site!(
+-                "#[derive(glib::ErrorDomain)] requires #[error_domain(name = \"domain-name\")]"
++            return syn::Error::new(
++                proc_macro2::Span::call_site(),
++                format!(
++                    "#[derive(glib::ErrorDomain)] requires #[error_domain(name = \"domain-name\")]"
++                ),
+             )
++            .into_compile_error()
++            .into()
+         }
+         Err(e) => return e.to_compile_error(),
+         Ok(_) => (),
+--- a/src/flags_attribute.rs
++++ b/src/flags_attribute.rs
+@@ -2,7 +2,7 @@
+ 
+ use heck::{ToKebabCase, ToUpperCamelCase};
+ use proc_macro2::TokenStream;
+-use proc_macro_error::abort_call_site;
++
+ use quote::{quote, quote_spanned};
+ use syn::{
+     punctuated::Punctuated, spanned::Spanned, token::Comma, Attribute, Data, DeriveInput, Ident,
+@@ -121,7 +121,14 @@
+ 
+     let enum_variants = match input.data {
+         Data::Enum(ref e) => &e.variants,
+-        _ => abort_call_site!("#[glib::flags] only supports enums"),
++        _ => {
++            return syn::Error::new(
++                proc_macro2::Span::call_site(),
++                format!("#[glib::flags] only supports enums"),
++            )
++            .into_compile_error()
++            .into()
++        }
+     };
+ 
+     let crate_ident = crate_ident_new();
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -19,7 +19,7 @@
+ 
+ use flags_attribute::AttrInput;
+ use proc_macro::TokenStream;
+-use proc_macro_error::proc_macro_error;
++
+ use syn::{parse_macro_input, DeriveInput};
+ use utils::{parse_nested_meta_items_from_stream, NestedMetaItem};
+ 
+@@ -283,7 +283,6 @@
+ /// }
+ /// ```
+ #[proc_macro]
+-#[proc_macro_error]
+ pub fn clone(item: TokenStream) -> TokenStream {
+     clone::clone_inner(item)
+ }
+@@ -423,7 +422,6 @@
+ /// assert_eq!(closure.invoke::<String>(&[]), "Hello Moon!");
+ /// ```
+ #[proc_macro]
+-#[proc_macro_error]
+ pub fn closure(item: TokenStream) -> TokenStream {
+     closure::closure_inner(item, "new")
+ }
+@@ -434,7 +432,6 @@
+ ///
+ /// [`Closure::new_local`]: ../glib/closure/struct.Closure.html#method.new_local
+ #[proc_macro]
+-#[proc_macro_error]
+ pub fn closure_local(item: TokenStream) -> TokenStream {
+     closure::closure_inner(item, "new_local")
+ }
+@@ -461,7 +458,6 @@
+ ///
+ /// [`glib::Value`]: ../glib/value/struct.Value.html
+ #[proc_macro_derive(Enum, attributes(enum_type, enum_value))]
+-#[proc_macro_error]
+ pub fn enum_derive(input: TokenStream) -> TokenStream {
+     let input = parse_macro_input!(input as DeriveInput);
+     let gen = enum_derive::impl_enum(&input);
+@@ -499,7 +495,6 @@
+ ///
+ /// [`glib::Value`]: ../glib/value/struct.Value.html
+ #[proc_macro_attribute]
+-#[proc_macro_error]
+ pub fn flags(attr: TokenStream, item: TokenStream) -> TokenStream {
+     let mut name = NestedMetaItem::<syn::LitStr>::new("name")
+         .required()
+@@ -536,7 +531,6 @@
+ ///
+ /// [`ErrorDomain`]: ../glib/error/trait.ErrorDomain.html
+ #[proc_macro_derive(ErrorDomain, attributes(error_domain))]
+-#[proc_macro_error]
+ pub fn error_domain_derive(input: TokenStream) -> TokenStream {
+     let input = parse_macro_input!(input as DeriveInput);
+     let gen = error_domain_derive::impl_error_domain(&input);
+@@ -565,7 +559,6 @@
+ /// [`BoxedType`]: ../glib/subclass/boxed/trait.BoxedType.html
+ /// [`glib::Value`]: ../glib/value/struct.Value.html
+ #[proc_macro_derive(Boxed, attributes(boxed_type))]
+-#[proc_macro_error]
+ pub fn boxed_derive(input: TokenStream) -> TokenStream {
+     let input = parse_macro_input!(input as DeriveInput);
+     let gen = boxed_derive::impl_boxed(&input);
+@@ -599,7 +592,6 @@
+ /// [`SharedType`]: ../glib/subclass/shared/trait.SharedType.html
+ /// [`glib::Value`]: ../glib/value/struct.Value.html
+ #[proc_macro_derive(SharedBoxed, attributes(shared_boxed_type))]
+-#[proc_macro_error]
+ pub fn shared_boxed_derive(input: TokenStream) -> TokenStream {
+     let input = parse_macro_input!(input as DeriveInput);
+     let gen = shared_boxed_derive::impl_shared_boxed(&input);
+@@ -636,12 +628,17 @@
+ ///
+ /// [`ObjectSubclass`]: ../glib/subclass/types/trait.ObjectSubclass.html
+ #[proc_macro_attribute]
+-#[proc_macro_error]
+ pub fn object_subclass(_attr: TokenStream, item: TokenStream) -> TokenStream {
+-    use proc_macro_error::abort_call_site;
+     match syn::parse::<syn::ItemImpl>(item) {
+         Ok(input) => object_subclass_attribute::impl_object_subclass(&input).into(),
+-        Err(_) => abort_call_site!(object_subclass_attribute::WRONG_PLACE_MSG),
++        Err(_) => {
++            return syn::Error::new(
++                proc_macro2::Span::call_site(),
++                object_subclass_attribute::WRONG_PLACE_MSG.to_string(),
++            )
++            .into_compile_error()
++            .into()
++        }
+     }
+ }
+ 
+@@ -661,12 +658,17 @@
+ ///
+ /// [`ObjectInterface`]: ../glib/subclass/interface/trait.ObjectInterface.html
+ #[proc_macro_attribute]
+-#[proc_macro_error]
+ pub fn object_interface(_attr: TokenStream, item: TokenStream) -> TokenStream {
+-    use proc_macro_error::abort_call_site;
+     match syn::parse::<syn::ItemImpl>(item) {
+         Ok(input) => object_interface_attribute::impl_object_interface(&input).into(),
+-        Err(_) => abort_call_site!(object_interface_attribute::WRONG_PLACE_MSG),
++        Err(_) => {
++            return syn::Error::new(
++                proc_macro2::Span::call_site(),
++                object_interface_attribute::WRONG_PLACE_MSG.to_string(),
++            )
++            .into_compile_error()
++            .into()
++        }
+     }
+ }
+ 
+@@ -840,7 +842,6 @@
+ /// [`FlagsClass`]: ../glib/struct.FlagsClass.html
+ /// [kebab case]: https://docs.rs/heck/0.4.0/heck/trait.ToKebabCase.html
+ #[proc_macro_derive(Variant, attributes(variant_enum))]
+-#[proc_macro_error]
+ pub fn variant_derive(input: TokenStream) -> TokenStream {
+     let input = parse_macro_input!(input as DeriveInput);
+     variant_derive::impl_variant(input)
+@@ -1024,12 +1025,17 @@
+ /// }
+ /// ```
+ #[proc_macro_attribute]
+-#[proc_macro_error]
+ pub fn derived_properties(_attr: TokenStream, item: TokenStream) -> TokenStream {
+-    use proc_macro_error::abort_call_site;
+     match syn::parse::<syn::ItemImpl>(item) {
+         Ok(input) => derived_properties_attribute::impl_derived_properties(&input).into(),
+-        Err(_) => abort_call_site!(derived_properties_attribute::WRONG_PLACE_MSG),
++        Err(_) => {
++            return syn::Error::new(
++                proc_macro2::Span::call_site(),
++                derived_properties_attribute::WRONG_PLACE_MSG.to_string(),
++            )
++            .into_compile_error()
++            .into()
++        }
+     }
+ }
+ 
+--- a/src/object_interface_attribute.rs
++++ b/src/object_interface_attribute.rs
+@@ -1,7 +1,7 @@
+ // Take a look at the license at the top of the repository in the LICENSE file.
+ 
+ use proc_macro2::TokenStream;
+-use proc_macro_error::abort_call_site;
++
+ use quote::quote;
+ 
+ pub const WRONG_PLACE_MSG: &str =
+@@ -40,7 +40,11 @@
+ 
+     let trait_path = match &trait_ {
+         Some(path) => &path.1,
+-        None => abort_call_site!(WRONG_PLACE_MSG),
++        None => {
++            return syn::Error::new(proc_macro2::Span::call_site(), WRONG_PLACE_MSG.to_string())
++                .into_compile_error()
++                .into()
++        }
+     };
+ 
+     quote! {
+--- a/src/object_subclass_attribute.rs
++++ b/src/object_subclass_attribute.rs
+@@ -1,7 +1,7 @@
+ // Take a look at the license at the top of the repository in the LICENSE file.
+ 
+ use proc_macro2::TokenStream;
+-use proc_macro_error::abort_call_site;
++
+ use quote::quote;
+ 
+ pub const WRONG_PLACE_MSG: &str =
+@@ -77,7 +77,11 @@
+ 
+     let trait_path = match &trait_ {
+         Some(path) => &path.1,
+-        None => abort_call_site!(WRONG_PLACE_MSG),
++        None => {
++            return syn::Error::new(proc_macro2::Span::call_site(), WRONG_PLACE_MSG.to_string())
++                .into_compile_error()
++                .into()
++        }
+     };
+ 
+     quote! {
+--- a/src/shared_boxed_derive.rs
++++ b/src/shared_boxed_derive.rs
+@@ -1,7 +1,7 @@
+ // Take a look at the license at the top of the repository in the LICENSE file.
+ 
+ use proc_macro2::{Ident, TokenStream};
+-use proc_macro_error::abort_call_site;
++
+ use quote::quote;
+ 
+ use crate::utils::{crate_ident_new, parse_nested_meta_items, NestedMetaItem};
+@@ -99,7 +99,12 @@
+     let refcounted_type = match refcounted_type(input) {
+         Some(p) => p,
+         _ => {
+-            abort_call_site!("#[derive(glib::SharedBoxed)] requires struct MyStruct(T: RefCounted)")
++            return syn::Error::new(
++                proc_macro2::Span::call_site(),
++                format!("#[derive(glib::SharedBoxed)] requires struct MyStruct(T: RefCounted)"),
++            )
++            .into_compile_error()
++            .into()
+         }
+     };
+ 
+@@ -116,9 +121,9 @@
+ 
+     match found {
+         Ok(None) => {
+-            abort_call_site!(
++            return syn::Error::new(proc_macro2::Span::call_site(), format!(
+                 "#[derive(glib::SharedBoxed)] requires #[shared_boxed_type(name = \"SharedBoxedTypeName\")]"
+-            )
++            )).into_compile_error().into()
+         }
+         Err(e) => return e.to_compile_error(),
+         _ => (),
+--- a/src/variant_derive.rs
++++ b/src/variant_derive.rs
+@@ -2,7 +2,7 @@
+ 
+ use heck::ToKebabCase;
+ use proc_macro::TokenStream;
+-use proc_macro_error::abort;
++
+ use quote::{format_ident, quote};
+ use syn::{Data, DeriveInput, Fields, FieldsNamed, FieldsUnnamed, Generics, Ident, Type};
+ 
+@@ -14,7 +14,10 @@
+             derive_variant_for_struct(input.ident, input.generics, data_struct)
+         }
+         Data::Enum(data_enum) => {
+-            let mode = get_enum_mode(&input.attrs);
++            let mode = match get_enum_mode(&input.attrs) {
++                Ok(mode) => mode,
++                Err(error) => return error.into_compile_error().into(),
++            };
+             let has_data = data_enum
+                 .variants
+                 .iter()
+@@ -26,7 +29,12 @@
+             }
+         }
+         Data::Union(..) => {
+-            panic!("#[derive(glib::Variant)] is not available for unions.");
++            return syn::Error::new_spanned(
++                input.ident,
++                "#[derive(glib::Variant)] is not available for unions.",
++            )
++            .into_compile_error()
++            .into();
+         }
+     }
+ }
+@@ -293,6 +301,26 @@
+     mode: EnumMode,
+ ) -> TokenStream {
+     let glib = crate_ident_new();
++    if let Some(variant) = data_enum
++        .variants
++        .iter()
++        .find(|v| !matches!(v.fields, syn::Fields::Unit))
++    {
++        let message = match &mode {
++            EnumMode::Enum { .. } => Some(
++                "#[variant_enum(enum) only allowed with C-style enums using #[derive(glib::Enum)]",
++            ),
++            EnumMode::Flags { .. } => {
++                Some("#[variant_enum(flags) only allowed with bitflags using #[glib::flags]")
++            }
++            _ => None,
++        };
++        if let Some(message) = message {
++            return syn::Error::new_spanned(variant, message)
++                .into_compile_error()
++                .into();
++        }
++    }
+     let static_variant_type = format!("({}v)", mode.tag_type());
+     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
+ 
+@@ -302,19 +330,10 @@
+             EnumMode::String => {
+                 let nick = ToKebabCase::to_kebab_case(ident.to_string().as_str());
+                 quote! { #nick }
+-            },
++            }
+             EnumMode::Repr(repr) => quote! { #index as #repr },
+             _ => unimplemented!(),
+         };
+-        if !matches!(v.fields, syn::Fields::Unit) {
+-            match &mode {
+-                EnumMode::Enum { .. } =>
+-                    abort!(v, "#[variant_enum(enum) only allowed with C-style enums using #[derive(glib::Enum)]"),
+-                EnumMode::Flags { .. } =>
+-                    abort!(v, "#[variant_enum(flags) only allowed with bitflags using #[glib::flags]"),
+-                _ => (),
+-            }
+-        }
+         match &v.fields {
+             syn::Fields::Named(FieldsNamed { named, .. }) => {
+                 let field_names = named.iter().map(|f| f.ident.as_ref().unwrap());
+@@ -327,11 +346,12 @@
+                         ]))
+                     ))
+                 }
+-            },
+-            syn::Fields::Unnamed(FieldsUnnamed  { unnamed, .. }) => {
+-                let field_names = unnamed.iter().enumerate().map(|(i, _)| {
+-                    format_ident!("field{}", i)
+-                });
++            }
++            syn::Fields::Unnamed(FieldsUnnamed { unnamed, .. }) => {
++                let field_names = unnamed
++                    .iter()
++                    .enumerate()
++                    .map(|(i, _)| format_ident!("field{}", i));
+                 let field_names2 = field_names.clone();
+                 quote! {
+                     Self::#ident(#(#field_names),*) => #glib::ToVariant::to_variant(&(
+@@ -341,7 +361,7 @@
+                         ]))
+                     ))
+                 }
+-            },
++            }
+             syn::Fields::Unit => {
+                 quote! {
+                     Self::#ident => #glib::ToVariant::to_variant(&(
+@@ -349,7 +369,7 @@
+                         #glib::ToVariant::to_variant(&())
+                     ))
+                 }
+-            },
++            }
+         }
+     });
+     let into = data_enum.variants.iter().enumerate().map(|(index, v)| {
+@@ -626,12 +646,12 @@
+     derived.into()
+ }
+ 
+-fn get_enum_mode(attrs: &[syn::Attribute]) -> EnumMode {
++fn get_enum_mode(attrs: &[syn::Attribute]) -> syn::Result<EnumMode> {
+     let attr = attrs.iter().find(|a| a.path().is_ident("variant_enum"));
+ 
+     let attr = match attr {
+         Some(attr) => attr,
+-        None => return EnumMode::String,
++        None => return Ok(EnumMode::String),
+     };
+ 
+     let mut repr_attr = None;
+@@ -647,20 +667,24 @@
+             Some("flags") => {
+                 mode = EnumMode::Flags { repr: false };
+             }
+-            _ => abort!(meta.path, "unknown type in #[variant_enum] attribute"),
++            _ => {
++                return Err(syn::Error::new_spanned(
++                    meta.path,
++                    "unknown type in #[variant_enum] attribute",
++                ))
++            }
+         }
+         Ok(())
+-    })
+-    .unwrap();
+-    match mode {
++    })?;
++    Ok(match mode {
+         EnumMode::String if repr_attr.is_some() => {
+             let repr_attr = repr_attr.unwrap();
+-            let repr = get_repr(attrs).unwrap_or_else(|| {
+-                abort!(
++            let repr = get_repr(attrs)?.ok_or_else(|| {
++                syn::Error::new_spanned(
+                     repr_attr,
+-                    "Must have #[repr] attribute with one of i8, i16, i32, i64, u8, u16, u32, u64"
++                    "Must have #[repr] attribute with one of i8, i16, i32, i64, u8, u16, u32, u64",
+                 )
+-            });
++            })?;
+             EnumMode::Repr(repr)
+         }
+         EnumMode::Enum { .. } => EnumMode::Enum {
+@@ -670,19 +694,67 @@
+             repr: repr_attr.is_some(),
+         },
+         e => e,
+-    }
+-}
+-
+-fn get_repr(attrs: &[syn::Attribute]) -> Option<Ident> {
+-    let attr = attrs.iter().find(|a| a.path().is_ident("repr"))?;
++    })
++}
++
++fn get_repr(attrs: &[syn::Attribute]) -> syn::Result<Option<Ident>> {
++    let Some(attr) = attrs.iter().find(|a| a.path().is_ident("repr")) else {
++        return Ok(None);
++    };
+     let mut repr_ty = None;
+     attr.parse_nested_meta(|meta| {
+-        repr_ty = Some(meta.path.get_ident().unwrap().clone());
++        repr_ty = Some(
++            meta.path
++                .get_ident()
++                .ok_or_else(|| meta.error("expected integer representation"))?
++                .clone(),
++        );
+         Ok(())
+-    })
+-    .unwrap();
+-    match repr_ty.as_ref()?.to_string().as_str() {
+-        "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" => Some(repr_ty?),
+-        _ => None,
++    })?;
++    Ok(repr_ty.filter(|ty| {
++        matches!(
++            ty.to_string().as_str(),
++            "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
++        )
++    }))
++}
++
++#[cfg(test)]
++mod diagnostic_tests {
++    use super::*;
++    #[test]
++    fn variant_annotations_fail_without_panics() {
++        for input in [
++            syn::parse_quote!(
++                #[variant_enum(unknown)]
++                enum Example {
++                    Value,
++                }
++            ),
++            syn::parse_quote!(
++                #[variant_enum(repr)]
++                enum Example {
++                    Value,
++                }
++            ),
++            syn::parse_quote!(
++                #[variant_enum(repr)]
++                #[repr(example::invalid)]
++                enum Example {
++                    Value,
++                }
++            ),
++        ] {
++            let input: DeriveInput = input;
++            assert!(get_enum_mode(&input.attrs).is_err());
++        }
++        let valid: DeriveInput = syn::parse_quote!(
++            #[variant_enum(repr)]
++            #[repr(u16)]
++            enum Example {
++                Value,
++            }
++        );
++        assert!(matches!(get_enum_mode(&valid.attrs), Ok(EnumMode::Repr(_))));
+     }
+ }

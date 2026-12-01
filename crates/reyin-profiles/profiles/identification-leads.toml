@@ -1,0 +1,342 @@
+# Editable identification leads. These are suggestions, never runtime match
+# rules, and never hardware-compatibility claims. cargo xtask check-profiles
+# validates this file. Confidence tiers: manufacturer-documented,
+# documented-usb-id, source-excerpt-only, community-observation, marketplace,
+# claimed. A score below 60 is a "suggested, not verified" result.
+schema_version = 1
+
+[[leads]]
+id = "xprinter-1fc9-2016"
+vendor = "Xprinter"
+models = ["XP-235B", "XP-360B", "XP-365B", "XP-365BM", "XP-370B", "XP-420B", "XP-460B", "Vretti 420B"]
+profile_hint = "generic-tspl-203"
+confidence = "community-observation"
+usb = [{ vid = 0x1FC9, pid = 0x2016, weak = true }]
+sources = [
+  "https://vanderworp.org/notes/printing-labels-xprinter-xp-360b-with-drivers-for-linux/",
+  "https://pt.xprintertech.com/xp-365b-xp-365bm-3-inch-label-printer",
+  "https://www.alibaba.com/product-detail/Factory-best-price-Xprinter-365B-Two_1601101158624.html",
+  "https://www.alibaba.com/product-detail/Xprinter-XP-420B-Thermal-Shipping-Label_1600172723284.html",
+  "https://shopee.vn/product/73694630/7504548382",
+]
+claimed_specs = "3-inch label/receipt family; 20-80 mm media; 127 mm/s claimed; USB, Bluetooth and Ethernet across variants."
+disclaimer = "Shared-chipset family from a Linux observation plus vendor/marketplace listings, not a verified model match. Confirm on the printer label."
+
+[[leads]]
+id = "zjiang-receipt-0416"
+vendor = "Zjiang"
+models = ["POS-5890K", "ZJ-5890K", "NT-5890K", "ZJ-5802", "POS-5802DD", "POS-5802LD"]
+profile_hint = "generic-escpos-58mm"
+confidence = "marketplace"
+usb = [{ vid = 0x0416, pid = 0x5011, product = "(?i)POS Printer|Receipt", weak = true }]
+sources = [
+  "https://german.zjiangprinter.com/sale-35536637-2-inch-58mm-usb-thermal-receipt-printer-for-ticket-restaurant-supermarket-store.html",
+  "https://www.amazon.co.uk/dp/B094FFQXVQ",
+]
+claimed_specs = "2-inch 58 mm USB thermal receipt; ESC/POS-compatible; ticket/restaurant use."
+disclaimer = "Marketplace claim on the shared 0416:5011 family; the product string only suggests a receipt printer, never a model."
+
+[[leads]]
+id = "rongta-rp80"
+vendor = "Rongta"
+models = ["RP80", "RP80-USE"]
+profile_hint = "generic-escpos-80mm"
+confidence = "marketplace"
+sources = [
+  "https://us.amazon.com/dp/B0CNT2F4Q5",
+  "https://www.manualslib.com/manual/4051607/Rongta-Technology-Rp80.html",
+]
+claimed_specs = "80 mm thermal POS receipt; auto cutter; cash drawer; USB, serial and Ethernet options."
+disclaimer = "Marketplace/manual listing, no stable USB identity. Select only after confirming the printer is ESC/POS 80 mm."
+
+[[leads]]
+id = "rongta-rpp02n"
+vendor = "Rongta"
+models = ["RPP02N"]
+profile_hint = "generic-escpos-58mm"
+confidence = "marketplace"
+bt_names = ["(?i)RPP02N"]
+sources = [
+  "https://www.rongtatech.cn/en/download/rpp02n-portable-receipt-printer-product-introduction-and-performance-features/",
+]
+claimed_specs = "Portable 58 mm thermal receipt printer; Bluetooth."
+disclaimer = "Marketplace listing; the Bluetooth name is a weak hint, never identity."
+
+[[leads]]
+id = "hprt-ht300"
+vendor = "HPRT"
+models = ["HT300", "HT330"]
+profile_hint = "generic-tspl-203"
+confidence = "marketplace"
+sources = [
+  "https://printheadsuppliers.com/product/hprt-thermal-transfer-label-printer-ht300-ht330/",
+  "https://www.alibaba.com/product-detail/HPRT-TTO-Printer-32mm-53mm-Print_1600833886282.html",
+]
+claimed_specs = "Thermal transfer label printer family; barcode labels."
+disclaimer = "Marketplace/reseller listing; thermal-transfer variant needs its own media limits. Generic label profile is a suggestion only."
+
+[[leads]]
+id = "munbyn-itpp941"
+vendor = "Munbyn"
+models = ["ITPP941", "ITPP129", "ITPP952"]
+profile_hint = "generic-tspl-203"
+confidence = "marketplace"
+usb = [{ vid = 0x0416, pid = 0x5011, weak = true }]
+sources = [
+  "https://www.amazon.co.uk/gp/aw/d/B07S48NHYS",
+  "https://m.media-amazon.com/images/I/A1OIMqYKQ3L.pdf",
+]
+claimed_specs = "4x6 in shipping label printer; USB; Etsy, Shopify, eBay, Amazon, Royal Mail, FedEx, UPS compatibility."
+disclaimer = "Marketplace listing on the shared 0416:5011 family; never a model identity."
+
+[[leads]]
+id = "rollo-x1040"
+vendor = "Rollo"
+models = ["X1040", "X1038", "Wireless"]
+profile_hint = "generic-tspl-203"
+confidence = "marketplace"
+sources = [
+  "https://www.amazon.sg/Rollo-Wireless-Shipping-Label-Printer/dp/B09VF4Z2WQ",
+]
+claimed_specs = "4x6 in shipping label printer; Wi-Fi (AirPrint) and USB variants."
+disclaimer = "Marketplace listing; Wi-Fi and USB variants may behave differently. Generic TSPL is a suggestion."
+
+[[leads]]
+id = "beeprt-by245bt"
+vendor = "Beeprt"
+models = ["BY-245BT", "BY-426BT"]
+profile_hint = "generic-tspl-203"
+confidence = "marketplace"
+sources = [
+  "https://www.bestbuy.ca/en-ca/product/19517279",
+]
+claimed_specs = "4x6 in desktop shipping label printer; Bluetooth and USB; Canada Post, Amazon, eBay, Shopify compatibility."
+disclaimer = "Marketplace listing; no stable identity. Confirm the command language before using."
+
+[[leads]]
+id = "polono-p31"
+vendor = "Polono"
+models = ["P31", "P32"]
+profile_hint = "generic-tspl-203"
+confidence = "marketplace"
+sources = [
+  "https://www.amazon.com.be/-/en/POLONO-Portable-Wireless-Bluetooth-Organizing/dp/B0CQ7VM3XN",
+]
+claimed_specs = "Portable Bluetooth label printer; barcode, storage and organization labels."
+disclaimer = "Marketplace listing; portable-label firmware may not match the generic desktop TSPL profile."
+
+[[leads]]
+id = "jadens-jd468bt"
+vendor = "JADENS"
+models = ["JD-468BT"]
+profile_hint = "generic-tspl-203"
+confidence = "marketplace"
+sources = [
+  "https://www.amazon.ca/dp/B09QH11LQF",
+  "https://business.walmart.com/ip/JADENS-Bluetooth-Thermal-Label-Printer-4x6-Wireless-Shipping-Printer-Small-Business-Packages-Compatible-Smartphones-Windows-Pink/2079006471",
+]
+claimed_specs = "4x6 in Bluetooth shipping label printer; USPS, Etsy, Amazon; iPhone, Windows, Android."
+disclaimer = "Marketplace listing; a suggested generic label profile, not a verified match."
+
+[[leads]]
+id = "asprink-pm241bt"
+vendor = "Asprink"
+models = ["PM-241-BT"]
+profile_hint = "generic-tspl-203"
+confidence = "marketplace"
+sources = [
+  "https://us.amazon.com/dp/B09ZHG3RW3",
+]
+claimed_specs = "4x6 in Bluetooth thermal shipping label printer."
+disclaimer = "Marketplace listing; generic suggestion only."
+
+[[leads]]
+id = "vretti-420b"
+vendor = "Vretti"
+models = ["420B"]
+profile_hint = "generic-tspl-203"
+confidence = "marketplace"
+usb = [{ vid = 0x1FC9, pid = 0x2016, weak = true }]
+sources = [
+  "https://www.amazon.fr/-/en/vretti-Adhesive-Thermal-Printer-Built/dp/B099PPP5FW",
+  "https://www.amazon.co.uk/vretti-Thermal-Printer-Success-Lifespan/dp/B0F5Q4DKVS",
+]
+claimed_specs = "4x6 in label printer; large built-in tray; USB and Wi-Fi variants; Windows, macOS, Linux, ChromeOS."
+disclaimer = "Marketplace listing sharing the Xprinter/Vretti chipset observation; generic suggestion."
+
+[[leads]]
+id = "phomemo-ff00"
+vendor = "Phomemo"
+models = ["M110", "M120", "M220", "P12", "P50"]
+profile_hint = "phomemo-m110"
+confidence = "source-excerpt-only"
+ble_services = ["0000ff00-0000-1000-8000-00805f9b34fb"]
+bt_names = ["(?i)^M110", "(?i)^M120", "(?i)^M220", "(?i)^P12", "(?i)^P50"]
+sources = [
+  "https://pub.dev/documentation/print_master_ble/0.2.0/print_master_ble/PrinterBleProtocol/serviceUuid-constant.html",
+  "https://www.amazon.com.br/dp/B07XXB2MXN",
+]
+claimed_specs = "Bluetooth label makers; barcode/address labels; FF00 service family."
+disclaimer = "FF00 is shared by several brands; the M110 profile must not be selected from the service alone."
+
+[[leads]]
+id = "niimbot-e781"
+vendor = "Niimbot"
+models = ["B1", "B18", "B21", "D11", "D101", "D110"]
+profile_hint = "niimbot-b1"
+confidence = "source-excerpt-only"
+ble_services = ["e7810a71-73ae-499d-8c15-faa9aef0c3f2"]
+sources = [
+  "https://github.com/multimote/niimbot-wiki/blob/main/docs/interfacing/connecting.md",
+  "https://www.amazon.com.br/dp/B0BR4R72H2",
+  "https://shopee.sg/NIIMBOT-Home-Label-Maker-D110-D11-D101-Portable-Bluetooth-Sticker-Printer-Labeller-Machine-i.8442540.28804287050",
+]
+claimed_specs = "2-inch Bluetooth thermal label makers; 50x30 mm media for the B1."
+disclaimer = "The B1 profile is model-specific; other Niimbot variants may not share its protocol details."
+
+[[leads]]
+id = "cat-printer-ae30"
+vendor = "cat printer"
+models = ["GB0X", "GT01", "YT01", "MX10", "MX06", "MXW01"]
+profile_hint = ""
+confidence = "source-excerpt-only"
+ble_services = ["0000ae30-0000-1000-8000-00805f9b34fb"]
+bt_names = ["(?i)GB0", "(?i)GT01", "(?i)YT01", "(?i)^MX"]
+sources = [
+  "https://github.com/NaitLee/Cat-Printer",
+  "https://github.com/JJJollyjim/catprinter",
+]
+claimed_specs = "BLE-only pocket/cat printers; advertised names overlap across clones."
+disclaimer = "No bundled cat-printer profile yet; this lead is informational only."
+
+[[leads]]
+id = "escpos-ble-18f0"
+vendor = "ESC/POS"
+models = ["mini and POS printers"]
+profile_hint = "generic-escpos-58mm"
+confidence = "source-excerpt-only"
+ble_services = ["000018f0-0000-1000-8000-00805f9b34fb"]
+bt_names = ["(?i)BlueTooth Printer", "(?i)Thermal Printer", "(?i)^Printer"]
+sources = [
+  "https://pub.dev/documentation/flutter_esc_pos_bluetooth_universal/latest/flutter_esc_pos_bluetooth_universal/defaultBlePrinterServices-constant.html",
+]
+claimed_specs = "ESC/POS-compatible BLE mini/POS printers."
+disclaimer = "18F0 is a family service, not a model; select the generic ESC/POS width only."
+
+[[leads]]
+id = "zebra-gk420d-0080"
+vendor = "Zebra"
+models = ["GK420d"]
+profile_hint = "zebra-gk420d-203"
+confidence = "documented-usb-id"
+usb = [{ vid = 0x0A5F, pid = 0x0080, weak = true }]
+sources = [
+  "https://usb-ids.gowdy.us/read/UD/0a5f?sort=id",
+]
+claimed_specs = "203 dpi desktop label printer; the USB ID repository also records PID 0080 as GK420d."
+disclaimer = "PID 0080 is documented as GK420d but must be verified as the 203 dpi variant before a strong match."
+
+[[leads]]
+id = "bixolon-srp350ii"
+vendor = "Bixolon"
+models = ["SRP-350II"]
+profile_hint = "generic-escpos-80mm"
+confidence = "documented-usb-id"
+usb = [{ vid = 0x1504, pid = 0x001F, weak = true }]
+sources = [
+  "https://usb-ids.gowdy.us/read/UD/1504",
+]
+claimed_specs = "Thermal receipt printer; ESC/POS."
+disclaimer = "Documented USB ID; map to generic ESC/POS until a model profile exists."
+
+[[leads]]
+id = "epson-tm-t20"
+vendor = "Epson"
+models = ["TM-T20"]
+profile_hint = "generic-escpos-80mm"
+confidence = "documented-usb-id"
+usb = [{ vid = 0x04B8, pid = 0x0E03, weak = true }]
+sources = [
+  "https://usb-ids.gowdy.us/read/UD/04b8?sort=name",
+]
+claimed_specs = "Thermal receipt printer; ESC/POS."
+disclaimer = "Documented USB ID; do not alias TM-T20III without its own PID evidence."
+
+[[leads]]
+id = "star-tsp100"
+vendor = "Star Micronics"
+models = ["TSP100ECO", "TSP100II"]
+profile_hint = "generic-escpos-80mm"
+confidence = "documented-usb-id"
+usb = [{ vid = 0x0519, pid = 0x0003, weak = true }]
+sources = [
+  "https://usb-ids.gowdy.us/read/UD/0519?sort=name",
+]
+claimed_specs = "Thermal receipt printer; ESC/POS."
+disclaimer = "Documented USB ID; map to generic ESC/POS until a model profile exists."
+
+
+[[leads]]
+id = "rongta-rp400h"
+vendor = "Rongta"
+models = ["RP400H"]
+profile_hint = "generic-tspl-203"
+confidence = "marketplace"
+sources = ["https://www.alibaba.com/product-detail/Rongta-RP400H-USB-Thermal-Transfer-Label_60496023586.html"]
+claimed_specs = "4-inch USB thermal-transfer label printer."
+disclaimer = "Marketplace listing; thermal transfer needs ribbon and its own media limits. Generic TSPL is a suggestion only."
+
+[[leads]]
+id = "xprinter-xp420b"
+vendor = "Xprinter"
+models = ["XP-420B"]
+profile_hint = "generic-tspl-203"
+confidence = "marketplace"
+sources = ["https://www.alibaba.com/product-detail/Xprinter-XP-420B-Thermal-Shipping-Label_1600172723284.html"]
+claimed_specs = "4x6 in direct-thermal shipping label printer; barcode/postage; macOS compatible."
+disclaimer = "Marketplace listing; direct-thermal 4x6 family. Confirm the command language on the printer label."
+
+[[leads]]
+id = "ocom-ocpp80h"
+vendor = "OCOM"
+models = ["OCPP-80H"]
+profile_hint = "generic-escpos-80mm"
+confidence = "marketplace"
+sources = ["https://www.alibaba.com/product-detail/OCPP-80H-OCOM-Competitive-Price-QR_1601215314151.html"]
+claimed_specs = "80 mm POS receipt printer with auto cutter and QR printing."
+disclaimer = "Marketplace listing; generic ESC/POS 80 mm suggestion. Confirm the interface and command language."
+
+[[leads]]
+id = "tsc-thermal-transfer"
+vendor = "TSC"
+models = ["T300A", "TX200", "TX300", "TX600", "MA2400", "MA3400"]
+profile_hint = ""
+confidence = "marketplace"
+sources = [
+  "https://www.aliexpress.com/item/1005007730160251.html",
+  "https://detail.1688.com/offer/579047062507.html",
+  "https://detail.1688.com/offer/788057230843.html",
+]
+claimed_specs = "Direct-thermal and thermal-transfer desktop/industrial label printers; multiple resolutions."
+disclaimer = "Marketplace listings only, no verified command language or resolution. Informational lead; do not map to a 203 dpi profile."
+
+[[leads]]
+id = "phomemo-241bt"
+vendor = "Phomemo"
+models = ["241BT"]
+profile_hint = "generic-tspl-203"
+confidence = "marketplace"
+sources = ["https://shopee.sg/Phomemo-241BT-USB-Bluetooth-Thermal-Printer-for-A6-Waybill-Barcode-i.1156253283.24356545642"]
+claimed_specs = "A6 waybill/barcode direct-thermal printer; USB and Bluetooth."
+disclaimer = "Marketplace listing; not the FF00 M110 family. Confirm the command language before using the generic TSPL profile."
+
+[[leads]]
+id = "gprinter-gp9034t"
+vendor = "Gainscha"
+models = ["GP9034T", "GP3120TL"]
+profile_hint = ""
+confidence = "marketplace"
+sources = ["https://detail.1688.com/offer/593903007005.html"]
+claimed_specs = "300 dpi thermal-transfer/direct-thermal barcode label printers."
+disclaimer = "Marketplace listing; 300 dpi and thermal-transfer need a separate profile. Informational lead."
+

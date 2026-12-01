@@ -1,0 +1,58 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "note",
+      "gift",
+      "rush",
+      "qty"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "empty",
+            "text": ""
+          },
+          {
+            "kind": "bool",
+            "text": "true"
+          },
+          {
+            "kind": "bool",
+            "text": "false"
+          },
+          {
+            "kind": "number",
+            "text": "0"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 1,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 63,
+      "encoding": "utf-8",
+      "format": "json",
+      "name": null,
+      "sha256": "e70b0c502a3e71e522c4b1e747c96efbf337ef3f74a68248b2ed524fa53f6928",
+      "sheet": null
+    }
+  }
+}

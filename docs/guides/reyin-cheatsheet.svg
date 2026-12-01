@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="1120" viewBox="0 0 980 1120" font-family="Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<rect width="100%" height="100%" fill="#eef1f6"/>
+<rect width="100%" height="96" fill="#141d33"/>
+<text x="24" y="40" font-size="26" font-weight="700" fill="#ffffff">Reyin</text>
+<text x="24" y="68" font-size="15" fill="#aeb8d0">Thermal label printing toolkit — CLI, Rust library, bindings, daemon</text>
+<text x="956" y="40" font-size="13" fill="#8b96ad" text-anchor="end">prepared, not published</text>
+<text x="956" y="68" font-size="13" fill="#8b96ad" text-anchor="end">simulator-first</text>
+<rect x="26" y="122" width="466" height="270" rx="14" fill="#ffffff"/>
+<rect x="24" y="120" width="466" height="270" rx="14" fill="#ffffff" stroke="#e3e8f0"/>
+<rect x="24" y="120" width="6" height="270" rx="3" fill="#2563eb"/>
+<text x="44" y="144" font-size="16" font-weight="700" fill="#1c2740">CLI · reyin</text>
+<text x="44" y="172" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyin --sim discover</text>
+<text x="44" y="193" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyin --sim status [PRINTER]</text>
+<text x="44" y="214" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyin --sim print FILES --media 4x6 --wait</text>
+<text x="44" y="235" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyin --sim jobs [--all]</text>
+<text x="44" y="256" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyin job show|cancel|resume|hold|release ID</text>
+<text x="44" y="277" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyin settings PRINTER [--darkness --speed --tear-offset]</text>
+<text x="44" y="298" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyin calibrate PRINTER</text>
+<text x="44" y="319" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyin identify PRINTER</text>
+<text x="44" y="340" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyin --sim serve --bind 127.0.0.1:8631</text>
+<text x="44" y="361" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">global: --json --data-dir --sim</text>
+<rect x="26" y="412" width="466" height="228" rx="14" fill="#ffffff"/>
+<rect x="24" y="410" width="466" height="228" rx="14" fill="#ffffff" stroke="#e3e8f0"/>
+<rect x="24" y="410" width="6" height="228" rx="3" fill="#059669"/>
+<text x="44" y="434" font-size="16" font-weight="700" fill="#1c2740">Exit codes</text>
+<text x="44" y="462" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">0 success</text>
+<text x="44" y="483" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">1 usage error</text>
+<text x="44" y="504" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">2 printer/job not found or ambiguous</text>
+<text x="44" y="525" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">3 job failed/cancelled while waiting</text>
+<text x="44" y="546" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">4 job paused (media empty) while waiting</text>
+<text x="44" y="567" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">5 transport or permission error</text>
+<text x="44" y="588" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">6 QR does not fit / verify failed</text>
+<text x="44" y="609" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">10 internal error</text>
+<rect x="26" y="660" width="466" height="270" rx="14" fill="#ffffff"/>
+<rect x="24" y="658" width="466" height="270" rx="14" fill="#ffffff" stroke="#e3e8f0"/>
+<rect x="24" y="658" width="6" height="270" rx="3" fill="#dc2626"/>
+<text x="44" y="682" font-size="16" font-weight="700" fill="#1c2740">Daemon · reyind</text>
+<text x="44" y="710" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyind                     print server</text>
+<text x="44" y="731" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyind --hub               print server + SQLite hub</text>
+<text x="44" y="752" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyind --hub-only          SQLite hub only</text>
+<text x="44" y="773" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyind --pdf-worker        per-document PDF child</text>
+<text x="44" y="794" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">--hub-auth-jwks PATH       JWT access tickets</text>
+<text x="44" y="815" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">--hub-admin-socket PATH    operator admin (0600)</text>
+<text x="44" y="836" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">data dir 0700 · control socket 0600 · token auth</text>
+<text x="44" y="857" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">service files: contrib/systemd · contrib/launchd</text>
+<text x="44" y="878" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyind connect enrol|run|status implemented</text>
+<text x="44" y="899" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">PDF worker: same UID crash isolation</text>
+<rect x="512" y="122" width="466" height="312" rx="14" fill="#ffffff"/>
+<rect x="510" y="120" width="466" height="312" rx="14" fill="#ffffff" stroke="#e3e8f0"/>
+<rect x="510" y="120" width="6" height="312" rx="3" fill="#7c3aed"/>
+<text x="530" y="144" font-size="16" font-weight="700" fill="#1c2740">Rust library · reyin facade</text>
+<text x="530" y="172" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">cargo add reyin</text>
+<text x="530" y="193" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">default: formats usb bluetooth tcp drivers-all</text>
+<text x="530" y="214" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">         pdf render templates qr blocking</text>
+<text x="530" y="235" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">opt-in: ipp-server sync hub hub-postgres sim</text>
+<text x="530" y="256" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">Manager::builder().data_dir(..).transport(..)</text>
+<text x="530" y="277" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">blocking::Manager::from_builder(builder)</text>
+<text x="530" y="298" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">printer.print(doc, opts)  // waits</text>
+<text x="530" y="319" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">printer.submit(doc, opts) // returns JobId</text>
+<text x="530" y="340" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">printer.status() capabilities() calibrate()</text>
+<text x="530" y="361" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">manager.jobs() job_info() cancel() resume()</text>
+<text x="530" y="382" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">example: cargo run -p reyin --example sim-print</text>
+<text x="530" y="403" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">         --features "sim blocking drivers-zpl"</text>
+<rect x="512" y="454" width="466" height="228" rx="14" fill="#ffffff"/>
+<rect x="510" y="452" width="466" height="228" rx="14" fill="#ffffff" stroke="#e3e8f0"/>
+<rect x="510" y="452" width="6" height="228" rx="3" fill="#d97706"/>
+<text x="530" y="476" font-size="16" font-weight="700" fill="#1c2740">Bindings</text>
+<text x="530" y="504" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">Node: reyin.Manager.create({dataDir, simulator:true})</text>
+<text x="530" y="525" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">      printer.submitPng(png, 1) → job.wait()</text>
+<text x="530" y="546" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">Python: reyin.Manager.create(dir, simulator=True)</text>
+<text x="530" y="567" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">      printer.submit_png(png, copies=1); job.wait()</text>
+<text x="530" y="588" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">Dart: Reyin.init(dataDir:) · discover()</text>
+<text x="530" y="609" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">      printer(id) · submitPng(path) · job.wait()</text>
+<text x="530" y="630" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">manager close fails while handles are live</text>
+<text x="530" y="651" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">core slices only — deferrals #66 #68 #70</text>
+<rect x="24" y="968" width="932" height="88" rx="14" fill="#0f172a"/>
+<text x="44" y="992" font-size="15" font-weight="700" fill="#ffffff">Status</text>
+<text x="44" y="1016" font-size="13" fill="#cbd5e1">All drivers built except the Cat printer, which waits for a hardware capture.</text>
+<text x="44" y="1034" font-size="13" fill="#cbd5e1">Alpha: no 1.0, no published packages, no signed binaries. See KNOWN-ISSUES.md.</text>
+<text x="44" y="1052" font-size="13" fill="#94a3b8">Guides: docs/guides/ · cheatsheet: docs/guides/reyin-cheatsheet.svg</text>
+</svg>

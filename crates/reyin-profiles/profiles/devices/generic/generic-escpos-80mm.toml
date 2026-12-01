@@ -1,0 +1,23 @@
+schema_version = 1
+id = "generic-escpos-80mm"
+vendor = "Generic"
+model = "ESC/POS 80 mm"
+driver = "escpos"
+driver_options = { variant = "generic", raster_command = "gs-v-0", max_band_rows = 255, cut = "none", density_command = "none" }
+features = ["continuous", "status_query"]
+label_modes = ["tear-off"]
+print_methods = ["direct-thermal"]
+
+[match]
+
+[media]
+resolutions = [{ x = 203, y = 203 }]
+resolution_query = false
+max_width_dots = 576
+min_length_mm = 6.35
+max_length_mm = 990
+print_area_offset_dots = 0
+
+[ranges]
+darkness = { min = 0, max = 100, default = 50, native_min = 0, native_max = 0 }
+speed_ips_x10 = { min = 0, max = 0, default = 0 }

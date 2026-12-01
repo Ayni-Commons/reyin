@@ -1,0 +1,78 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "shopify-paid-shipping-label",
+  "name": "Shopify paid order: print shipping label",
+  "revision": 1,
+  "requires": {
+    "connections": [
+      {
+        "alias": "shop",
+        "kind": "shopify"
+      }
+    ],
+    "printers": [
+      {
+        "alias": "label-printer"
+      }
+    ],
+    "templates": [
+      {
+        "alias": "shipping-label"
+      }
+    ]
+  },
+  "trigger": {
+    "kind": "webhook",
+    "connection": "shop",
+    "topic": "orders/paid",
+    "business_key": "trigger.payload.id",
+    "version_key": "trigger.payload.updated_at",
+    "reconcile_secs": 3600
+  },
+  "limits": {
+    "max_prints_per_run": 5,
+    "max_prints_per_day": 100,
+    "run_timeout_secs": 300
+  },
+  "steps": [
+    {
+      "id": "label",
+      "name": "Print the label",
+      "kind": "print_label",
+      "when": {
+        "op": "eq",
+        "path": "trigger.payload.financial_status",
+        "value": "paid"
+      },
+      "params": {
+        "template": "shipping-label",
+        "printer": "label-printer",
+        "copies": 1,
+        "data": {
+          "order_name": "{{ trigger.payload.name }}",
+          "recipient": "{{ trigger.payload.shipping_address.name }}",
+          "address1": "{{ trigger.payload.shipping_address.address1 }}",
+          "city": "{{ trigger.payload.shipping_address.city }}",
+          "postal_code": "{{ trigger.payload.shipping_address.zip }}",
+          "country": "{{ trigger.payload.shipping_address.country_code ?? \"\" }}"
+        }
+      },
+      "retry": {
+        "max_attempts": 3,
+        "initial_ms": 1000,
+        "factor_percent": 200,
+        "max_ms": 30000,
+        "jitter": "full"
+      },
+      "timeout_ms": 30000,
+      "on_error": "stop"
+    }
+  ],
+  "description": "When an order is paid, print one shipping label.",
+  "history": {
+    "keep": [
+      "trigger.payload.name"
+    ]
+  }
+}

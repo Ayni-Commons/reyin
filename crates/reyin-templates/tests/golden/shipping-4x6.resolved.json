@@ -1,0 +1,313 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "shipping-4x6",
+  "media": {
+    "size": {
+      "width": 101600,
+      "length": 152400
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "sender",
+      "kind": {
+        "type": "multiline",
+        "maxLen": null
+      },
+      "label": "From (multiline)",
+      "required": true,
+      "default": "ACME Corp\n1 Example Way\nSpringfield 01101"
+    },
+    {
+      "key": "recipient",
+      "kind": {
+        "type": "multiline",
+        "maxLen": null
+      },
+      "label": "Recipient",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "order_no",
+      "kind": {
+        "type": "text",
+        "maxLen": 25
+      },
+      "label": "Order number (at most 25 characters fit the barcode)",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "service",
+      "kind": {
+        "type": "choice",
+        "options": [
+          "standard",
+          "express"
+        ]
+      },
+      "label": "Service",
+      "required": false,
+      "default": "standard"
+    },
+    {
+      "key": "fragile",
+      "kind": {
+        "type": "boolean"
+      },
+      "label": "Fragile",
+      "required": false,
+      "default": null
+    },
+    {
+      "key": "note",
+      "kind": {
+        "type": "text",
+        "maxLen": 100
+      },
+      "label": "Note",
+      "required": false,
+      "default": null
+    },
+    {
+      "key": "tracking_url",
+      "kind": {
+        "type": "text",
+        "maxLen": 200
+      },
+      "label": "Tracking URL",
+      "required": false,
+      "default": null
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "sender-addr",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 50000,
+        "h": 14000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "ACME Corp\n1 Example Way\nSpringfield 01101",
+      "font": null,
+      "sizePt": 8.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "service-badge",
+      "frame": {
+        "x": 55000,
+        "y": 2540,
+        "w": 43500,
+        "h": 6000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "EXPRESS",
+      "font": null,
+      "sizePt": 13.0,
+      "weight": 700,
+      "italic": false,
+      "align": "right",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "recipient-block",
+      "frame": {
+        "x": 2540,
+        "y": 20000,
+        "w": 96500,
+        "h": 36000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Ada Lovelace\n12 Analytical Lane\nLondon EC2R 8AH",
+      "font": null,
+      "sizePt": 12.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "fragile-banner",
+      "frame": {
+        "x": 2540,
+        "y": 60000,
+        "w": 96500,
+        "h": 12000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": "fragile",
+      "text": "FRAGILE",
+      "font": null,
+      "sizePt": 26.0,
+      "weight": 700,
+      "italic": false,
+      "align": "center",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "barcode",
+      "id": "order-barcode",
+      "frame": {
+        "x": 2540,
+        "y": 76000,
+        "w": 96500,
+        "h": 12000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "symbology": "code128",
+      "data": "ORD-2026-004178",
+      "moduleUm": 254,
+      "heightUm": 12000,
+      "humanReadable": "below",
+      "checkDigit": false,
+      "gs1": false
+    },
+    {
+      "type": "qr",
+      "id": "tracking-qr",
+      "frame": {
+        "x": 2540,
+        "y": 92000,
+        "w": 22000,
+        "h": 22000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "payload": {
+        "format": "url",
+        "url": "https://track.example.com/ORD-2026-004178"
+      },
+      "ecc": "M",
+      "minModuleUm": 500,
+      "version": null,
+      "logo": null
+    },
+    {
+      "type": "text",
+      "id": "note-line",
+      "frame": {
+        "x": 28000,
+        "y": 96000,
+        "w": 71000,
+        "h": 8000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": "note",
+      "text": "Note: Leave with neighbour",
+      "font": null,
+      "sizePt": 9.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "printed-on",
+      "frame": {
+        "x": 2540,
+        "y": 140000,
+        "w": 45000,
+        "h": 5000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "01 Jan 2024",
+      "font": null,
+      "sizePt": 8.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    }
+  ],
+  "printDefaults": {
+    "labelMode": null,
+    "tearOffset": null,
+    "mediaTracking": null,
+    "mediaTopOffset": null,
+    "mediaLeftOffset": null,
+    "darknessPct": null,
+    "resolution": null,
+    "roll": null,
+    "speedIpsX10": null,
+    "mediaSize": null,
+    "printMethod": null,
+    "copies": null,
+    "cutEvery": null,
+    "dither": null,
+    "scaling": null,
+    "orientation": null
+  },
+  "lengthMode": {
+    "mode": "fixed"
+  },
+  "repeat": null,
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

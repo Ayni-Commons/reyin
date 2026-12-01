@@ -1,0 +1,112 @@
+{
+  "generated_by": "scripts/gen-fixtures.py",
+  "tools": {
+    "python": "3.13.17",
+    "pillow": "12.3.0",
+    "zlib": "1.3",
+    "libjpeg": "6.2",
+    "cups-filters": "2.0.0-0ubuntu4.1"
+  },
+  "files": [
+    {
+      "path": "inputs/alpha_120x80.png",
+      "bytes": 507,
+      "sha256": "6033af1313e47259b0b03165f68e3edd3b1c6a2dc28ddacf615915ec2e5425e2"
+    },
+    {
+      "path": "inputs/black1_203dpi_2x1in.pwg",
+      "bytes": 3969,
+      "sha256": "42a721f35605e3a6468661629bca9c6449c6122ec3e3dbbcf4b725da29ab01e6"
+    },
+    {
+      "path": "inputs/cmyk_400x300.jpg",
+      "bytes": 9702,
+      "sha256": "41ee968e0ef2103947a3ef39373bf54def46f9375be4832d6368573d3126bb86"
+    },
+    {
+      "path": "inputs/gradient_400x300.jpg",
+      "bytes": 7619,
+      "sha256": "7eebde46548dcd0b702651ecacd8bc2bd8aef006a094f96edda79723f3925be8"
+    },
+    {
+      "path": "inputs/gradient_400x300.png",
+      "bytes": 809,
+      "sha256": "7d2e7b1e03d2dc934ad876987c752306bf0f9a52c1e9759b769f62a019add7da"
+    },
+    {
+      "path": "inputs/grey16_400x300.png",
+      "bytes": 896,
+      "sha256": "71358dd46ff66719eeea1a9b64be04b5c59674b251678e13c7e5de3c5ae27b4d"
+    },
+    {
+      "path": "inputs/grey_alpha_400x300.png",
+      "bytes": 895,
+      "sha256": "90084efcb701d834f4a4da66011063d6db18e63242b430640a6d9759236919e3"
+    },
+    {
+      "path": "inputs/hostile/empty.bin",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "inputs/hostile/huge_dimensions.png",
+      "bytes": 809,
+      "sha256": "f1fa15a23d9ec281ec1d16e5502df779f1f7a13a982e1bbd36c6cdf93d67f76d"
+    },
+    {
+      "path": "inputs/hostile/huge_dimensions.pwg",
+      "bytes": 3969,
+      "sha256": "29f3fbf53405f2222030d706fa5487ca6b9fd6a9f956fae6f73725ebe9a0f599"
+    },
+    {
+      "path": "inputs/hostile/not_a_pdf.pdf",
+      "bytes": 73,
+      "sha256": "dfa22b4631f22e9022f9fbf2db8a9a0f89ce559c00a558fe4f8cc2b0ca9e9394"
+    },
+    {
+      "path": "inputs/hostile/truncated.png",
+      "bytes": 404,
+      "sha256": "2c401a4f0dafee96c374d49117af8b20fb640e72b2173d1e0382ced8a6cbcbcd"
+    },
+    {
+      "path": "inputs/hostile/truncated.pwg",
+      "bytes": 1816,
+      "sha256": "0ddaae6f946d8eaf65872765130c8799ebb83f4fa020eea79a44553fdc77b647"
+    },
+    {
+      "path": "inputs/interlaced_400x300.png",
+      "bytes": 809,
+      "sha256": "7d2e7b1e03d2dc934ad876987c752306bf0f9a52c1e9759b769f62a019add7da"
+    },
+    {
+      "path": "inputs/palette_400x300.png",
+      "bytes": 543,
+      "sha256": "2351d4cf88a0f7914a84267cb333a53545af25af0c75ac8dfae1c28dfe884129"
+    },
+    {
+      "path": "inputs/progressive_400x300.jpg",
+      "bytes": 4349,
+      "sha256": "421ba832f77cf6196f875ef666ab312a5e9bf727ce5b3cfeab3981a3ba6a887d"
+    },
+    {
+      "path": "inputs/raster_2pages_4x6in.pdf",
+      "bytes": 19719,
+      "sha256": "15f640f8ff57cf526a927ea2764ce003265d07d117cb26f1c6eb835802c7c5d7"
+    },
+    {
+      "path": "inputs/sgray8_300dpi_2x1in.pwg",
+      "bytes": 10767,
+      "sha256": "0b3d0d024be9979348079f7a5421df035b4f12db1cf5817daf0fe3972727976a"
+    },
+    {
+      "path": "inputs/sgray8_300dpi_2x1in.urf",
+      "bytes": 9011,
+      "sha256": "5bd51919b6bd9d19177cefa86ab85a671b0ed9f16ec5a197a0335d831d13b5b5"
+    },
+    {
+      "path": "inputs/vector_2x1in.pdf",
+      "bytes": 612,
+      "sha256": "85e1b3232fd6c7bcc5923f18098e72217bb5c951b7795434d1e35be789c22710"
+    }
+  ]
+}

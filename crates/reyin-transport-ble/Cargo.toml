@@ -1,0 +1,28 @@
+[package]
+name = "reyin-transport-ble"
+description = "Bluetooth Low Energy transport for Reyin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+async-trait = "0.1"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+regex-lite = "0.1"
+reyin-model.workspace = true
+reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.1" }
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1"
+uuid = "1"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
+btleplug = "0.13"
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "time", "test-util"] }
+
+[lints]
+workspace = true

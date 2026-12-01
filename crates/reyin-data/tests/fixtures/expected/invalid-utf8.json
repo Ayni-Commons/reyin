@@ -1,0 +1,51 @@
+{
+  "table": {
+    "diagnostics": [
+      {
+        "code": "W-ENC-FALLBACK",
+        "count": 1,
+        "location": null,
+        "severity": "warning",
+        "text": null
+      }
+    ],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-1"
+          },
+          {
+            "kind": "text",
+            "text": "Café"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 18,
+      "encoding": "windows-1252",
+      "format": "csv",
+      "name": null,
+      "sha256": "b971a1004b0cbb6a6282f2858f532a1f15ba03e4e27b02c41574de5ae5c3e16c",
+      "sheet": null
+    }
+  }
+}

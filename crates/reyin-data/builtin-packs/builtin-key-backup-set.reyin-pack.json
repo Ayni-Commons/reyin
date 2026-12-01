@@ -1,0 +1,66 @@
+{
+  "format": "reyin-label-pack",
+  "version": 1,
+  "id": "builtin-key-backup-set",
+  "name": "Key backup set",
+  "description": "Prints a private key backup, the matching public key and its fingerprint for one key. The private key is typed or pasted when printing and is never saved.",
+  "created": "2026-11-18T00:00:00Z",
+  "updated": "2026-11-18T00:00:00Z",
+  "source": {
+    "format": "any",
+    "header": "present",
+    "skipRows": 0,
+    "ragged": "error",
+    "hiddenRows": "keep"
+  },
+  "data": {
+    "shape": "record",
+    "order": "member",
+    "onInvalid": "skipGroup"
+  },
+  "members": [
+    {
+      "id": "private",
+      "title": "Private key backup",
+      "required": true,
+      "template": { "id": "key:private-100x150" },
+      "printerRole": "card",
+      "repeat": "once",
+      "copies": { "const": 1 },
+      "columns": [
+        { "key": "key_name", "column": { "by-header": "key_name" }, "trim": false },
+        { "key": "key_type", "column": { "by-header": "key_type" }, "trim": false },
+        { "key": "fingerprint", "column": { "by-header": "fingerprint" }, "trim": false }
+      ],
+      "prompts": [{ "key": "key_text", "label": "Private key" }]
+    },
+    {
+      "id": "public",
+      "title": "Public key",
+      "required": true,
+      "template": { "id": "key:public-100x150" },
+      "printerRole": "card",
+      "repeat": "once",
+      "copies": { "const": 1 },
+      "columns": [
+        { "key": "key_name", "column": { "by-header": "key_name" }, "trim": false },
+        { "key": "key_type", "column": { "by-header": "key_type" }, "trim": false },
+        { "key": "fingerprint", "column": { "by-header": "fingerprint" }, "trim": false },
+        { "key": "key_text", "column": { "by-header": "public_key" }, "trim": false }
+      ]
+    },
+    {
+      "id": "fingerprint",
+      "title": "Fingerprint",
+      "required": true,
+      "template": { "id": "key:fingerprint-62x40" },
+      "printerRole": "small",
+      "repeat": "once",
+      "copies": { "const": 1 },
+      "columns": [
+        { "key": "key_name", "column": { "by-header": "key_name" }, "trim": false },
+        { "key": "fingerprint", "column": { "by-header": "fingerprint" }, "trim": false }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin job cancel/resume/hold/release --json output",
+  "type": "object",
+  "required": [
+    "id",
+    "action",
+    "ok"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "cancel",
+        "resume",
+        "hold",
+        "release"
+      ]
+    },
+    "ok": {
+      "const": true
+    }
+  }
+}

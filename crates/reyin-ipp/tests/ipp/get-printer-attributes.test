@@ -1,0 +1,13 @@
+# IPP conformance: Get-Printer-Attributes
+{
+    OPERATION Get-Printer-Attributes
+    GROUP operation-attributes-tag
+    ATTR charset attributes-charset utf-8
+    ATTR naturalLanguage attributes-natural-language en
+    ATTR uri printer-uri $uri
+    STATUS successful-ok
+    EXPECT printer-name OF-TYPE nameWithoutLanguage
+    EXPECT printer-state OF-TYPE enum
+    EXPECT printer-is-accepting-jobs OF-TYPE boolean
+    EXPECT operations-supported OF-TYPE enum
+}

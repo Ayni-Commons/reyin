@@ -1,0 +1,84 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "empty",
+            "text": ""
+          }
+        ],
+        "hidden": false,
+        "issues": [
+          {
+            "code": "E-JSON-NESTED",
+            "count": 1,
+            "location": "row 1 (line 1)",
+            "severity": "error",
+            "text": "tags"
+          }
+        ],
+        "origin": {
+          "index": 0,
+          "line": 1,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "empty",
+            "text": ""
+          }
+        ],
+        "hidden": false,
+        "issues": [
+          {
+            "code": "E-JSON-NESTED",
+            "count": 1,
+            "location": "row 2 (line 2)",
+            "severity": "error",
+            "text": "meta"
+          }
+        ],
+        "origin": {
+          "index": 1,
+          "line": 2,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "C-300"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 2,
+          "line": 3,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 78,
+      "encoding": "utf-8",
+      "format": "json",
+      "name": null,
+      "sha256": "074b047179652ec6d2a0f8d19d89080bff4877909699e5f5407776f4938805eb",
+      "sheet": null
+    }
+  }
+}

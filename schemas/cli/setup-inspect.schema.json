@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin setup inspect output (discovery with ranked candidates)",
+  "type": "object",
+  "required": ["printers"],
+  "additionalProperties": false,
+  "properties": {
+    "printers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "profile", "state", "needs_setup", "transport", "address", "candidates"],
+        "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "name": { "type": "string" },
+              "profile": { "type": "string" },
+              "state": { "type": "string", "enum": ["idle", "processing", "stopped"] },
+              "needs_setup": { "type": "boolean" },
+              "transport": {
+                "type": "string",
+                "enum": ["usb", "bt-classic", "ble", "tcp", "sim"]
+              },
+              "address": { "type": "string", "minLength": 1 },
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["profile", "evidence"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "profile": { "type": "string", "minLength": 1 },
+                    "identity": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "description": "Resolved CandidateIdentity (camelCase); empty when no model is known.",
+                      "properties": {
+                        "modelId": { "type": "string" },
+                        "vendor": { "type": "string" },
+                        "model": { "type": "string" },
+                        "evidence": { "type": "string" },
+                        "sources": {
+                          "type": "array",
+                          "items": { "type": "string" }
+                        }
+                      }
+                    },
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "required": ["kind", "score"],
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": { "const": "catalog_match" },
+                              "score": { "type": "integer", "minimum": 0, "maximum": 100 }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "required": ["kind"],
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "ieee_1284_command",
+                                  "shared_usb_family",
+                                  "generic_fallback",
+                                  "other"
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+      }
+    }
+  }
+}

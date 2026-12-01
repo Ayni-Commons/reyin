@@ -1,0 +1,4 @@
+{
+  "code": "bad_value",
+  "pointer": "/steps/1/params/body/{{trigger.payload.a}}"
+}

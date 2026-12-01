@@ -1,0 +1,8 @@
+{
+  "usb_vid": null,
+  "usb_pid": null,
+  "ieee1284": null,
+  "bt_name": "TE210",
+  "ble_services": [],
+  "serial": null
+}

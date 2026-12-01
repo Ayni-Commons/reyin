@@ -1,0 +1,32 @@
+schema_version = 1
+id = "niimbot-b1"
+vendor = "Niimbot"
+model = "B1"
+driver = "niimbot"
+driver_options = { max_width_dots = 384, density_max = 5 }
+features = ["gap_sensor", "mark_sensor", "continuous", "status_query"]
+label_modes = ["tear-off"]
+print_methods = ["direct-thermal"]
+
+[match]
+ble_service = ["e7810a71-73ae-499d-8c15-faa9aef0c3f2"]
+
+[media]
+resolutions = [{ x = 203, y = 203 }]
+resolution_query = false
+max_width_dots = 384
+min_length_mm = 6.35
+max_length_mm = 300
+print_area_offset_dots = 0
+
+[ranges]
+darkness = { min = 0, max = 100, default = 50, native_min = 1, native_max = 5 }
+speed_ips_x10 = { min = 0, max = 0, default = 0 }
+
+[transport.ble]
+mtu_target = 185
+write_without_response = true
+chunk_delay_ms = 25
+service = "e7810a71-73ae-499d-8c15-faa9aef0c3f2"
+write_characteristic = "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f"
+notify_characteristic = "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f"

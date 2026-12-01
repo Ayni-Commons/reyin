@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "E-ENC-BOM-MISMATCH",
+    "message": "E-ENC-BOM-MISMATCH: BOM says UTF-16LE but the override says UTF-8"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "E-FORMAT-MISMATCH",
+    "message": "E-FORMAT-MISMATCH: the bytes are an archive or legacy container, not text"
+  }
+}

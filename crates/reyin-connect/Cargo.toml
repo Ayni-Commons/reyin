@@ -1,0 +1,50 @@
+[package]
+name = "reyin-connect"
+description = "Connector to a remote Reyin print relay."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+reyin = { path = "../reyin", version = "0.1.0-alpha.1", default-features = false, features = ["formats"] }
+chacha20poly1305 = "0.10"
+ciborium = "0.2"
+ed25519-dalek = "2"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+hkdf = "0.12"
+rand_core = { version = "0.6", features = ["getrandom"] }
+reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.1" }
+reyin-model.workspace = true
+reyin-raster = { path = "../reyin-raster", version = "0.1.0-alpha.1" }
+rustls-pki-types = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["net", "rt", "macros", "io-util", "time", "sync", "fs"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+url = "2"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+zeroize = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+hex = "0.4"
+reyin-model = { workspace = true, features = ["testing"] }
+reyin = { version = "0.1.0-alpha.1", path = "../reyin", default-features = false, features = ["sim", "drivers-zpl", "formats"] }
+reyin-driver-zpl = { version = "0.1.0-alpha.1", path = "../reyin-driver-zpl" }
+# Test-only fixture crate is workspace-private (publish = false); versionless so
+# Cargo strips it from the published manifest.
+reyin-fixtures = { path = "../reyin-fixtures" }
+reyin-sim = { version = "0.1.0-alpha.1", path = "../reyin-sim" }
+tempfile = "3"
+# Test-only: a fake wss relay with a throwaway certificate. This is the only
+# place TLS 1.2 is compiled in on purpose: tests build a TLS 1.2-only relay to
+# prove the connector refuses it.
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,35 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "metadata",
+  "name": "Event metadata",
+  "revision": 1,
+  "trigger": {
+    "kind": "manual"
+  },
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "set_variable",
+      "when": {
+        "all": [
+          {
+            "exists": "trigger.source"
+          },
+          {
+            "exists": "trigger.topic"
+          },
+          {
+            "op": "ne",
+            "path": "run.mode",
+            "value": "x"
+          }
+        ]
+      },
+      "params": {
+        "name": "x",
+        "value": "{{ trigger.source }} {{ trigger.topic }} {{ trigger.received_at }} {{ run.id }} {{ run.flow }} {{ run.started_at }} {{ run.mode }} {{ trigger.payload.a }}"
+      }
+    }
+  ]
+}

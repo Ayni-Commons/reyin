@@ -1,0 +1,4 @@
+{
+  "code": "forbidden_header",
+  "pointer": "/steps/1/params/headers/X-Forwarded-For"
+}

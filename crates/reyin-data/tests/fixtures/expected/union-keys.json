@@ -1,0 +1,107 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name",
+      "price",
+      "date"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "text",
+            "text": "Ana Example"
+          },
+          {
+            "kind": "empty",
+            "text": ""
+          },
+          {
+            "kind": "empty",
+            "text": ""
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 1,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "B-200"
+          },
+          {
+            "kind": "empty",
+            "text": ""
+          },
+          {
+            "kind": "number",
+            "text": "3.00"
+          },
+          {
+            "kind": "empty",
+            "text": ""
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 1,
+          "line": 2,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "C-300"
+          },
+          {
+            "kind": "empty",
+            "text": ""
+          },
+          {
+            "kind": "empty",
+            "text": ""
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-07"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 2,
+          "line": 3,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 104,
+      "encoding": "utf-8",
+      "format": "json",
+      "name": null,
+      "sha256": "e226dfb4f1f82e24754529d477d396868c1df51d09efc6e796b5c6f9f9c68f56",
+      "sheet": null
+    }
+  }
+}

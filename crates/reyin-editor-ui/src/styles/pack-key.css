@@ -1,0 +1,18 @@
+/* Key packs: the masked print-time key box, the guide and the duplicate box. Tokens only. */
+.pk-key { display:flex; flex-direction:column; gap:var(--space-2); }
+.pk-key-label { font-weight:600; }
+/* Masked by style, never by `type=password`; the box is never given a value. */
+.pk-secret { width:100%; box-sizing:border-box; font-family:var(--font-mono); -webkit-text-security:disc; text-security:disc; resize:vertical; background:var(--surface-panel); color:var(--text-primary); border:1px solid var(--border-control); border-radius:var(--radius-control); padding:var(--space-2); }
+.pk-secret:focus-visible { outline:2px solid var(--focus-ring); outline-offset:1px; }
+.pk-guide { margin:0; }
+.pk-guide summary { cursor:pointer; }
+.pk-dup { display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .pk-dup, .pk.narrow .pk-dup { flex-direction:column; align-items:stretch; }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .pk-secret, .pk.narrow .pk-secret { min-width:0; }
+/* The key-set entry form: public fields only; the private key stays in the masked box above. */
+.pk-entry { display:flex; flex-direction:column; gap:var(--space-2); }
+.pk-entry-field { display:flex; flex-direction:column; gap:var(--space-1); }
+.pk-entry-input { width:100%; box-sizing:border-box; font-family:var(--font-mono); resize:vertical; background:var(--surface-panel); color:var(--text-primary); border:1px solid var(--border-control); border-radius:var(--radius-control); padding:var(--space-2); }
+.pk-entry-input:focus-visible { outline:2px solid var(--focus-ring); outline-offset:1px; }
+.pk-entry-input[aria-invalid="true"] { border-color:var(--status-danger); }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .pk-entry-input, .pk.narrow .pk-entry-input { min-width:0; }

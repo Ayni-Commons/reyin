@@ -1,0 +1,98 @@
+[
+  {
+    "name": "checkerboard_384x128",
+    "width": 384,
+    "height": 128,
+    "stride": 48,
+    "black_dots": 24576,
+    "sha256": "dadbc9dd8877c811e6acf1483ea82506258f1f086328e03c92f99860ae9f1c9c"
+  },
+  {
+    "name": "lines_1px_384x200",
+    "width": 384,
+    "height": 200,
+    "stride": 48,
+    "black_dots": 10026,
+    "sha256": "dba952c3996a7e2c0537acddec6651cf01ca287a81b02b42355d736213854a21"
+  },
+  {
+    "name": "text_384x96",
+    "width": 384,
+    "height": 96,
+    "stride": 48,
+    "black_dots": 784,
+    "sha256": "7fc694204d01ea8781cfede3e54c506cb685bbb4014b0f2c7b7d0ff58a2a6f32"
+  },
+  {
+    "name": "full_black_384x64",
+    "width": 384,
+    "height": 64,
+    "stride": 48,
+    "black_dots": 24576,
+    "sha256": "1a7493ff2f2bde5f78405d46eb01abfeaea9b0a95fa5b6cec211b05faa0cf1d3"
+  },
+  {
+    "name": "empty_384x64",
+    "width": 384,
+    "height": 64,
+    "stride": 48,
+    "black_dots": 0,
+    "sha256": "e80232b4d18d0bb7e794be263ba937626f383f9917d4b8a737ba893a8f752293"
+  },
+  {
+    "name": "label_4x6_300dpi_1200x1800",
+    "width": 1200,
+    "height": 1800,
+    "stride": 150,
+    "black_dots": 239164,
+    "sha256": "b04a79cb01b2d8629fdcdf8e2524afbdece5962bd215560145b7da131e2c9301"
+  },
+  {
+    "name": "ql_696x240",
+    "width": 696,
+    "height": 240,
+    "stride": 87,
+    "black_dots": 5336,
+    "sha256": "db2703a0c1b93c5b91f06af8876299f062a923c220fee376ee2e6a88191737a0"
+  },
+  {
+    "name": "escpos_576x200",
+    "width": 576,
+    "height": 200,
+    "stride": 72,
+    "black_dots": 9517,
+    "sha256": "d139d78d0ab7fa25202fccc2653edd842909b245354718b90a5782652cfcc758"
+  },
+  {
+    "name": "dymo_672x160",
+    "width": 672,
+    "height": 160,
+    "stride": 84,
+    "black_dots": 9204,
+    "sha256": "faa5820b52557ae7399c590bbd883521692d7bf009fb44a8f9107ecc548c89f6"
+  },
+  {
+    "name": "ql_head_720x160",
+    "width": 720,
+    "height": 160,
+    "stride": 90,
+    "black_dots": 9827,
+    "sha256": "5df16b20391e2be6d4c27c4d6d955846dc435020e4f23766642de419fe455a77"
+  },
+  {
+    "name": "pt_tape_128x400",
+    "width": 128,
+    "height": 400,
+    "stride": 16,
+    "black_dots": 4974,
+    "sha256": "dd0e0299de30b50fd3f294879340bcd0bde62ef43602525d036660c5393bf0e9"
+  },
+  {
+    "name": "odd_203x37",
+    "width": 203,
+    "height": 37,
+    "stride": 26,
+    "black_dots": 476,
+    "sha256": "ef1c807b2cbacdf1701e3a4a55e881f53713982f39458ae36d0e2acffa67f29a"
+  }
+]

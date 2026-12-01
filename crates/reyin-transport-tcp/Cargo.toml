@@ -1,0 +1,46 @@
+[package]
+name = "reyin-transport-tcp"
+description = "TCP (raw 9100) transport for Reyin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+discovery = ["dep:mdns-sd"]
+
+[dependencies]
+async-trait = "0.1"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+mdns-sd = { version = "0.13", optional = true }
+reyin-model.workspace = true
+socket2 = "0.6"
+tokio = { version = "1", default-features = false, features = [
+    "io-util",
+    "net",
+    "rt",
+    "sync",
+    "time",
+] }
+tracing = "0.1"
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = [
+    "io-util",
+    "macros",
+    "net",
+    "rt",
+    "sync",
+    "time",
+    "test-util",
+] }
+
+[lints]
+workspace = true
+
+[[example]]
+name = "discover_tcp"
+required-features = ["discovery"]

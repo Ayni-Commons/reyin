@@ -1,0 +1,1019 @@
+#!/bin/sh
+# reyin-service: install, join, leave, migrate and uninstall the Linux service-user mode of
+# reyind (T142). The machine's administrator runs it.
+#
+# It changes nothing unless --apply is given: the default is a dry run that prints every
+# command it would run. Applying to the real system needs root (the script never calls sudo
+# itself). With --root DIR every path is placed under DIR and the commands that only make
+# sense on a live host (systemd-sysusers, systemd-tmpfiles, udevadm, systemctl, gpasswd,
+# useradd-style account changes, chown, dropping to another identity) are skipped, so a staged
+# tree can be inspected or tested by an ordinary user. A staged run exercises the same
+# lifecycle with the runner's own privileges. DIR must be an existing directory given as its
+# own canonical path (no symbolic-link component, no `.`, `..` or `//`); an empty value is
+# refused, and `--root /` is the real system.
+#
+# No signing and no package: files come from a source checkout or a release tarball with
+# the same layout (--source DIR) and from a daemon binary you name (--binary PATH). Nothing
+# is built or downloaded. On the real system the files it installs, and every directory above
+# them, must belong to root and not be writable by anyone else.
+#
+# Prerequisites on the real system: Linux with systemd 247 or newer (the unit uses
+# ProtectProc=, which older versions ignore without a warning that stops the start), the
+# groups `lp` (USB printers; this script does not create it) and, optionally, `bluetooth`.
+set -eu
+LC_ALL=C
+export LC_ALL
+
+PROG=reyin-service
+ACCOUNT=reyin
+GROUP=reyin-control
+UNIT=reyind.service
+MIN_SYSTEMD=247
+# The PATH of every command that runs under another identity on the real system.
+TRUSTED_PATH=/usr/sbin:/usr/bin:/sbin:/bin
+NL='
+'
+
+usage() {
+    cat <<'EOF'
+usage: reyin-service [--root DIR] [--apply | --dry-run] COMMAND [OPTIONS]
+
+commands:
+  install --user NAME --binary PATH [--cli PATH] [--source DIR] [--no-start]
+                          copy the files, create the account, the groups and the
+                          directories, add NAME; unless --no-start, enable and start the unit
+  join --user NAME [--no-start]
+                          add NAME to the control group and to allowed_users, enable and
+                          restart the unit (with --no-start: neither)
+  leave --user NAME       remove NAME from both, restart; when nobody is left, disable and
+                          stop the unit
+  migrate --from DIR      copy an earlier default-mode data directory into /var/lib/reyin
+                          (the unit must be stopped and /var/lib/reyin empty)
+  uninstall [--purge]     stop and remove the unit and its files; --purge also removes the
+                          data, the inbox, the configuration, the account and both groups
+
+options:
+  --dry-run               print what would run, change nothing (the default)
+  --apply                 do it (real system: root required; with --root: ordinary user)
+  --root DIR              work in the staged tree DIR, skipping live-host commands
+  --no-start              install/join: do not enable or start the unit (use it before migrate)
+EOF
+}
+
+die() {
+    printf '%s: %s\n' "$PROG" "$*" >&2
+    exit 1
+}
+
+usage_error() {
+    printf '%s: %s\n' "$PROG" "$*" >&2
+    usage >&2
+    exit 2
+}
+
+note() {
+    printf '%s\n' "$*"
+}
+
+# act COMMAND...: run a changing command, or only print it in a dry run.
+act() {
+    if [ "$APPLY" -eq 1 ]; then
+        printf '+ %s\n' "$*"
+        "$@"
+    else
+        printf 'would run: %s\n' "$*"
+    fi
+}
+
+# sysact COMMAND...: act, but only on the real system.
+sysact() {
+    if [ -n "$ROOT" ]; then
+        printf 'skip (staged root): %s\n' "$*"
+        return 0
+    fi
+    act "$@"
+}
+
+# sysact_tolerant COMMAND...: sysact, but a failure only warns and the run goes on. Used for
+# `udevadm control --reload-rules`: when udevd is not running the rules still load at the next
+# trigger or boot, and stopping there would leave the install half done.
+sysact_tolerant() {
+    if [ -n "$ROOT" ]; then
+        printf 'skip (staged root): %s\n' "$*"
+        return 0
+    fi
+    if [ "$APPLY" -eq 1 ]; then
+        printf '+ %s\n' "$*"
+        "$@" || printf '%s: warning: %s failed; the udev rules load at the next udev trigger or boot\n' "$PROG" "$*" >&2
+    else
+        printf 'would run: %s\n' "$*"
+    fi
+    return 0
+}
+
+# mkd DIR: a root-owned directory, mode 0755.
+mkd() {
+    if [ -n "$ROOT" ]; then
+        act install -d -m 0755 "$1"
+    else
+        act install -d -o root -g root -m 0755 "$1"
+    fi
+}
+
+# put MODE SRC DST [GROUP]: install a file, owned by root (and GROUP) on the real system.
+put() {
+    if [ -n "$ROOT" ]; then
+        act install -m "$1" "$2" "$3"
+    elif [ -n "${4:-}" ]; then
+        act install -o root -g "$4" -m "$1" "$2" "$3"
+    else
+        act install -o root -g root -m "$1" "$2" "$3"
+    fi
+}
+
+valid_name() {
+    case $1 in
+        '' | *[!a-z0-9_-]* | [!a-z_]*) return 1 ;;
+    esac
+    [ "${#1}" -le 32 ]
+}
+
+need_tools() {
+    [ -z "$ROOT" ] || return 0
+    for tool in "$@"; do
+        command -v "$tool" >/dev/null 2>&1 || die "the tool $tool is not installed on this host"
+    done
+}
+
+# ---- metadata helpers (read the file system entry itself, never its content) ---------------
+
+if stat -c '%u' / >/dev/null 2>&1; then
+    STAT_STYLE=gnu
+else
+    STAT_STYLE=bsd
+fi
+
+path_uid() {
+    if [ "$STAT_STYLE" = gnu ]; then stat -c '%u' -- "$1"; else stat -f '%u' "$1"; fi
+}
+
+path_mode() {
+    if [ "$STAT_STYLE" = gnu ]; then stat -c '%a' -- "$1"; else stat -f '%Lp' "$1"; fi
+}
+
+path_dev() {
+    if [ "$STAT_STYLE" = gnu ]; then stat -c '%d' -- "$1"; else stat -f '%d' "$1"; fi
+}
+
+# confined PATH: in a staged tree, no directory between the root and PATH may be a symbolic
+# link (the last component is left to the command that uses it). Nothing to check on the real
+# system.
+confined() {
+    [ -n "$ROOT" ] || return 0
+    rest=${1#"$ROOT"/}
+    [ "$rest" != "$1" ] || die "internal error: $1 is outside the staged root $ROOT"
+    walk=$ROOT
+    while :; do
+        case $rest in
+            */*) ;;
+            *) break ;;
+        esac
+        walk="$walk/${rest%%/*}"
+        rest=${rest#*/}
+        if [ -L "$walk" ]; then
+            die "$walk is a symbolic link inside the staged root; refusing to write through it"
+        fi
+    done
+}
+
+confine_all() {
+    [ -n "$ROOT" ] || return 0
+    for path in "$UNIT_PATH" "$DROPIN_DIR/bluetooth-group.conf" "$SYSUSERS" "$TMPFILES" "$UDEV" \
+        "$CONF" "$DATA" "$INBOX" "$RUN" "$ROOT/usr/local/bin/reyind" "$ROOT/usr/local/bin/reyin" \
+        "$ROOT/etc/passwd" "$ROOT/etc/group"; do
+        confined "$path"
+    done
+}
+
+# trust_problem MESSAGE: an installation source that is not root's. A dry run only warns; an
+# apply refuses.
+trust_problem() {
+    if [ "$APPLY" -eq 1 ]; then
+        die "$1"
+    fi
+    note "WARNING (an apply would refuse): $1"
+}
+
+# trusted_source FILE: on the real system the file must be a regular file that is not a link,
+# and it and every directory above it (links resolved) must be owned by root and not writable
+# by group or others; otherwise a user could swap it between the check and the copy, or
+# before it runs as the daemon.
+trusted_source() {
+    [ -z "$ROOT" ] || return 0
+    if ! [ -f "$1" ] || ! [ ! -L "$1" ]; then
+        die "$1 is not a regular file (or is a link)"
+    fi
+    dir=$(CDPATH='' cd -- "$(dirname -- "$1")" && pwd -P) || die "cannot enter the directory of $1"
+    walk=$dir/$(basename -- "$1")
+    while :; do
+        if [ "$(path_uid "$walk")" != 0 ]; then
+            trust_problem "$walk is not owned by root; install from a root-owned, verified copy (see the guide)"
+            return 0
+        fi
+        if [ $((0$(path_mode "$walk") & 022)) -ne 0 ]; then
+            trust_problem "$walk is writable by group or others; install from a root-owned, verified copy"
+            return 0
+        fi
+        [ "$walk" != / ] || break
+        walk=$(dirname -- "$walk")
+    done
+}
+
+# prerequisites: the minimum the unit and the udev rule need.
+prerequisites() {
+    if [ -z "$ROOT" ]; then
+        ver=$(systemctl --version | awk 'NR == 1 { print $2 }')
+        case $ver in
+            '' | *[!0-9]*) die "cannot read the systemd version from systemctl --version" ;;
+        esac
+        [ "$ver" -ge "$MIN_SYSTEMD" ] || die "systemd $ver is too old: the unit needs $MIN_SYSTEMD or newer (ProtectProc=, ProtectClock=)"
+        getent group lp >/dev/null || die "the group lp does not exist on this host: the unit and the udev rule name it, and this script does not create it; create it first or adapt the unit and the rule"
+    elif [ -r "$ROOT/etc/group" ]; then
+        grep -q '^lp:' "$ROOT/etc/group" || die "no group lp in $ROOT/etc/group: the unit and the udev rule name it"
+    fi
+}
+
+# check_person NAME: a plain name of an existing, non-root account that is not the service.
+check_person() {
+    valid_name "$1" || die "not a valid account name: $1"
+    case $1 in
+        root) die "root cannot be added" ;;
+        "$ACCOUNT") die "$ACCOUNT is the service account, not a person" ;;
+    esac
+    if [ -z "$ROOT" ]; then
+        uid=$(id -u "$1" 2>/dev/null) || die "no such account: $1"
+        [ "$uid" != 0 ] || die "$1 has user id 0 and cannot be added"
+    elif [ -r "$ROOT/etc/passwd" ]; then
+        grep -q "^$1:" "$ROOT/etc/passwd" || die "no such account in $ROOT/etc/passwd: $1"
+    fi
+}
+
+require_installed() {
+    [ -f "$UNIT_PATH" ] || die "not installed: $UNIT_PATH is missing (run install first)"
+    if ! [ -f "$CONF" ] || [ -L "$CONF" ]; then
+        die "$CONF is missing or is a link"
+    fi
+}
+
+# read_users: set USERS to the allowed_users of the policy file, one name per line. The line
+# must be exactly one `allowed_users = ["a", "b"]` line; anything else is refused, never
+# guessed at.
+read_users() {
+    if ! [ -f "$CONF" ] || [ -L "$CONF" ]; then
+        die "$CONF is missing or is a link"
+    fi
+    total=$(grep -c '^[[:space:]]*allowed_users' "$CONF" || true)
+    strict=$(grep -Ec '^allowed_users = \[( *"[a-z_][a-z0-9_-]*"( *, *"[a-z_][a-z0-9_-]*")*)? *\]$' "$CONF" || true)
+    if [ "$total" != 1 ] || [ "$strict" != 1 ]; then
+        die "$CONF must hold exactly one line of the form: allowed_users = [\"name\", \"name\"]"
+    fi
+    raw=$(sed -n 's/^allowed_users = \[\(.*\)\]$/\1/p' "$CONF")
+    USERS=''
+    # Splitting is intended: the names are plain words (checked next).
+    # shellcheck disable=SC2046
+    for name in $(printf '%s\n' "$raw" | tr ',' '\n' | tr -d '" '); do
+        valid_name "$name" || die "$CONF lists a name that is not a plain account name"
+        USERS="$USERS$name
+"
+    done
+}
+
+# write_users NAME...: replace the allowed_users line by exactly these names, keeping
+# mode 0640 and the group (root:reyin on the real system); the file is replaced whole.
+write_users() {
+    new='allowed_users = ['
+    sep=''
+    for name in "$@"; do
+        new="$new$sep\"$name\""
+        sep=', '
+    done
+    new="$new]"
+    if [ "$APPLY" -ne 1 ]; then
+        note "would set in $CONF: $new"
+        return 0
+    fi
+    tmp=$(mktemp "$CONF_DIR/.reyind.toml.XXXXXX") || die "cannot create a file in $CONF_DIR"
+    if awk -v line="$new" '/^allowed_users = \[/ { print line; next } { print }' "$CONF" >"$tmp" &&
+        chmod 0640 "$tmp" &&
+        { [ -n "$ROOT" ] || chown "root:$ACCOUNT" "$tmp"; } &&
+        mv -f "$tmp" "$CONF"; then
+        :
+    else
+        rm -f "$tmp"
+        die "could not rewrite $CONF; it was not changed"
+    fi
+    note "+ set in $CONF: $new"
+}
+
+add_to_list() {
+    read_users
+    set --
+    present=0
+    for name in $USERS; do
+        set -- "$@" "$name"
+        if [ "$name" = "$PERSON" ]; then
+            present=1
+        fi
+    done
+    if [ "$present" -eq 1 ]; then
+        note "$PERSON is already in allowed_users"
+    else
+        write_users "$@" "$PERSON"
+    fi
+}
+
+remove_from_list() {
+    read_users
+    set --
+    for name in $USERS; do
+        if [ "$name" != "$PERSON" ]; then
+            set -- "$@" "$name"
+        fi
+    done
+    LIST_LEFT=$#
+    write_users "$@"
+}
+
+in_group() {
+    id -nG "$1" | tr ' ' '\n' | grep -qx "$GROUP"
+}
+
+group_add() {
+    if [ -n "$ROOT" ]; then
+        note "skip (staged root): add $PERSON to the group $GROUP"
+    elif in_group "$PERSON"; then
+        note "$PERSON is already in the group $GROUP"
+    else
+        act gpasswd -a "$PERSON" "$GROUP"
+    fi
+}
+
+group_remove() {
+    if [ -n "$ROOT" ]; then
+        note "skip (staged root): remove $PERSON from the group $GROUP"
+    elif in_group "$PERSON"; then
+        act gpasswd -d "$PERSON" "$GROUP"
+    else
+        note "$PERSON is not in the group $GROUP"
+    fi
+}
+
+BLUETOOTH_DROPIN_TEXT='[Service]
+SupplementaryGroups=bluetooth'
+
+bluetooth_dropin() {
+    if [ -r "$ROOT/etc/group" ] && grep -q '^bluetooth:' "$ROOT/etc/group"; then
+        mkd "$DROPIN_DIR"
+        if [ "$APPLY" -eq 1 ]; then
+            printf '%s\n' "$BLUETOOTH_DROPIN_TEXT" >"$DROPIN_DIR/bluetooth-group.conf"
+            chmod 0644 "$DROPIN_DIR/bluetooth-group.conf"
+            note "+ wrote $DROPIN_DIR/bluetooth-group.conf"
+        else
+            note "would write $DROPIN_DIR/bluetooth-group.conf (SupplementaryGroups=bluetooth)"
+        fi
+    else
+        note "no group named bluetooth on this host: the unit keeps reyin-control and lp only"
+    fi
+}
+
+group_hint() {
+    note "Group membership is stored in /etc/group and survives a reboot, but a session that is"
+    note "already open keeps its old groups: log out and in (or run: newgrp $GROUP)."
+}
+
+# start_unit: enable and (re)start the unit, unless --no-start.
+start_unit() {
+    if [ "$NO_START" -eq 1 ]; then
+        note "--no-start: the unit is neither enabled nor started by this run."
+        if [ -z "$ROOT" ] && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$UNIT"; then
+            note "WARNING: $UNIT is already running; stop it before you migrate (systemctl stop $UNIT)."
+        fi
+        return 0
+    fi
+    sysact systemctl enable "$UNIT"
+    sysact systemctl restart "$UNIT"
+}
+
+cmd_install() {
+    [ -n "$PERSON" ] || usage_error "install needs --user NAME"
+    [ -n "$BINARY" ] || usage_error "install needs --binary PATH (the reyind to copy; nothing is built here)"
+    check_person "$PERSON"
+    if ! [ -f "$BINARY" ] || ! [ -x "$BINARY" ]; then
+        die "--binary is not an executable file: $BINARY"
+    fi
+    if [ -n "$CLI" ]; then
+        if ! [ -f "$CLI" ] || ! [ -x "$CLI" ]; then
+            die "--cli is not an executable file: $CLI"
+        fi
+    fi
+    for file in "$SRC_UNIT" "$SRC_SYSUSERS" "$SRC_TMPFILES" "$SRC_UDEV" "$SRC_CONF"; do
+        [ -f "$file" ] || die "source file missing: $file (use --source DIR with the checkout or tarball root)"
+    done
+    need_tools systemctl systemd-sysusers systemd-tmpfiles udevadm gpasswd install getent
+    prerequisites
+    for file in "$BINARY" "$CLI" "$SRC_UNIT" "$SRC_SYSUSERS" "$SRC_TMPFILES" "$SRC_UDEV" "$SRC_CONF"; do
+        [ -z "$file" ] || trusted_source "$file"
+    done
+
+    note "install: service account $ACCOUNT, control group $GROUP, person $PERSON"
+    mkd "$ROOT/usr/local/bin"
+    mkd "$ROOT/etc/systemd/system"
+    mkd "$ROOT/etc/sysusers.d"
+    mkd "$ROOT/etc/tmpfiles.d"
+    mkd "$ROOT/etc/udev/rules.d"
+    put 0755 "$BINARY" "$ROOT/usr/local/bin/reyind"
+    if [ -n "$CLI" ]; then
+        put 0755 "$CLI" "$ROOT/usr/local/bin/reyin"
+    fi
+    put 0644 "$SRC_SYSUSERS" "$SYSUSERS"
+    put 0644 "$SRC_TMPFILES" "$TMPFILES"
+    put 0644 "$SRC_UDEV" "$UDEV"
+    put 0644 "$SRC_UNIT" "$UNIT_PATH"
+    sysact systemd-sysusers /etc/sysusers.d/reyin.conf
+    sysact systemd-tmpfiles --create /etc/tmpfiles.d/reyin.conf
+
+    mkd "$CONF_DIR"
+    if [ -e "$CONF" ] || [ -L "$CONF" ]; then
+        note "kept the existing $CONF (it is policy; only allowed_users is edited)"
+    else
+        put 0640 "$SRC_CONF" "$CONF" "$ACCOUNT"
+    fi
+
+    group_add
+    if [ -f "$CONF" ]; then
+        add_to_list
+    else
+        note "would set in $CONF: allowed_users = [\"$PERSON\"]"
+    fi
+    bluetooth_dropin
+    sysact_tolerant udevadm control --reload-rules
+    sysact systemctl daemon-reload
+    start_unit
+    group_hint
+    note "This script never touches $DATA: an existing data directory is left exactly as it is."
+    if [ "$NO_START" -eq 1 ]; then
+        note "To bring an earlier data directory over, stop the old daemon, run migrate, and only"
+        note "then start the unit (systemctl enable --now $UNIT); see docs/guides/service-user.md."
+    fi
+    note "USB and Bluetooth printing as the service account are not verified on this host;"
+    note "see scripts/service-mode-lab-checks.sh and docs/guides/service-user.md."
+}
+
+cmd_join() {
+    [ -n "$PERSON" ] || usage_error "join needs --user NAME"
+    check_person "$PERSON"
+    require_installed
+    group_add
+    add_to_list
+    start_unit
+    group_hint
+}
+
+cmd_leave() {
+    [ -n "$PERSON" ] || usage_error "leave needs --user NAME"
+    # The account may already be gone: only the name format is checked.
+    valid_name "$PERSON" || die "not a valid account name: $PERSON"
+    case $PERSON in "$ACCOUNT") die "$ACCOUNT is the service account, not a person" ;; esac
+    require_installed
+    LIST_LEFT=0
+    remove_from_list
+    group_remove
+    if [ "$LIST_LEFT" -eq 0 ]; then
+        note "nobody is left in allowed_users: the daemon refuses an empty list, so the unit is"
+        note "disabled and stopped (join enables and starts it again)."
+        sysact systemctl disable --now "$UNIT"
+    else
+        sysact systemctl restart "$UNIT"
+    fi
+    note "The token is new at each start, and the daemon checks the connecting user id against"
+    note "the list, so $PERSON is refused after the restart even in an open session."
+}
+
+# ---- migrate -------------------------------------------------------------------------------
+#
+# The old directory belongs to an ordinary user, so anything in it is that user's to shape. The
+# script therefore never reads it as root and never writes it into the service directory with
+# root's authority:
+#   1. the identity that reads it is the owner of the directory (real system: looked up, not
+#      root, not the service account; the reading commands run through setpriv with that
+#      uid and gid, no supplementary groups, no new privileges and a minimal environment);
+#   2. what is read goes through a pipe into `tar --extract` run by the SERVICE account, into a
+#      fresh private staging directory that only that account can enter;
+#   3. root then inspects the staging directory by metadata only (find; no file is opened or
+#      followed) and refuses anything but plain files and directories owned by the service
+#      account, with no hard links; the service account normalises the modes; counts must match
+#      the source scan;
+#   4. only then is the staged directory renamed over the empty /var/lib/reyin (same file
+#      system, so nothing is copied again). Root never chowns copied data.
+# On any failure the old directory and /var/lib/reyin are exactly as they were, and only the
+# staging directory this run created is removed.
+
+# as_source COMMAND...: the read side (see above). Staged root, or a dry run by a non-root
+# caller on the real system: the runner's own privileges, with the runner's PATH (so that tests
+# can stand in for tar).
+as_source() {
+    if [ "$DROP" -eq 1 ]; then
+        env -i PATH="$TRUSTED_PATH" LC_ALL=C HOME=/nonexistent \
+            setpriv --reuid="$SRC_UID" --regid="$SRC_GID" --clear-groups --no-new-privs -- "$@"
+    else
+        env -i PATH="$PATH" LC_ALL=C HOME=/nonexistent "$@"
+    fi
+}
+
+# as_service COMMAND...: the write side, as the service account (the runner when staged).
+as_service() {
+    if [ "$DROP" -eq 1 ]; then
+        env -i PATH="$TRUSTED_PATH" LC_ALL=C HOME=/nonexistent \
+            setpriv --reuid="$SVC_UID" --regid="$SVC_GID" --clear-groups --no-new-privs -- "$@"
+    else
+        env -i PATH="$PATH" LC_ALL=C HOME=/nonexistent "$@"
+    fi
+}
+
+# count_lines TEXT: the number of lines in TEXT (0 for empty).
+count_lines() {
+    if [ -z "$1" ]; then
+        echo 0
+    else
+        printf '%s\n' "$1" | wc -l | tr -d ' '
+    fi
+}
+
+# printable TEXT: TEXT with every non-printing character replaced (names are untrusted).
+printable() {
+    printf '%s' "$1" | tr -c '[:print:]' '?'
+}
+
+STAGE_BASE=''
+STAGE=''
+
+# cleanup_staging: remove only the private staging directory this run created, and only what
+# it holds. The service account empties it (root does not walk data it did not vet).
+cleanup_staging() {
+    [ -n "$STAGE_BASE" ] || return 0
+    set +e
+    base=$STAGE_BASE
+    STAGE_BASE=''
+    if [ -d "$base" ] && [ ! -L "$base" ]; then
+        if [ -d "$base/data" ] && [ ! -L "$base/data" ]; then
+            if as_service find "$base/data" -mindepth 1 -delete; then
+                rmdir "$base/data"
+            else
+                note "could not empty the private staging directory $base/data; remove it by hand"
+                return 0
+            fi
+        fi
+        rm -f "$base/reader.ok"
+        rmdir "$base" || note "could not remove the private staging directory $base; remove it by hand"
+    fi
+    return 0
+}
+
+# validate_stage FILES_EXPECTED DIRS_EXPECTED: inspect the staged tree by metadata only.
+validate_stage() {
+    if ! [ -d "$STAGE" ] || ! [ ! -L "$STAGE" ]; then
+        die "the staging directory is not a real directory; nothing was published"
+    fi
+    [ "$(path_uid "$STAGE")" = "$SVC_UID" ] || die "the staging directory is not owned by the service account; nothing was published"
+    bad=$(find "$STAGE" \( ! -type f ! -type d \) -print -quit) || die "cannot inspect the staged tree; nothing was published"
+    [ -z "$bad" ] || die "the staged tree holds a link or a special file ($(printable "$bad")); nothing was published"
+    bad=$(find "$STAGE" ! -uid "$SVC_UID" -print -quit) || die "cannot inspect the staged tree; nothing was published"
+    [ -z "$bad" ] || die "the staged tree holds an entry not owned by the service account ($(printable "$bad")); nothing was published"
+    bad=$(find "$STAGE" -type f -links +1 -print -quit) || die "cannot inspect the staged tree; nothing was published"
+    [ -z "$bad" ] || die "the staged tree holds a hard link ($(printable "$bad")); nothing was published"
+    bad=$(find "$STAGE" -name "*$NL*" -print -quit) || die "cannot inspect the staged tree; nothing was published"
+    [ -z "$bad" ] || die "the staged tree holds a name with a newline; nothing was published"
+    if ! as_service chmod -R u+rwX,a-st,go-rwx "$STAGE"; then
+        die "could not normalise the modes of the staged tree; nothing was published"
+    fi
+    bad=$(find "$STAGE" -perm /7077 -print -quit) || die "cannot inspect the staged tree; nothing was published"
+    [ -z "$bad" ] || die "the staged tree still has group, other or special mode bits ($(printable "$bad")); nothing was published"
+    stage_files=$(count_lines "$(find "$STAGE" -type f)")
+    stage_dirs=$(count_lines "$(find "$STAGE" -type d)")
+    if [ "$stage_files" != "$1" ] || [ "$stage_dirs" != "$2" ]; then
+        die "count mismatch in the staged tree: files $stage_files (expected $1), directories $stage_dirs (expected $2); the old directory changed during the copy? Nothing was published"
+    fi
+}
+
+cmd_migrate() {
+    [ -n "$FROM" ] || usage_error "migrate needs --from DIR"
+    case $FROM in
+        /*) ;;
+        *) die "--from must be an absolute path" ;;
+    esac
+    if ! [ -d "$FROM" ] || [ -L "$FROM" ]; then
+        die "--from is not a real directory: $FROM"
+    fi
+
+    # -- who reads the old directory
+    SRC_UID=$(path_uid "$FROM") || die "cannot read the owner of $FROM"
+    SRC_NAME=''
+    SRC_GID=''
+    DROP=0
+    if [ -z "$ROOT" ]; then
+        [ "$SRC_UID" != 0 ] || die "$FROM is owned by root: migrate is for a directory that an ordinary user owns, and it never reads such a directory as root"
+    fi
+    tar --version 2>/dev/null | grep -q 'GNU tar' || die "migrate needs GNU tar (Linux)"
+    mv --version 2>/dev/null | grep -q GNU || die "migrate needs GNU mv (Linux)"
+    need_tools systemctl getent id find mktemp
+    if [ -z "$ROOT" ]; then
+        SRC_NAME=$(getent passwd "$SRC_UID" | cut -d: -f1) || die "no account has the user id $SRC_UID that owns $FROM"
+        valid_name "$SRC_NAME" || die "the owner of $FROM has no plain account name"
+        [ "$SRC_NAME" != "$ACCOUNT" ] || die "$FROM belongs to the service account $ACCOUNT"
+        SRC_GID=$(id -g "$SRC_NAME") || die "cannot read the primary group of $SRC_NAME"
+        if [ "$(id -u)" -eq 0 ]; then
+            need_tools setpriv
+            DROP=1
+            if [ "$APPLY" -eq 1 ]; then
+                SVC_UID=$(id -u "$ACCOUNT") || die "no account $ACCOUNT: run install first"
+                SVC_GID=$(id -g "$ACCOUNT") || die "no account $ACCOUNT: run install first"
+                if ! [ "$SVC_UID" != 0 ] || ! [ "$SVC_UID" != "$SRC_UID" ]; then
+                    die "the service account and the source owner must be different non-root accounts"
+                fi
+            else
+                SVC_UID=$(id -u "$ACCOUNT" 2>/dev/null) || SVC_UID=''
+                SVC_GID=''
+            fi
+            EXPECT_UID=$SRC_UID
+        else
+            note "dry run by a non-root caller: reads use your own privileges (uid $(id -u)), not the source owner's"
+            EXPECT_UID=$(id -u)
+            SVC_UID=''
+            SVC_GID=''
+        fi
+    else
+        EXPECT_UID=$(id -u)
+        SVC_UID=$EXPECT_UID
+        SVC_GID=''
+        if [ "$EXPECT_UID" -eq 0 ]; then
+            note "staged root run as root: reads and writes use the runner's privileges (uid 0)"
+        fi
+    fi
+
+    # The identity that really reads must be the identity we decided on, and (with a drop) must
+    # carry no supplementary group. A dead setpriv or a wrong identity stops here.
+    got_uid=$(as_source id -u) || die "cannot run a command as the source identity (uid $EXPECT_UID)"
+    [ "$got_uid" = "$EXPECT_UID" ] || die "identity check failed: reading as uid $got_uid, expected $EXPECT_UID"
+    if [ "$DROP" -eq 1 ]; then
+        got_groups=$(as_source id -G) || die "cannot read the groups of the source identity"
+        [ "$got_groups" = "$SRC_GID" ] || die "identity check failed: the reader holds groups '$got_groups', expected only $SRC_GID"
+    fi
+    note "identity used for reading: uid $EXPECT_UID${SRC_NAME:+ ($SRC_NAME)}; the data is written by the service account into a private staging directory"
+
+    # -- the old directory, seen only through that identity
+    as_source test -d "$FROM" || die "--from is not a directory for uid $EXPECT_UID: $FROM"
+    if as_source test -L "$FROM"; then die "--from is a link: $FROM"; fi
+    as_source test -O "$FROM" || die "$FROM is not owned by the identity used for reading (uid $EXPECT_UID)"
+    # The positional argument is expanded by the source account shell.
+    # shellcheck disable=SC2016
+    from_real=$(as_source sh -c 'CDPATH= cd -- "$1" && pwd -P' sh "$FROM") || die "cannot enter $FROM as uid $EXPECT_UID"
+    for service_dir in "$DATA" "$INBOX"; do
+        real=$service_dir
+        if [ -d "$service_dir" ]; then
+            real=$(CDPATH='' cd -- "$service_dir" && pwd -P) || die "cannot enter $service_dir"
+        fi
+        case "$from_real/" in
+            "$real"/*) die "--from is, or is inside, the service directory $service_dir" ;;
+        esac
+    done
+    if as_source test -e "$FROM/reyind.sock" || as_source test -L "$FROM/reyind.sock"; then
+        die "$FROM/reyind.sock exists: stop the desktop-mode daemon first (this script does not stop processes of other users); if it crashed, remove the stale socket yourself"
+    fi
+    odd=$(as_source find "$FROM" \( ! -type f ! -type d \) -print -quit) || die "cannot scan $FROM as uid $EXPECT_UID"
+    [ -z "$odd" ] || die "the old directory holds a link or a special file ($(printable "$odd")); it is not copied"
+    odd=$(as_source find "$FROM" -type f -links +1 -print -quit) || die "cannot scan $FROM as uid $EXPECT_UID"
+    [ -z "$odd" ] || die "the old directory holds a file with more than one hard link ($(printable "$odd")); it is not copied"
+    odd=$(as_source find "$FROM" ! -uid "$EXPECT_UID" -print -quit) || die "cannot scan $FROM as uid $EXPECT_UID"
+    [ -z "$odd" ] || die "the old directory holds an entry that uid $EXPECT_UID does not own ($(printable "$odd")); it is not copied"
+    odd=$(as_source find "$FROM" -name "*$NL*" -print -quit) || die "cannot scan $FROM as uid $EXPECT_UID"
+    [ -z "$odd" ] || die "the old directory holds a name with a newline; it is not copied"
+    files_list=$(as_source find "$FROM" -type f) || die "cannot scan $FROM as uid $EXPECT_UID"
+    dirs_list=$(as_source find "$FROM" -type d) || die "cannot scan $FROM as uid $EXPECT_UID"
+    files_before=$(count_lines "$files_list")
+    dirs_before=$(count_lines "$dirs_list")
+    token_in_old=0
+    if as_source test -e "$FROM/control.token"; then
+        token_in_old=1
+    fi
+    expected_files=$((files_before - token_in_old))
+
+    # -- the destination
+    if ! [ -d "$DATA" ] || [ -L "$DATA" ]; then
+        die "$DATA is missing: run install first"
+    fi
+    [ -z "$(ls -A "$DATA")" ] || die "$DATA is not empty; migrate never merges (see 'Recover from an install that already started the unit' in docs/guides/service-user.md)"
+    if [ -z "$ROOT" ] && systemctl is-active --quiet "$UNIT"; then
+        die "$UNIT is running: stop it first (systemctl stop $UNIT); migrate does not touch a running service"
+    fi
+    note "migrate: $files_before files and $dirs_before directories from $FROM"
+
+    if [ "$APPLY" -ne 1 ]; then
+        note "would transfer them with tar (read as uid $EXPECT_UID, extracted by $ACCOUNT) into a new private staging directory next to $DATA"
+        note "would validate the staged tree (plain files and directories only, no links, no hard links, owned by $ACCOUNT), drop the old control.token, close the modes"
+        note "would verify: $expected_files files and $dirs_before directories"
+        note "would rename the staged tree over the empty $DATA; the old directory is never changed or deleted"
+        return 0
+    fi
+
+    # -- stage, validate, publish
+    parent=$(dirname -- "$DATA")
+    if ! [ -d "$parent" ] || ! [ ! -L "$parent" ]; then
+        die "$parent is not a real directory"
+    fi
+    old_umask=$(umask)
+    umask 077
+    STAGE_BASE=$(mktemp -d "$parent/.reyin-migrate.XXXXXX") || die "cannot create the private staging directory in $parent"
+    umask "$old_umask"
+    trap cleanup_staging EXIT
+    trap 'exit 1' HUP INT TERM
+    # The base is root's and not listable; the account only needs to reach its own directory.
+    chmod 0711 "$STAGE_BASE"
+    STAGE="$STAGE_BASE/data"
+    if [ -n "$ROOT" ]; then
+        install -d -m 0700 "$STAGE"
+    else
+        install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 0700 "$STAGE"
+    fi
+    [ "$(path_dev "$STAGE_BASE")" = "$(path_dev "$DATA")" ] || die "$DATA is on another file system than $parent: the staged tree cannot be renamed into place; nothing was changed"
+
+    note "+ transfer: tar (as uid $EXPECT_UID) | tar (as $ACCOUNT) into $STAGE; no ownership, ACLs, extended attributes or special files"
+    if { as_source tar --create --file=- --directory="$FROM" --format=gnu --numeric-owner \
+        --no-xattrs --no-acls --no-selinux --one-file-system . && : >"$STAGE_BASE/reader.ok"; } |
+        as_service sh -c 'umask 077; exec "$@"' sh tar --extract --file=- --directory="$STAGE" \
+            --no-same-owner --no-same-permissions --no-overwrite-dir --no-xattrs --no-acls --no-selinux; then
+        copied=1
+    else
+        copied=0
+    fi
+    if [ "$copied" -ne 1 ] || ! [ -f "$STAGE_BASE/reader.ok" ]; then
+        die "the copy failed: $FROM and $DATA are unchanged, and the private staging directory is removed"
+    fi
+    # The old token belongs to the old mode; the service writes its own at each start.
+    if [ -e "$STAGE/control.token" ]; then
+        as_service rm -f -- "$STAGE/control.token" || die "could not drop the old control.token from the staged tree"
+    fi
+    validate_stage "$expected_files" "$dirs_before"
+    [ -z "$(ls -A "$DATA")" ] || die "$DATA is not empty any more; nothing was published"
+    note "+ mv -T $STAGE $DATA"
+    mv -T "$STAGE" "$DATA" || die "could not move the staged tree into place; $DATA is unchanged"
+    files_after=$(count_lines "$(find "$DATA" -type f)")
+    dirs_after=$(count_lines "$(find "$DATA" -type d)")
+    if [ "$files_after" != "$expected_files" ] || [ "$dirs_after" != "$dirs_before" ]; then
+        die "count mismatch after publishing: files $files_after (expected $expected_files), directories $dirs_after (expected $dirs_before); the unit was not started"
+    fi
+    note "verified: $files_after files and $dirs_after directories"
+    note ""
+    note "The unit was not started. Start it now with:  systemctl enable --now $UNIT"
+    note ""
+    note "NOW delete the old directory yourself: $FROM"
+    note "It is a copy of exactly what threat T142 describes (any program running as its owner"
+    note "can read it). Until it is deleted and every secret in it is rotated (webhook signing"
+    note "secrets, hub keys, tokens), nothing is gained by the move. This script never deletes it."
+}
+
+# ---- uninstall -----------------------------------------------------------------------------
+
+purge_account() {
+    if [ -n "$ROOT" ]; then
+        note "skip (staged root): remove the account $ACCOUNT and the groups $ACCOUNT and $GROUP"
+        return 0
+    fi
+    if getent passwd "$ACCOUNT" >/dev/null; then
+        act userdel "$ACCOUNT"
+    fi
+    for grp in "$ACCOUNT" "$GROUP"; do
+        if getent group "$grp" >/dev/null; then
+            act groupdel "$grp"
+        fi
+    done
+}
+
+cmd_uninstall() {
+    need_tools systemctl getent
+    if [ "$PURGE" -eq 1 ]; then
+        for dir in "$DATA" "$INBOX"; do
+            if [ -L "$dir" ]; then die "$dir is a link; refusing to purge"; fi
+            if [ -e "$dir" ]; then
+                du -sk "$dir" | awk -v d="$dir" '{ print "will delete " d " (" $1 " KiB)" }'
+            fi
+        done
+        if [ "$APPLY" -eq 1 ]; then
+            printf 'This deletes the data, the inbox, the configuration, the account %s and the groups %s and %s.\nType the account name to confirm: ' "$ACCOUNT" "$ACCOUNT" "$GROUP" >&2
+            typed=''
+            read -r typed || true
+            [ "$typed" = "$ACCOUNT" ] || die "not confirmed; nothing was changed"
+        else
+            note "would ask for the typed account name ($ACCOUNT) before deleting anything"
+        fi
+    fi
+
+    # The unit must stop, successfully, before anything is removed.
+    if [ -n "$ROOT" ]; then
+        note "skip (staged root): disable and stop $UNIT"
+    elif [ -f "$UNIT_PATH" ]; then
+        act systemctl disable --now "$UNIT"
+    else
+        note "$UNIT_PATH is not installed: no unit to disable"
+    fi
+    if [ -z "$ROOT" ] && [ "$APPLY" -eq 1 ] && systemctl is-active --quiet "$UNIT"; then
+        die "$UNIT is still active after the stop; nothing was removed"
+    fi
+
+    act rm -f "$UNIT_PATH"
+    # Only the drop-in this script wrote, and only if it is still the text it wrote.
+    dropin="$DROPIN_DIR/bluetooth-group.conf"
+    if [ -f "$dropin" ] && [ ! -L "$dropin" ]; then
+        if [ "$(cat "$dropin")" = "$BLUETOOTH_DROPIN_TEXT" ]; then
+            act rm -f "$dropin"
+        else
+            note "kept $dropin: it was edited after the install"
+        fi
+    fi
+    if [ "$APPLY" -eq 1 ]; then
+        if [ -d "$DROPIN_DIR" ] && [ ! -L "$DROPIN_DIR" ]; then
+            if [ -z "$(ls -A "$DROPIN_DIR")" ]; then
+                act rmdir "$DROPIN_DIR"
+            else
+                note "kept $DROPIN_DIR: it holds other drop-ins"
+            fi
+        fi
+    elif [ -d "$DROPIN_DIR" ]; then
+        note "would remove $DROPIN_DIR only if it is empty afterwards"
+    fi
+    sysact systemctl daemon-reload
+    act rm -f "$SYSUSERS" "$TMPFILES" "$UDEV"
+    sysact_tolerant udevadm control --reload-rules
+    if [ -d "$RUN" ] && [ ! -L "$RUN" ]; then
+        act rm -f "$RUN/reyind.sock" "$RUN/control.token"
+        act rmdir "$RUN"
+    fi
+    if [ "$PURGE" -eq 1 ]; then
+        act rm -rf "$DATA" "$INBOX"
+        act rm -f "$CONF"
+        if [ -d "$CONF_DIR" ] && [ ! -L "$CONF_DIR" ]; then
+            if [ "$APPLY" -eq 1 ] && [ -n "$(ls -A "$CONF_DIR")" ]; then
+                note "($CONF_DIR is not empty and was kept)"
+            else
+                act rmdir "$CONF_DIR"
+            fi
+        fi
+        purge_account
+        note "removed the data, the inbox, the configuration, the account and both groups."
+    else
+        note "kept $DATA, $INBOX, $CONF and the account $ACCOUNT (use --purge to remove them)."
+    fi
+    note "The installed binaries ($ROOT/usr/local/bin/reyind and reyin) were left in place; remove them by hand if you want."
+}
+
+# ---- arguments ---------------------------------------------------------------------------
+
+CMD=''
+ROOT=''
+SAW_ROOT=0
+APPLY=0
+SAW_APPLY=0
+SAW_DRY=0
+PERSON=''
+FROM=''
+PURGE=0
+NO_START=0
+BINARY=''
+CLI=''
+SRC=''
+
+[ $# -gt 0 ] || {
+    usage >&2
+    exit 2
+}
+while [ $# -gt 0 ]; do
+    case $1 in
+        install | join | leave | migrate | uninstall)
+            [ -z "$CMD" ] || usage_error "only one command, got $CMD and $1"
+            CMD=$1
+            shift
+            ;;
+        --apply)
+            SAW_APPLY=1
+            shift
+            ;;
+        --dry-run)
+            SAW_DRY=1
+            shift
+            ;;
+        --purge)
+            PURGE=1
+            shift
+            ;;
+        --no-start)
+            NO_START=1
+            shift
+            ;;
+        --root | --user | --from | --binary | --cli | --source)
+            [ $# -ge 2 ] || usage_error "$1 needs a value"
+            case $1 in
+                --root)
+                    ROOT=$2
+                    SAW_ROOT=1
+                    ;;
+                --user) PERSON=$2 ;;
+                --from) FROM=$2 ;;
+                --binary) BINARY=$2 ;;
+                --cli) CLI=$2 ;;
+                --source) SRC=$2 ;;
+            esac
+            shift 2
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *) usage_error "unknown argument: $1" ;;
+    esac
+done
+[ -n "$CMD" ] || usage_error "no command given"
+if [ "$SAW_APPLY" -eq 1 ] && [ "$SAW_DRY" -eq 1 ]; then
+    usage_error "--apply and --dry-run exclude each other"
+fi
+[ "$SAW_APPLY" -eq 0 ] || APPLY=1
+if [ "$PURGE" -eq 1 ] && [ "$CMD" != uninstall ]; then
+    usage_error "--purge belongs to uninstall"
+fi
+if [ "$NO_START" -eq 1 ] && [ "$CMD" != install ] && [ "$CMD" != join ]; then
+    usage_error "--no-start belongs to install and join"
+fi
+
+# The staged root: fail closed on anything ambiguous. An empty value must never mean "the real
+# system"; only the exact value `/` does.
+if [ "$SAW_ROOT" -eq 1 ]; then
+    [ -n "$ROOT" ] || usage_error "--root needs a non-empty absolute path (use --root / for the real system)"
+    case $ROOT in
+        /*) ;;
+        *) usage_error "--root must be an absolute path" ;;
+    esac
+    if [ "$ROOT" = / ]; then
+        ROOT=''
+    else
+        case $ROOT in
+            */ | *//* | */./* | */../* | */. | */..)
+                usage_error "--root must be written canonically: no trailing slash, no //, no . or .. component"
+                ;;
+        esac
+        [ -d "$ROOT" ] || die "--root $ROOT is not an existing directory"
+        canonical=$(CDPATH='' cd -- "$ROOT" && pwd -P) || die "cannot enter --root $ROOT"
+        [ "$canonical" = "$ROOT" ] || die "--root $ROOT is not its own canonical path ($canonical): it has a symbolic-link component"
+    fi
+fi
+
+if [ "$APPLY" -eq 1 ] && [ -z "$ROOT" ]; then
+    [ "$(id -u)" -eq 0 ] || die "--apply on the real system needs root (run it as root; this script never calls sudo)"
+fi
+
+if [ -z "$SRC" ]; then
+    SRC=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd) || die "cannot find the source tree"
+fi
+SRC_UNIT="$SRC/bins/reyind/contrib/systemd/reyind.service"
+SRC_SYSUSERS="$SRC/packaging/linux/sysusers.d/reyin.conf"
+SRC_TMPFILES="$SRC/packaging/linux/tmpfiles.d/reyin.conf"
+SRC_UDEV="$SRC/packaging/linux/70-reyin.rules"
+SRC_CONF="$SRC/packaging/linux/reyind-service.toml"
+
+UNIT_PATH="$ROOT/etc/systemd/system/$UNIT"
+DROPIN_DIR="$ROOT/etc/systemd/system/$UNIT.d"
+SYSUSERS="$ROOT/etc/sysusers.d/reyin.conf"
+TMPFILES="$ROOT/etc/tmpfiles.d/reyin.conf"
+UDEV="$ROOT/etc/udev/rules.d/70-reyin.rules"
+CONF_DIR="$ROOT/etc/reyin"
+CONF="$CONF_DIR/reyind.toml"
+DATA="$ROOT/var/lib/reyin"
+INBOX="$ROOT/var/lib/reyin-inbox"
+RUN="$ROOT/run/reyin"
+
+confine_all
+
+if [ "$APPLY" -eq 1 ]; then
+    note "$PROG $CMD: APPLY${ROOT:+ (staged root $ROOT)}"
+else
+    note "$PROG $CMD: dry run, nothing is changed${ROOT:+ (staged root $ROOT)}"
+fi
+
+case $CMD in
+    install) cmd_install ;;
+    join) cmd_join ;;
+    leave) cmd_leave ;;
+    migrate) cmd_migrate ;;
+    uninstall) cmd_uninstall ;;
+esac
+
+if [ "$APPLY" -ne 1 ]; then
+    note "dry run: nothing was changed. Run again with --apply to do it."
+fi

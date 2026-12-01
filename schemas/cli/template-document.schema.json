@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin template show/new label document",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "media",
+    "elements",
+    "meta"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "media": {
+      "type": "object",
+      "required": [
+        "size",
+        "kind",
+        "dpi"
+      ],
+      "properties": {
+        "size": {
+          "type": "object",
+          "required": [
+            "width"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "dpi": {}
+      }
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "type"
+        ]
+      }
+    },
+    "meta": {
+      "type": "object",
+      "required": [
+        "created",
+        "modified"
+      ]
+    },
+    "schemaVersion": {
+      "type": "integer"
+    }
+  }
+}

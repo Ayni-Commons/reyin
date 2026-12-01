@@ -1,0 +1,6 @@
+# Snapshots for the qr help text.
+bin.name = "reyin"
+args = ["qr", "--help"]
+
+[fs]
+sandbox = true

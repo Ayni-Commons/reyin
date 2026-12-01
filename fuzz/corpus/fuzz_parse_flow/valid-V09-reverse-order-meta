@@ -1,0 +1,24 @@
+{
+  "trigger": {
+    "kind": "manual"
+  },
+  "steps": [
+    {
+      "params": {
+        "value": "Hello {{trigger.payload.name}}",
+        "name": "greeting"
+      },
+      "kind": "set_variable",
+      "id": "s1"
+    }
+  ],
+  "revision": 1,
+  "name": "Minimal",
+  "meta": {
+    "x-note": "ignored",
+    "x-author": "someone"
+  },
+  "id": "minimal",
+  "format_version": 1,
+  "format": "reyin-flow"
+}

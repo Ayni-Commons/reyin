@@ -1,0 +1,17 @@
+[package]
+name = "reyin-target"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The target abstraction and entry points."
+
+[features]
+default = []
+server = []
+desktop = []
+web = []
+
+[lints]
+workspace = true

@@ -1,0 +1,801 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LabelDocument",
+  "description": "A Reyin label or template (label.json). Geometry is integer micrometres; keys are camelCase. Mirrored by reyin_model::label::LabelDocument; keep in sync with the serde attributes there and with the schemars export of `cargo xtask schemas`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "name", "media", "meta"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "id": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
+    "name": { "type": "string" },
+    "media": { "$ref": "#/$defs/LabelMedia" },
+    "orientation": { "$ref": "#/$defs/Rotation", "default": 0 },
+    "margins": { "$ref": "#/$defs/Margins", "default": {} },
+    "variables": { "type": "array", "items": { "$ref": "#/$defs/VariableDecl" }, "default": [] },
+    "elements": { "type": "array", "items": { "$ref": "#/$defs/Element" }, "default": [] },
+    "printDefaults": { "$ref": "#/$defs/PrintOptions", "default": {} },
+    "lengthMode": { "$ref": "#/$defs/LengthMode", "default": { "mode": "fixed" } },
+    "repeat": { "anyOf": [{ "$ref": "#/$defs/RepeatSpec" }, { "type": "null" }] },
+    "meta": { "$ref": "#/$defs/DocumentMeta" }
+  },
+  "if": {
+    "required": ["elements"],
+    "properties": {
+      "elements": {
+        "contains": {
+          "anyOf": [
+            { "required": ["runs"], "properties": { "runs": { "minItems": 1 } } },
+            {
+              "required": ["children"],
+              "properties": {
+                "children": { "contains": { "$ref": "#/if/properties/elements/contains" } }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "then": { "properties": { "schemaVersion": { "minimum": 4 } } },
+  "else": {
+    "if": {
+      "required": ["elements"],
+      "properties": {
+        "elements": {
+          "contains": {
+            "anyOf": [
+              { "required": ["underline"], "properties": { "underline": { "const": true } } },
+              { "required": ["strikethrough"], "properties": { "strikethrough": { "const": true } } },
+              {
+                "required": ["children"],
+                "properties": {
+                  "children": { "contains": { "$ref": "#/else/if/properties/elements/contains" } }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "then": { "properties": { "schemaVersion": { "minimum": 3 } } },
+    "else": {
+      "if": {
+        "properties": {
+          "meta": {
+            "required": ["images"],
+            "properties": { "images": { "minProperties": 1 } }
+          }
+        }
+      },
+      "then": { "properties": { "schemaVersion": { "minimum": 2 } } }
+    }
+  },
+  "$defs": {
+    "Dpi": {
+      "title": "Dpi",
+      "description": "Resolution in dots per inch; x and y differ on some printers. The minimum is validation-only; serde accepts any u16.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "integer", "minimum": 1 },
+        "y": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "MediaSize": {
+      "title": "MediaSize",
+      "description": "Physical stock size in micrometres; a missing length means continuous.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width"],
+      "properties": {
+        "width": { "type": "integer", "description": "micrometres" },
+        "length": { "anyOf": [{ "type": "integer", "description": "micrometres" }, { "type": "null" }] }
+      }
+    },
+    "MediaKind": {
+      "title": "MediaKind",
+      "type": "string",
+      "enum": ["die-cut", "black-mark", "continuous", "receipt", "tag"]
+    },
+    "DpiChoice": {
+      "x-dart-name": "DpiChoice",
+      "description": "Which resolution to render at (serde externally tagged).",
+      "oneOf": [
+        { "title": "DpiChoiceUsePrinter", "const": "use-printer" },
+        {
+          "title": "DpiChoiceFixed",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fixed"],
+          "properties": { "fixed": { "$ref": "#/$defs/Dpi" } }
+        }
+      ]
+    },
+    "Margins": {
+      "title": "Margins",
+      "description": "Safe area in micrometres; serde requires all four keys when the object is present.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["top", "right", "bottom", "left"],
+      "properties": {
+        "top": { "type": "integer", "default": 0 },
+        "right": { "type": "integer", "default": 0 },
+        "bottom": { "type": "integer", "default": 0 },
+        "left": { "type": "integer", "default": 0 }
+      }
+    },
+    "Rect": {
+      "title": "Rect",
+      "description": "Rectangle in micrometres; origin top-left, reading orientation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "w", "h"],
+      "properties": {
+        "x": { "type": "integer" },
+        "y": { "type": "integer" },
+        "w": { "type": "integer" },
+        "h": { "type": "integer" }
+      }
+    },
+    "Rotation": {
+      "title": "Rotation",
+      "description": "Clockwise rotation in degrees.",
+      "type": "integer",
+      "enum": [0, 90, 180, 270]
+    },
+    "LabelMedia": {
+      "title": "LabelMedia",
+      "description": "Media part of a document.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size", "kind", "dpi"],
+      "properties": {
+        "size": { "$ref": "#/$defs/MediaSize" },
+        "kind": { "$ref": "#/$defs/MediaKind" },
+        "dpi": { "$ref": "#/$defs/DpiChoice" }
+      }
+    },
+    "PrintOptions": {
+      "title": "PrintOptions",
+      "description": "Partial print options; every field is optional and layers merge (printer defaults < media profile < template < job).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "labelMode": { "anyOf": [{ "$ref": "#/$defs/LabelMode" }, { "type": "null" }] },
+        "tearOffset": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "mediaTracking": { "anyOf": [{ "$ref": "#/$defs/MediaTracking" }, { "type": "null" }] },
+        "mediaTopOffset": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "mediaLeftOffset": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "darknessPct": { "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 100, "description": "the maximum is validation-only; serde accepts any u8" }, { "type": "null" }] },
+        "resolution": { "anyOf": [{ "$ref": "#/$defs/Dpi" }, { "type": "null" }] },
+        "roll": { "anyOf": [{ "$ref": "#/$defs/Roll" }, { "type": "null" }] },
+        "speedIpsX10": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "mediaSize": { "anyOf": [{ "$ref": "#/$defs/MediaSize" }, { "type": "null" }] },
+        "printMethod": { "anyOf": [{ "$ref": "#/$defs/PrintMethod" }, { "type": "null" }] },
+        "copies": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "cutEvery": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "dither": { "anyOf": [{ "$ref": "#/$defs/Dither" }, { "type": "null" }] },
+        "scaling": { "anyOf": [{ "$ref": "#/$defs/Scaling" }, { "type": "null" }] },
+        "orientation": { "anyOf": [{ "$ref": "#/$defs/Rotation" }, { "type": "null" }] }
+      }
+    },
+    "LabelMode": {
+      "title": "LabelMode",
+      "type": "string",
+      "enum": ["tear-off", "peel-off", "cutter", "cutter-delayed", "rewind", "applicator", "kiosk"]
+    },
+    "MediaTracking": {
+      "title": "MediaTracking",
+      "type": "string",
+      "enum": ["gap", "mark", "continuous"]
+    },
+    "PrintMethod": {
+      "title": "PrintMethod",
+      "type": "string",
+      "enum": ["direct-thermal", "thermal-transfer"]
+    },
+    "Roll": {
+      "x-dart-name": "Roll",
+      "description": "Which roll to print on (serde externally tagged).",
+      "oneOf": [
+        { "title": "RollMain", "const": "main" },
+        {
+          "title": "RollIndex",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["index"],
+          "properties": { "index": { "type": "integer", "minimum": 0, "maximum": 255 } }
+        },
+        { "title": "RollAuto", "const": "auto" }
+      ]
+    },
+    "Dither": {
+      "x-dart-name": "Dither",
+      "description": "How grey images become 1-bit (serde externally tagged).",
+      "oneOf": [
+        {
+          "title": "DitherThreshold",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["threshold"],
+          "properties": { "threshold": { "$ref": "#/$defs/DitherThresholdParams" } }
+        },
+        { "title": "DitherOrdered", "const": "ordered" },
+        { "title": "DitherFloydSteinberg", "const": "floyd-steinberg" },
+        { "title": "DitherAtkinson", "const": "atkinson" }
+      ]
+    },
+    "DitherThresholdParams": {
+      "title": "DitherThresholdParams",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level"],
+      "properties": {
+        "level": { "type": "integer", "minimum": 0, "maximum": 255 }
+      }
+    },
+    "Scaling": {
+      "title": "Scaling",
+      "type": "string",
+      "enum": ["none", "fit", "fill", "auto"]
+    },
+    "LengthMode": {
+      "x-dart-name": "LengthMode",
+      "description": "Fixed or automatic page length (serde internally tagged on `mode`).",
+      "oneOf": [
+        {
+          "title": "LengthModeFixed",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode"],
+          "properties": { "mode": { "const": "fixed" } }
+        },
+        {
+          "title": "LengthModeAuto",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "endMargin", "min", "max"],
+          "properties": {
+            "mode": { "const": "auto" },
+            "endMargin": { "type": "integer" },
+            "min": { "type": "integer" },
+            "max": { "type": "integer" }
+          }
+        }
+      ]
+    },
+    "RepeatSpec": {
+      "title": "RepeatSpec",
+      "description": "Several label cells side by side.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["across", "columnGap"],
+      "properties": {
+        "across": { "type": "integer", "minimum": 1, "maximum": 255, "description": "the minimum is validation-only; serde accepts any u8" },
+        "columnGap": { "type": "integer" }
+      }
+    },
+    "DocumentMeta": {
+      "title": "DocumentMeta",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["created", "modified"],
+      "properties": {
+        "created": { "type": "string", "format": "date-time" },
+        "modified": { "type": "string", "format": "date-time" },
+        "tags": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "template": { "type": "boolean", "default": false },
+        "images": {
+          "description": "Embedded PNG bytes in base64, keyed by the SHA-256 of the decoded bytes.",
+          "type": "object",
+          "maxProperties": 32,
+          "propertyNames": { "pattern": "^sha256:[a-f0-9]{64}$" },
+          "additionalProperties": { "type": "string", "maxLength": 699052, "contentEncoding": "base64", "contentMediaType": "image/png" }
+        }
+      }
+    },
+    "VariableDecl": {
+      "title": "VariableDecl",
+      "description": "A declared template variable; `kind` nests the kind-specific object (serde internally tagged on `type`), matching reyin-model's named `kind` field.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "kind", "label"],
+      "properties": {
+        "key": { "type": "string", "description": "[a-z][a-z0-9_]*, at most 64 characters" },
+        "kind": { "$ref": "#/$defs/VariableKind" },
+        "label": { "type": "string" },
+        "required": { "type": "boolean", "default": false },
+        "default": { "description": "any JSON value" }
+      }
+    },
+    "VariableKind": {
+      "x-dart-name": "VariableKind",
+      "description": "Variable kinds (serde internally tagged on `type`).",
+      "oneOf": [
+        {
+          "title": "VariableKindText",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "text" },
+            "maxLen": { "anyOf": [{ "type": "integer" }, { "type": "null" }] }
+          }
+        },
+        {
+          "title": "VariableKindMultiline",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "multiline" },
+            "maxLen": { "anyOf": [{ "type": "integer" }, { "type": "null" }] }
+          }
+        },
+        {
+          "title": "VariableKindNumber",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "number" },
+            "pattern": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+          }
+        },
+        {
+          "title": "VariableKindDate",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "date" },
+            "rule": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+          }
+        },
+        {
+          "title": "VariableKindCounter",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "start", "step"],
+          "properties": {
+            "type": { "const": "counter" },
+            "start": { "type": "integer" },
+            "step": { "type": "integer" },
+            "pad": { "type": "integer", "minimum": 0, "maximum": 255, "default": 0 }
+          }
+        },
+        {
+          "title": "VariableKindChoice",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "options"],
+          "properties": {
+            "type": { "const": "choice" },
+            "options": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        {
+          "title": "VariableKindBoolean",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": { "type": { "const": "boolean" } }
+        },
+        {
+          "title": "VariableKindImage",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": { "type": { "const": "image" } }
+        },
+        {
+          "title": "VariableKindSecret",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "secret" },
+            "multiline": { "type": "boolean", "default": false }
+          }
+        },
+        {
+          "title": "VariableKindQr",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": { "type": { "const": "qr" } }
+        }
+      ]
+    },
+    "ElementCommon": {
+      "title": "ElementCommon",
+      "description": "Placement shared by every element. The same fields are merged into each Element variant: an allOf composition with additionalProperties:false would reject the flattened wire shape under standard JSON Schema semantics.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "frame"],
+      "properties": {
+        "id": { "type": "string" },
+        "frame": { "$ref": "#/$defs/Rect" },
+        "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+        "locked": { "type": "boolean", "default": false },
+        "hidden": { "type": "boolean", "default": false },
+        "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+      }
+    },
+    "Element": {
+      "x-dart-name": "Element",
+      "description": "A label element (serde internally tagged on `type`); each variant merges the shared ElementCommon placement fields into one object, flattened on the wire.",
+      "oneOf": [
+        {
+          "title": "TextElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "text"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "text" },
+            "text": { "type": "string" },
+            "font": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "sizePt": { "type": "number", "default": 10.0 },
+            "weight": { "type": "integer", "minimum": 100, "maximum": 900, "default": 400, "description": "the bounds are validation-only; serde accepts any u16" },
+            "italic": { "type": "boolean", "default": false },
+            "underline": { "type": "boolean", "description": "Omitted is false. True requires schemaVersion 3." },
+            "strikethrough": { "type": "boolean", "description": "Omitted is false. True requires schemaVersion 3." },
+            "align": { "$ref": "#/$defs/HAlign", "default": "left" },
+            "valign": { "$ref": "#/$defs/VAlign", "default": "top" },
+            "lineSpacing": { "type": "number", "default": 1.0 },
+            "fit": { "$ref": "#/$defs/TextFit", "default": "none" },
+            "invert": { "type": "boolean", "default": false },
+            "runs": { "type": "array", "items": { "$ref": "#/$defs/TextRun" }, "maxItems": 256, "description": "Styled runs: parts of the text whose style differs from the element's own. Omitted is none. Sorted by start and not overlapping; a non-empty list requires schemaVersion 4." }
+          }
+        },
+        {
+          "title": "BarcodeElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "symbology", "data", "moduleUm", "heightUm"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "barcode" },
+            "symbology": { "$ref": "#/$defs/Symbology1d" },
+            "data": { "type": "string" },
+            "moduleUm": { "type": "integer" },
+            "heightUm": { "type": "integer" },
+            "humanReadable": { "$ref": "#/$defs/HumanReadable", "default": "below" },
+            "checkDigit": { "type": "boolean", "default": false },
+            "gs1": { "type": "boolean", "default": false }
+          }
+        },
+        {
+          "title": "QrElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "payload", "minModuleUm"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "qr" },
+            "payload": { "description": "structured QR payload, defined by reyin-qr" },
+            "ecc": { "$ref": "#/$defs/Ecc", "default": "M" },
+            "minModuleUm": { "type": "integer", "minimum": 400, "description": "hard floor: 400 µm (QR_MIN_MODULE_UM); smaller values fail validation" },
+            "version": { "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 40, "description": "pinned symbol version; the bounds are validation-only, serde accepts any u8" }, { "type": "null" }] },
+            "logo": { "anyOf": [{ "type": "string", "description": "asset reference sha256:{hex}" }, { "type": "null" }] }
+          }
+        },
+        {
+          "title": "Matrix2dElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "symbology", "data", "moduleUm"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "matrix2d" },
+            "symbology": { "$ref": "#/$defs/Matrix2dSymbology" },
+            "data": { "type": "string" },
+            "moduleUm": { "type": "integer" },
+            "options": { "type": "object", "additionalProperties": true, "default": {} }
+          }
+        },
+        {
+          "title": "ImageElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "source"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "image" },
+            "source": { "type": "string", "description": "asset reference sha256:{hex}" },
+            "fit": { "$ref": "#/$defs/ImageFit", "default": "contain" },
+            "dither": { "anyOf": [{ "$ref": "#/$defs/Dither" }, { "type": "null" }] },
+            "threshold": { "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 255 }, { "type": "null" }] }
+          }
+        },
+        {
+          "title": "LineElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "x2", "y2", "thicknessUm"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "line" },
+            "x2": { "type": "integer" },
+            "y2": { "type": "integer" },
+            "thicknessUm": { "type": "integer" }
+          }
+        },
+        {
+          "title": "RectElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "strokeUm"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "rect" },
+            "strokeUm": { "type": "integer" },
+            "fill": { "$ref": "#/$defs/Fill", "default": "none" },
+            "cornerRadiusUm": { "type": "integer", "default": 0 }
+          }
+        },
+        {
+          "title": "EllipseElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "strokeUm"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "ellipse" },
+            "strokeUm": { "type": "integer" },
+            "fill": { "$ref": "#/$defs/Fill", "default": "none" }
+          }
+        },
+        {
+          "title": "DateElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "format"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "date" },
+            "format": { "type": "string", "description": "Unicode TR35 pattern, e.g. dd/MM/yyyy" },
+            "offset": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "timezone": { "anyOf": [{ "type": "string", "description": "IANA time zone name" }, { "type": "null" }] },
+            "style": { "$ref": "#/$defs/TextStyle", "default": {} }
+          }
+        },
+        {
+          "title": "CounterElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "name", "start", "step"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "counter" },
+            "name": { "type": "string" },
+            "start": { "type": "integer" },
+            "step": { "type": "integer" },
+            "pad": { "type": "integer", "minimum": 0, "maximum": 255, "default": 0 },
+            "prefix": { "type": "string", "default": "" },
+            "suffix": { "type": "string", "default": "" },
+            "style": { "$ref": "#/$defs/TextStyle", "default": {} }
+          }
+        },
+        {
+          "title": "TableElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "columns", "rows"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "table" },
+            "columns": { "type": "array", "items": { "type": "integer" } },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/TableCell" }
+              }
+            },
+            "borders": { "type": "boolean", "default": false }
+          }
+        },
+        {
+          "title": "GroupElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "children"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "group" },
+            "children": { "type": "array", "items": { "$ref": "#/$defs/Element" } }
+          }
+        },
+        {
+          "title": "RawElement",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "frame", "type", "language", "data"],
+          "properties": {
+            "id": { "type": "string" },
+            "frame": { "$ref": "#/$defs/Rect" },
+            "rotation": { "$ref": "#/$defs/Rotation", "default": 0 },
+            "locked": { "type": "boolean", "default": false },
+            "hidden": { "type": "boolean", "default": false },
+            "printIf": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "type": { "const": "raw-passthrough" },
+            "language": { "$ref": "#/$defs/Language" },
+            "data": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "HAlign": {
+      "title": "HAlign",
+      "type": "string",
+      "enum": ["left", "center", "right", "justify"]
+    },
+    "VAlign": {
+      "title": "VAlign",
+      "type": "string",
+      "enum": ["top", "middle", "bottom"]
+    },
+    "TextFit": {
+      "title": "TextFit",
+      "type": "string",
+      "enum": ["none", "shrink", "wrap", "clip"]
+    },
+    "ImageFit": {
+      "title": "ImageFit",
+      "type": "string",
+      "enum": ["contain", "cover", "stretch"]
+    },
+    "Fill": {
+      "title": "Fill",
+      "type": "string",
+      "enum": ["none", "black", "hatch"]
+    },
+    "HumanReadable": {
+      "title": "HumanReadable",
+      "type": "string",
+      "enum": ["none", "below", "above"]
+    },
+    "Symbology1d": {
+      "title": "Symbology1d",
+      "type": "string",
+      "enum": ["code128", "gs1-128", "ean13", "ean8", "upc-a", "upc-e", "code39", "itf14", "codabar"]
+    },
+    "Matrix2dSymbology": {
+      "title": "Matrix2dSymbology",
+      "type": "string",
+      "enum": ["datamatrix", "pdf417", "aztec"]
+    },
+    "Ecc": {
+      "title": "Ecc",
+      "description": "QR error correction. M is the default; L gives the smallest symbol but may not scan reliably.",
+      "type": "string",
+      "enum": ["L", "M", "Q", "H"]
+    },
+    "Language": {
+      "x-dart-name": "Language",
+      "description": "A printer command language (serde externally tagged; `other` carries a name).",
+      "oneOf": [
+        { "title": "LanguageZpl", "const": "zpl" },
+        { "title": "LanguageEpl", "const": "epl" },
+        { "title": "LanguageTspl", "const": "tspl" },
+        { "title": "LanguageCpcl", "const": "cpcl" },
+        { "title": "LanguageEscPos", "const": "esc-pos" },
+        { "title": "LanguageBrotherRaster", "const": "brother-raster" },
+        { "title": "LanguageDymoLw", "const": "dymo-lw" },
+        { "title": "LanguageNiimbot", "const": "niimbot" },
+        { "title": "LanguageCatPrinter", "const": "cat-printer" },
+        {
+          "title": "LanguageOther",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["other"],
+          "properties": { "other": { "type": "string" } }
+        }
+      ]
+    },
+    "TextRun": {
+      "title": "TextRun",
+      "description": "A styled run of a text element: `len` characters from `start`, counted in Unicode scalar values of the text (not bytes, not UTF-16 units). An omitted attribute keeps the element's value; at least one attribute is set (validation-only; serde accepts a run without any).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "len"],
+      "minProperties": 3,
+      "properties": {
+        "start": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "len": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "weight": { "type": "integer", "minimum": 100, "maximum": 900, "description": "the bounds are validation-only; the library accepts what it accepts for the element's weight" },
+        "italic": { "type": "boolean" },
+        "underline": { "type": "boolean" },
+        "strikethrough": { "type": "boolean" }
+      }
+    },
+    "TextStyle": {
+      "title": "TextStyle",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "font": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "sizePt": { "type": "number", "default": 10.0 },
+        "weight": { "type": "integer", "minimum": 100, "maximum": 900, "default": 400, "description": "the bounds are validation-only; serde accepts any u16" },
+        "align": { "$ref": "#/$defs/HAlign", "default": "left" }
+      }
+    },
+    "TableCell": {
+      "title": "TableCell",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string" },
+        "style": { "$ref": "#/$defs/TextStyle", "default": {} },
+        "valign": { "$ref": "#/$defs/VAlign", "default": "top" },
+        "fit": { "$ref": "#/$defs/TextFit", "default": "none" },
+        "invert": { "type": "boolean", "default": false }
+      }
+    }
+  }
+}

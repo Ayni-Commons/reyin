@@ -1,0 +1,2242 @@
+//! Dioxus editor UI — the label editor wired onto `reyin-editor-core`.
+#![forbid(unsafe_code)]
+
+#[cfg(all(
+    target_arch = "wasm32",
+    feature = "wasm-public",
+    feature = "native-api"
+))]
+compile_error!("wasm-public cannot be combined with native-api or desktop");
+
+const PUBLIC_AUTOMATIONS_NOTICE: &str = "Download the Reyin desktop app to run automations locally, or use Reyin Cloud for hosted automations.";
+
+mod actions;
+pub mod app_icon;
+mod app_toolbar;
+mod canvas;
+mod context_menu;
+mod file_bar;
+mod fit;
+#[cfg(feature = "native-api")]
+pub mod host;
+mod i18n;
+pub mod page;
+// The screens are native-only, except the print queue list (`screens::queue`), which the
+// web build draws through the same `QueueApi` and view model as the desktop.
+mod screens;
+mod settings;
+mod settings_printers;
+mod shell;
+mod ui;
+// The collapsible-section primitive lives under ui/; the old crate
+// path stays valid so the folders' call sites and tests do not move.
+pub(crate) use ui::fold;
+mod inspector;
+#[cfg(test)]
+mod inspector_tests;
+mod label_images;
+mod label_menu;
+mod layers_panel;
+mod layout;
+mod library;
+mod library_panel;
+mod menu_bar;
+mod mobile_menu;
+#[cfg(feature = "desktop")]
+mod native_menu;
+mod palette;
+mod panel_dock;
+mod paper_picker;
+mod preview;
+mod print;
+mod rail_layout;
+mod toolbar_layout;
+/// Launch the browser editor after checking whether this page can own the print queue.
+#[cfg(all(not(feature = "desktop"), target_arch = "wasm32"))]
+pub fn launch_web() {
+    print::web_queue::launch_with_queue_lock();
+}
+mod printer_detect;
+mod props_panel;
+mod variables;
+pub(crate) use variables::VariableTable;
+mod qr_panel;
+// The pure print path of the browser build; the desktop build only tests it against its own.
+#[cfg(test)]
+mod corpus_harness;
+#[cfg(any(not(feature = "desktop"), test))]
+mod raster_job;
+mod recent;
+mod storage;
+mod text_style;
+mod title;
+mod view_scale;
+#[cfg(test)]
+mod web_build_unchanged;
+mod welcome;
+// WebUSB for the browser build (a stub on the host); the desktop build only tests it.
+#[cfg(any(not(feature = "desktop"), test))]
+mod web_usb;
+#[cfg(feature = "desktop")]
+pub use print::PrintPanel;
+#[cfg(not(feature = "desktop"))]
+mod web_print;
+#[cfg(not(feature = "desktop"))]
+pub use web_print::WebPrintPanel;
+mod print_tab;
+pub mod printer_picker;
+pub mod printer_setup;
+#[cfg(feature = "desktop")]
+pub mod real_print;
+
+/// The system menu bar for the desktop build (pass it to the window config).
+#[cfg(feature = "desktop")]
+pub fn native_menu() -> dioxus::desktop::muda::Menu {
+    native_menu::build()
+}
+
+pub use canvas::{Canvas, Handle, hit_test, move_frame, px_to_um, resize_frame, um_to_px};
+pub use preview::preview_png;
+pub(crate) use preview::render_preview;
+pub(crate) use preview::render_print_png;
+
+use dioxus::prelude::*;
+use reyin_editor_core::Editor;
+use reyin_model::label::{LabelDocument, VariableDecl, VariableKind};
+
+/// A sample template: one text element bound to a `name` variable.
+fn sample_document() -> LabelDocument {
+    let mut d = LabelDocument::from_json_slice(
+        br#"{"schemaVersion":1,"id":"01J8PK2R0V0A1B2C3D4E5FGH6J","name":"sample",
+            "media":{"size":{"width":40000,"length":40000},"kind":"die-cut","dpi":"use-printer"},
+            "meta":{"created":"2026-01-01T00:00:00Z","modified":"2026-01-01T00:00:00Z"}}"#,
+    )
+    .expect("sample label parses");
+    d.variables = vec![VariableDecl {
+        key: "name".into(),
+        kind: VariableKind::Text { max_len: None },
+        label: "Name".into(),
+        required: true,
+        default: Some(serde_json::Value::String("World".into())),
+    }];
+    d.elements = vec![
+        serde_json::from_value(serde_json::json!({
+            "type": "text",
+            "id": "greeting",
+            "text": "Hello, {{name}}",
+            "frame": {"x": 1000, "y": 1000, "w": 30000, "h": 5000}
+        }))
+        .expect("text element parses"),
+    ];
+    d
+}
+
+/// The build surface this crate was compiled for (mirrors the `reyin-target` flag).
+pub fn surface() -> reyin_target::Surface {
+    // `desktop` wins when both features are on (the default `web` stays enabled).
+    if cfg!(feature = "desktop") {
+        reyin_target::Surface::Desktop
+    } else if cfg!(feature = "web") {
+        reyin_target::Surface::Web
+    } else {
+        reyin_target::Surface::Server
+    }
+}
+
+/// Under the resolution field: what it does and does not change.
+const DPI_HINT: &str =
+    "Changes the dot density used to draw and fit the label; the label size in mm stays the same.";
+
+/// The stylesheets of the editor. The batch and automation screens add theirs (`screens::CSS`) in
+/// the native build only.
+const CSS: &str = concat!(
+    include_str!("styles/tokens.css"),
+    include_str!("styles/shell.css"),
+    include_str!("styles/canvas.css"),
+    include_str!("styles/inspector.css"),
+    include_str!("styles/library.css"),
+    include_str!("styles/print.css"),
+    include_str!("styles/workspace.css"),
+    include_str!("styles/welcome.css"),
+);
+
+/// The top row: Presets is a setup surface, Design and Print are the two modes. The native
+/// build adds the Batch and Automations workspaces; the web build has neither.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tab {
+    Presets,
+    Design,
+    Print,
+    #[cfg(feature = "native-api")]
+    Batch,
+    #[cfg(feature = "native-api")]
+    Automations,
+}
+
+impl Tab {
+    /// Whether the screen draws its own visible heading (the shell adds a hidden one otherwise).
+    fn owns_heading(self) -> bool {
+        match self {
+            Self::Presets => true,
+            #[cfg(feature = "native-api")]
+            Self::Batch | Self::Automations => true,
+            _ => false,
+        }
+    }
+}
+
+/// What the build and its surroundings offer. The web build has no batch or automation
+/// workspace; the native build follows what the host found.
+pub(crate) fn capabilities() -> reyin_editor_core::screens::Capabilities {
+    #[cfg(feature = "native-api")]
+    {
+        screens::state::CAPS()
+    }
+    #[cfg(not(feature = "native-api"))]
+    {
+        reyin_editor_core::screens::Capabilities::web()
+    }
+}
+
+/// The stylesheet the screens add: the batch and automation sheets on the native build, and the
+/// shared print-queue sheet on the web (the web build draws the same `QueueSection` the desktop
+/// does, D2 P4; `screens::CSS` is native-only).
+fn screens_style() -> Element {
+    #[cfg(feature = "native-api")]
+    {
+        rsx! { style { "{screens::CSS}" } }
+    }
+    #[cfg(not(feature = "native-api"))]
+    {
+        rsx! { style { "{WEB_QUEUE_CSS}" } }
+    }
+}
+
+/// The stylesheet of the shared print-queue list, which the web build draws but `screens::CSS`
+/// (native-only) cannot reach.
+#[cfg(not(feature = "native-api"))]
+const WEB_QUEUE_CSS: &str = include_str!("styles/queue.css");
+
+/// "Use with data" in the variables panel (nothing in the web build).
+fn native_use_with_data() -> Element {
+    #[cfg(feature = "native-api")]
+    {
+        rsx! { screens::entry::UseWithData {} }
+    }
+    #[cfg(not(feature = "native-api"))]
+    {
+        rsx! {}
+    }
+}
+
+/// The drag-and-drop listeners of the window, as spread attributes: the native build listens for a
+/// data file dropped on the window (or a flow file, while the Automations workspace is shown), the
+/// web build has no listener at all (its DOM is as before).
+#[allow(unused_variables)]
+fn drop_attributes(tab: Signal<Tab>) -> Vec<Attribute> {
+    #[cfg(feature = "native-api")]
+    {
+        // The `ondragover`/`ondrop` attributes, not bare `AttributeValue::listener` calls: the
+        // renderer dispatches its own platform event type, and only these constructors convert it
+        // to `DragData`. A bare listener is called with the platform wrapper and panics in
+        // `ListenerCallback` before the closure runs (the SIGABRT of 2026-11-27).
+        vec![
+            dioxus::html::ondragover(move |event: Event<DragData>| {
+                // On the Automations workspace a drop is a flow file for the import wizard.
+                // Always take it there, so the webview never opens the file itself.
+                if *tab.peek() == Tab::Automations {
+                    event.prevent_default();
+                    return;
+                }
+                // Allow the drop when a batch can start from it, and tell step 1 a file is
+                // being dragged over the window (once, not on every event).
+                if capabilities().batch.is_ready() {
+                    event.prevent_default();
+                    if !*screens::state::DRAGGING.peek() {
+                        *screens::state::DRAGGING.write() = true;
+                    }
+                }
+            }),
+            dioxus::html::ondrop(move |event: Event<DragData>| on_drop(&event, tab)),
+        ]
+    }
+    #[cfg(not(feature = "native-api"))]
+    {
+        Vec::new()
+    }
+}
+
+/// The listener that ends the "dragging" look of step 1 when the drag leaves the window (nothing
+/// in the web build).
+fn drag_leave_attributes() -> Vec<Attribute> {
+    #[cfg(feature = "native-api")]
+    {
+        // Taken from the `ondragleave` attribute for the same reason as the drop listeners above.
+        vec![dioxus::html::ondragleave(|_: Event<DragData>| {
+            if *screens::state::DRAGGING.peek() {
+                *screens::state::DRAGGING.write() = false;
+            }
+        })]
+    }
+    #[cfg(not(feature = "native-api"))]
+    {
+        Vec::new()
+    }
+}
+
+/// Take a request to open a workspace (from a menu, the toolbar, the variables panel or a drop) and
+/// go there.
+#[cfg(feature = "native-api")]
+fn apply_open_request(mut tab: Signal<Tab>) {
+    use reyin_editor_core::screens::Surface;
+    if let Some(surface) = screens::state::OPEN() {
+        *screens::state::OPEN.write() = None;
+        welcome::close_welcome();
+        tab.set(match surface {
+            Surface::Batch => Tab::Batch,
+            Surface::Automations => Tab::Automations,
+        });
+    }
+}
+
+/// A drop on the window: a data file opens the Batch workspace with that file. While the
+/// Automations workspace is shown the drop is a flow file instead: exactly one `.json` file of at
+/// most 32 KiB opens the import wizard, anything else is refused with a sentence. Either
+/// way the drop is only a hint for the native file dialog; nothing is read from its path.
+#[cfg(feature = "native-api")]
+fn on_drop(event: &Event<DragData>, tab: Signal<Tab>) {
+    use dioxus::html::HasFileData as _;
+    *screens::state::DRAGGING.write() = false;
+    if *tab.peek() == Tab::Automations {
+        // Taken even when automation is not ready, so the webview never opens the file. Then it
+        // stays silent: the workspace already shows why it is unavailable, and the place that
+        // shows a refusal (the body of the workspace) is not drawn.
+        event.prevent_default();
+        if !capabilities().automation.is_ready() {
+            return;
+        }
+        if !reyin_editor_core::screens::automation::tabs_built()
+            .contains(&reyin_editor_core::screens::automation::AutomationTab::Flows)
+        {
+            *screens::state::FLOW_DROP.write() = Some(screens::state::FlowDrop::Refused(
+                screens::state::DropRefusal::NoImport,
+            ));
+            return;
+        }
+        // The size the window reports (the file's metadata, not its content) only refuses early;
+        // the host checks the file the person chooses in the dialog again before reading it.
+        let files: Vec<(std::path::PathBuf, u64)> =
+            event.files().iter().map(|f| (f.path(), f.size())).collect();
+        *screens::state::FLOW_DROP.write() = Some(screens::state::route_flow_drop(&files));
+        return;
+    }
+    if !capabilities().batch.is_ready() {
+        return;
+    }
+    event.prevent_default();
+    let paths: Vec<std::path::PathBuf> = event.files().iter().map(|f| f.path()).collect();
+    if let Some(file) = screens::state::dropped_data_file(&paths) {
+        *screens::state::DROPPED.write() = Some(file);
+        screens::state::open(reyin_editor_core::screens::Surface::Batch);
+    }
+}
+
+/// The batch and automation screens of the native build (nothing in the web build).
+#[allow(unused_variables)]
+fn native_screens(tab: Signal<Tab>, print_opened: Signal<bool>) -> Element {
+    #[cfg(feature = "native-api")]
+    {
+        screens::native_screens(tab, print_opened)
+    }
+    #[cfg(not(feature = "native-api"))]
+    {
+        rsx! {}
+    }
+}
+
+/// A built-in label for checking a printer without designing anything.
+pub(crate) fn test_label_document(width_um: i32, length_um: i32) -> LabelDocument {
+    let mut d = LabelDocument::from_json_slice(
+        serde_json::json!({
+            "schemaVersion": 1, "id": "01J8PK2R0V0A1B2C3D4E5FGH7K", "name": "printer test",
+            "media": {"size": {"width": width_um, "length": length_um}, "kind": "die-cut", "dpi": "use-printer"},
+            "meta": {"created": "2026-01-01T00:00:00Z", "modified": "2026-01-01T00:00:00Z"}
+        })
+        .to_string()
+        .as_bytes(),
+    )
+    .expect("test label parses");
+    let w = width_um - 2_000;
+    d.elements = vec![
+        serde_json::from_value(serde_json::json!({
+            "type": "text", "id": "t1", "text": "Reyin printer test",
+            "frame": {"x": 1000, "y": 1000, "w": w, "h": 6000}
+        }))
+        .expect("text parses"),
+        serde_json::from_value(serde_json::json!({
+            "type": "text", "id": "t2", "text": "If you can read this, it works.",
+            "frame": {"x": 1000, "y": 8000, "w": w, "h": 5000}
+        }))
+        .expect("text parses"),
+    ];
+    d
+}
+
+/// The editor with the label resized to `width_mm` x `length_mm` (keeps the
+/// elements; the undo history starts over).
+pub(crate) fn resized(editor: &Editor, width_mm: f64, length_mm: f64) -> Option<Editor> {
+    // Label properties and printer presets share the resize helper.
+    crate::inspector::label::label_size_edit(editor, width_mm, Some(length_mm))
+}
+
+/// Apply a size typed in the Label menu through the one resize path, or say why
+/// it was refused. An empty or zero length is continuous stock.
+fn apply_label_size(
+    mut editor: Signal<Editor>,
+    mut selected: Signal<Option<usize>>,
+    mut note: Signal<String>,
+    width: f64,
+    length: Option<f64>,
+) {
+    let next = {
+        let ed = editor.read();
+        crate::inspector::label::label_size_edit(&ed, width, length)
+    };
+    match next {
+        Some(next) => {
+            editor.set(next);
+            selected.set(None);
+            note.set(String::new());
+            if REMEMBER_LABEL() {
+                remember_label(&editor.read());
+            }
+        }
+        None => note.set(size_refusal(length.is_none())),
+    }
+}
+
+/// What a refused label size says: the rule for the stock in use.
+fn size_refusal(continuous: bool) -> String {
+    let rule = if continuous {
+        "the width must be 5 to 300 mm."
+    } else {
+        "the label must be 5 to 300 mm wide and 5 to 1000 mm long."
+    };
+    format!("{}: {rule}", crate::inspector::NOT_APPLIED)
+}
+
+// ---- Remembered label size (the Label menu's "Remember these settings") ----
+
+const REMEMBER_LABEL_SETTING: &str = "label-remember";
+const REMEMBER_WIDTH_SETTING: &str = "label-remember-width";
+const REMEMBER_LENGTH_SETTING: &str = "label-remember-length";
+const REMEMBER_DPI_SETTING: &str = "label-remember-dpi";
+
+/// Whether the Label menu remembers the current size for new labels.
+pub(crate) static REMEMBER_LABEL: GlobalSignal<bool> =
+    Signal::global(|| crate::storage::read_setting(REMEMBER_LABEL_SETTING).as_deref() == Some("1"));
+
+/// Turn "remember the label size" on or off: the one place that writes the
+/// choice. The Label menu's "Remember these settings" and the Settings checkbox
+/// both call it. Turning it on remembers the size of the label in the editor.
+pub(crate) fn set_remember_label(on: bool, editor: &Editor) {
+    crate::storage::write_setting(REMEMBER_LABEL_SETTING, if on { "1" } else { "0" });
+    if on {
+        remember_label(editor);
+    }
+    *REMEMBER_LABEL.write() = on;
+}
+
+/// Forget the remembered label size (Reset all settings): the choice goes off
+/// and the stored width, length and resolution are cleared, so nothing of the
+/// old size is left behind.
+pub(crate) fn forget_remembered_label() {
+    crate::storage::write_setting(REMEMBER_LABEL_SETTING, "0");
+    for key in [
+        REMEMBER_WIDTH_SETTING,
+        REMEMBER_LENGTH_SETTING,
+        REMEMBER_DPI_SETTING,
+    ] {
+        crate::storage::write_setting(key, "");
+    }
+    *REMEMBER_LABEL.write() = false;
+}
+
+/// The remembered size in words, for example "40.5 × 30.25 mm, 300 dpi", or
+/// None when no size is remembered. The words match Label properties.
+pub(crate) fn remembered_label_text() -> Option<String> {
+    let (width, length, dpi) = remembered_label()?;
+    let size = match length {
+        Some(length) => format!("{width} × {length} mm"),
+        None => format!("{width} mm wide, continuous roll"),
+    };
+    Some(match dpi {
+        Some(dpi) => format!("{size}, {dpi} dpi"),
+        None => format!("{size}, resolution follows the printer"),
+    })
+}
+
+/// Re-read the stored choice, as a restart does. Tests use it to prove that the
+/// choice survives the next start.
+#[cfg(test)]
+pub(crate) fn reload_remember_label_from_settings() {
+    *REMEMBER_LABEL.write() =
+        crate::storage::read_setting(REMEMBER_LABEL_SETTING).as_deref() == Some("1");
+}
+
+/// Store the editor's size (and its fixed resolution) as the remembered default.
+fn remember_label(editor: &Editor) {
+    let media = &editor.document().media;
+    crate::storage::write_setting(
+        REMEMBER_WIDTH_SETTING,
+        &(f64::from(media.size.width.0) / 1000.0).to_string(),
+    );
+    if let Some(length) = media.size.length {
+        crate::storage::write_setting(
+            REMEMBER_LENGTH_SETTING,
+            &(f64::from(length.0) / 1000.0).to_string(),
+        );
+    } else {
+        crate::storage::write_setting(REMEMBER_LENGTH_SETTING, "");
+    }
+    if let reyin_model::media::DpiChoice::Fixed(dpi) = media.dpi {
+        crate::storage::write_setting(REMEMBER_DPI_SETTING, &dpi.x.to_string());
+    } else {
+        crate::storage::write_setting(REMEMBER_DPI_SETTING, "");
+    }
+}
+
+/// The remembered size (width mm, optional length mm, fixed dpi) when the label
+/// is set to remember, else None. A missing or empty length means continuous
+/// stock. Values outside the editor's own limits are ignored (the default is
+/// used) rather than producing an unusable label.
+pub(crate) fn remembered_label() -> Option<(f64, Option<f64>, Option<u16>)> {
+    if !REMEMBER_LABEL() {
+        return None;
+    }
+    let width = crate::storage::read_setting(REMEMBER_WIDTH_SETTING)?
+        .trim()
+        .parse::<f64>()
+        .ok()?;
+    if !width.is_finite() || !(5.0..=300.0).contains(&width) {
+        return None;
+    }
+    let length_text = crate::storage::read_setting(REMEMBER_LENGTH_SETTING).unwrap_or_default();
+    let length = if length_text.trim().is_empty() {
+        None
+    } else {
+        let length = length_text.trim().parse::<f64>().ok()?;
+        if !length.is_finite() || !(5.0..=1000.0).contains(&length) {
+            return None;
+        }
+        Some(length)
+    };
+    let dpi = crate::storage::read_setting(REMEMBER_DPI_SETTING)
+        .and_then(|text| text.trim().parse::<u16>().ok())
+        .filter(|dpi| (72..=1200).contains(dpi));
+    Some((width, length, dpi))
+}
+
+/// The editor the app opens with: the sample label resized to the remembered
+/// size when the user asked to remember it, else the plain sample.
+fn initial_editor() -> Editor {
+    let base = Editor::new(sample_document());
+    match remembered_label() {
+        Some((width, length, dpi)) => {
+            let Some(mut next) = crate::inspector::label::label_size_edit(&base, width, length)
+            else {
+                return base;
+            };
+            if let Some(dpi) = dpi {
+                next.set_dpi_choice(reyin_model::media::DpiChoice::Fixed(
+                    reyin_model::units::Dpi::square(dpi),
+                ));
+            }
+            next
+        }
+        None => base,
+    }
+}
+
+/// The zoom choice that means "Actual size" (1 mm on the label is 1 mm on a
+/// 96 dpi screen at 100% interface scale; approximate).
+pub(crate) const ZOOM_ACTUAL: u32 = 9999;
+/// The largest zoom "Fit" may choose (800%), so a tiny label does not blow up.
+pub(crate) const ZOOM_FIT_CAP: f64 = 8.0;
+
+/// Screen pixels per label pixel. "Fit" (0) scales the label to the workspace
+/// (`avail`, measured from the real workspace), up or down, to at most
+/// [`ZOOM_FIT_CAP`]; [`ZOOM_ACTUAL`] is true size for the interface scale; any
+/// other value is a percentage used as is.
+pub(crate) fn zoom_factor(
+    choice: u32,
+    width_mm: f64,
+    length_mm: f64,
+    avail: (f64, f64),
+    ui_scale_percent: u32,
+) -> f64 {
+    if choice == ZOOM_ACTUAL {
+        // 96 css px per inch, shown larger by the interface scale.
+        let scale = f64::from(ui_scale_percent.max(1)) / 100.0;
+        return 96.0 / f64::from(canvas::PREVIEW_DPI) / scale;
+    }
+    if choice > 0 {
+        return f64::from(choice) / 100.0;
+    }
+    let px = |mm: f64| mm / 25.4 * f64::from(canvas::PREVIEW_DPI);
+    let (w, h) = (px(width_mm).max(1.0), px(length_mm).max(1.0));
+    let (aw, ah) = (avail.0.max(100.0), avail.1.max(100.0));
+    (aw / w).min(ah / h).clamp(0.1, ZOOM_FIT_CAP)
+}
+
+/// The Fit button's text: the zoom it chose, or the percentage in use.
+fn zoom_label(choice: u32, zoom: f64) -> String {
+    let percent = (zoom * 100.0).round();
+    match choice {
+        0 => format!("Fit \u{b7} {percent}%"),
+        _ => format!("{percent}%"),
+    }
+}
+
+/// The selected printer's resolution, shared by the Design and Print screens.
+#[derive(Clone, Copy)]
+pub(crate) struct PrinterDpi(pub(crate) Signal<Option<u16>>);
+
+/// The printer choice made by the setup screen or the Print screen. The app owns
+/// it so setup works before any label and Print consumes the same selection.
+#[derive(Clone, Copy)]
+pub(crate) struct PrinterChoice(pub(crate) Signal<String>);
+
+/// Discovery toggles shared by the Print and setup pickers, so an address or a
+/// Bluetooth choice made in one place is visible in the other.
+#[derive(Clone, Copy)]
+pub(crate) struct PrinterDiscovery {
+    // Read by the desktop picker only; the browser build has no Bluetooth scan.
+    #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
+    pub(crate) bluetooth: Signal<bool>,
+    // Read by the browser picker only; the desktop build has no server field.
+    #[cfg_attr(feature = "desktop", allow(dead_code))]
+    pub(crate) server: Signal<String>,
+}
+
+/// Whether the standalone printer setup screen is open.
+pub(crate) static SETUP_OPEN: GlobalSignal<bool> = Signal::global(|| false);
+
+/// Put keyboard focus on the Design canvas. Used after a preset apply closes
+/// the browser dialog and switches screens, so focus never falls to the body.
+pub(crate) fn focus_design_tab() {
+    let _ = document::eval(
+        "setTimeout(() => { const c = document.querySelector('.canvas-root') || document.querySelector('.app'); if (c) c.focus(); }, 60);",
+    );
+}
+
+/// Leave the focused field so a half-typed edit is applied (its blur handler)
+/// before a command that saves, replaces or leaves the label.
+pub(crate) async fn flush_active_field() {
+    canvas::flush_text_edit();
+    let _ = document::eval("document.activeElement?.blur?.(); return 1").await;
+}
+
+/// Close the setup dialog and put keyboard focus back on the app, because
+/// unmounting an open modal otherwise drops focus to the document body.
+pub(crate) fn close_setup() {
+    let _ = document::eval(
+        "const d = document.getElementById('printer-setup'); if (d && d.open) d.close(); const t = document.querySelector('.app'); if (t) t.focus();",
+    );
+    *SETUP_OPEN.write() = false;
+    *print_tab::SETUP_ENTRY.write() = None;
+}
+
+/// The label with its effective resolution written into it (its own, else the
+/// printer's, else 203 dpi), ready to draw or print.
+pub(crate) fn resolve_at(
+    editor: &Editor,
+    printer_dpi: Option<u16>,
+) -> Result<reyin_render::ResolvedLabel, String> {
+    let mut resolved = editor
+        .resolve(&reyin_editor_core::DataRecord::new())
+        .map_err(|e| e.to_string())?
+        .document;
+    resolved.media.dpi = reyin_model::media::DpiChoice::Fixed(reyin_editor_core::effective_dpi(
+        resolved.media.dpi,
+        printer_dpi,
+    ));
+    Ok(resolved)
+}
+
+/// The top-level editor application: a Design screen and a Print screen.
+#[component]
+pub fn App() -> Element {
+    // Start from the sample label, resized to the remembered size when the
+    // Label menu's "Remember these settings" is on.
+    let editor = use_signal(initial_editor);
+    // The label the app starts with is the saved baseline: the unsaved dot
+    // appears as soon as the user edits it.
+    use_hook(move || crate::file_bar::mark_saved(&editor.peek()));
+    // Tell the shortcut handler when a text box has the focus.
+    use_hook(actions::track_text_focus);
+    // The selected printer's resolution, for labels that follow their printer.
+    let mut printer_dpi = use_signal(|| None::<u16>);
+    // The printer used last is restored once, when the app mounts, not when the
+    // Print screen mounts and not on every render: the setup screen
+    // (Printers > Printer setup…) can open before Print and must show the saved
+    // printer ready, not ask for its profile again.
+    let restored = use_hook(print::prefs::startup_restore);
+    // The app-owned printer choice: setup can set it before the Print screen exists.
+    let printer_choice = use_signal(|| restored.0.clone());
+    // Discovery inputs stay app-owned too, so both pickers agree on them.
+    let printer_bluetooth = use_signal(|| false);
+    let printer_server = use_signal(|| restored.1.clone());
+    use_context_provider(|| PrinterDpi(printer_dpi));
+    use_context_provider(|| PrinterChoice(printer_choice));
+    use_context_provider(|| PrinterDiscovery {
+        bluetooth: printer_bluetooth,
+        server: printer_server,
+    });
+    use_effect(move || *printer_dpi.write() = print_tab::printer_dpi_of(&printer_choice.read()));
+    // The user's saved label and printer presets, loaded once.
+    let library = use_signal(storage::load_library);
+    let selected = use_signal(|| None::<usize>);
+    let draft = use_signal(String::new);
+    // Presets is the start screen of the editor (S-00), not Design. While the
+    // Welcome screen shows at startup the canvas is the screen under it, so
+    // closing it lands there.
+    let mut tab = use_signal(|| {
+        if *welcome::WELCOME_OPEN.peek() {
+            Tab::Design
+        } else {
+            Tab::Presets
+        }
+    });
+    // Leaving for another screen (header tabs, Print) also closes the Welcome screen.
+    let mut last_tab = use_signal(|| *tab.peek());
+    use_effect(move || {
+        let now = tab();
+        if now != *last_tab.peek() {
+            last_tab.set(now);
+            welcome::close_welcome();
+            // Leaving Design (Print, Templates, Home) must not drop an in-place
+            // text edit that has not seen its blur yet.
+            if now != Tab::Design {
+                panel_dock::end_drag();
+                spawn(flush_active_field());
+            }
+        }
+    });
+    welcome::use_underlay();
+    // The batch and automation workspaces: the host's first check, and requests to open one.
+    #[cfg(feature = "native-api")]
+    {
+        screens::state::use_driver();
+        use_effect(move || apply_open_request(tab));
+    }
+    // The Print screen is created on first visit (it searches for printers) and
+    // then kept, so the chosen printer and the last result survive tab switches.
+    let mut print_opened = use_signal(|| false);
+    let print_active = use_memo(move || tab() == Tab::Print);
+    // The window opens at a fixed size; make it fit this screen.
+    #[cfg(feature = "desktop")]
+    view_scale::use_window_sizing();
+    // Detect the connected printer on open so Presets can suggest matching
+    // sizes (desktop only; no Bluetooth permission prompt).
+    #[cfg(feature = "desktop")]
+    use_hook(printer_detect::detect_on_open);
+    let scale = view_scale::UI_SCALE();
+    #[cfg(feature = "desktop")]
+    let toolbar_zoom = use_memo(layout::toolbar_zoom)();
+    #[cfg(not(feature = "desktop"))]
+    let toolbar_zoom = 1.0;
+    use_effect(move || *menu_bar::DESIGN_OPEN.write() = tab() == Tab::Design);
+    title::use_window_title(editor);
+    // System menu (desktop): events arrive outside the page, so they are handed over
+    // through a signal and run here, inside the app.
+    #[cfg(feature = "desktop")]
+    {
+        let mut incoming = use_signal(Vec::<menu_bar::Cmd>::new);
+        dioxus::desktop::use_muda_event_handler(move |event| {
+            if let Some(cmd) = native_menu::cmd_for(event.id().as_ref()) {
+                incoming.write().push(cmd);
+            }
+        });
+        use_effect(move || {
+            if incoming.read().is_empty() {
+                return;
+            }
+            let queued = std::mem::take(&mut *incoming.write());
+            for cmd in queued {
+                menu_bar::run_cmd(cmd, editor, selected, tab, print_opened);
+            }
+            native_menu::resync_checks(menu_bar::Checks::current());
+        });
+        use_effect(move || {
+            let a = actions::available(&editor.read(), &actions::CLIPBOARD.read(), selected());
+            let selected_indices = crate::canvas::selection::SELECTION.peek().indices();
+            let can_modify = if selected_indices.is_empty() {
+                a.can_modify
+            } else {
+                actions::canvas::can_modify_selection(&editor.read(), &selected_indices)
+            };
+            let checks = menu_bar::Checks::current();
+            native_menu::refresh(
+                menu_bar::Ctx {
+                    design: tab() == Tab::Design,
+                    has_selection: a.has_target,
+                    can_paste: a.can_paste,
+                    can_modify,
+                    at_top: a.at_top,
+                    at_bottom: a.at_bottom,
+                    locked: a.locked,
+                    recent: menu_bar::recent_any(),
+                },
+                checks,
+            );
+        });
+    }
+
+    // One place decides the layout from the effective width (window / scale).
+    layout::use_layout_driver();
+    let layout_mode = layout::use_layout();
+    // Remembered theme (D-14): set data-theme on the document at start and
+    // whenever the Settings choice changes; System also follows the OS query.
+    use_effect(move || ui::tokens::apply(ui::tokens::THEME(), ui::tokens::DARK_STYLE()));
+    // Remembered language: name it on the page at start and when it changes.
+    use_effect(move || i18n::apply(i18n::LANGUAGE()));
+    // The drawer/sheet belongs to Design; leaving the screen closes it.
+    use_effect(move || {
+        if tab() != Tab::Design {
+            shell::close_overlay();
+        }
+    });
+    let mut go_print = move || {
+        welcome::close_welcome();
+        print_opened.set(true);
+        tab.set(Tab::Print);
+    };
+    // The QR Check the print block asks for a test print; the QR settings stay
+    // unchanged and the Print screen opens with the current label and printer.
+    use_effect(move || {
+        if inspector::qr::PRINT_TEST_REQUESTED() {
+            inspector::qr::clear_print_test_request();
+            print_opened.set(true);
+            tab.set(Tab::Print);
+            // The Print screen puts the keyboard on Print, or on its heading.
+            print_tab::focus_print_screen();
+        }
+    });
+    rsx! {
+        style { "{CSS}" }
+        {screens_style()}
+        div {
+            class: if cfg!(feature = "desktop") { "app" } else { "app web" },
+            "data-layout": layout_mode().as_str(),
+            style: "--toolbar-zoom:{toolbar_zoom}; --ui-scale:{f64::from(scale) / 100.0}; zoom:{f64::from(scale) / 100.0}",
+            tabindex: "0",
+            autofocus: true,
+            onfocusin: move |_| canvas::flush_text_edit(),
+            onkeydown: move |e| {
+                // The drawer owns Escape while it is open; the page must not
+                // also treat it as "close a menu / clear the selection".
+                if e.key() == Key::Escape && mobile_menu::is_open() {
+                    return;
+                }
+                if e.key() == Key::Escape && *SETUP_OPEN.peek() {
+                    close_setup();
+                    return;
+                }
+                // The Welcome screen closes on Escape once nothing above it is open.
+                if e.key() == Key::Escape
+                    && welcome::escape_closes(
+                        *settings::SETTINGS_OPEN.peek()
+                            || menu_bar::HELP.peek().is_some()
+                            || menu_bar::OPEN_MENU.peek().is_some()
+                            || *library_panel::BROWSE_OPEN.peek(),
+                    )
+                {
+                    welcome::go_design(tab);
+                    return;
+                }
+                let m = e.modifiers();
+                let command = m.meta() || m.ctrl();
+                // Cmd/Ctrl+P opens the Print screen (mockup P-18). In the browser
+                // this replaces the page print dialog while the editor has the
+                // keyboard: printing the editor page itself is never what is meant.
+                if actions::shortcuts::opens_print(&e.key().to_string(), command, m.shift(), m.alt()) {
+                    e.prevent_default();
+                    go_print();
+                    return;
+                }
+                if e.key() == Key::Escape {
+                    if *library_panel::BROWSE_OPEN.peek() {
+                        *library_panel::BROWSE_OPEN.write() = false;
+                        return;
+                    }
+                    if menu_bar::HELP.peek().is_some() {
+                        *menu_bar::HELP.write() = None;
+                        return;
+                    }
+                    if menu_bar::OPEN_MENU.peek().is_some() {
+                        *menu_bar::OPEN_MENU.write() = None;
+                        return;
+                    }
+                }
+                // Web: Cmd/Ctrl+S and O (the desktop build has them in its system menu).
+                if let Some(cmd) = actions::shortcuts::app_command(&e.key().to_string(), command) {
+                    e.prevent_default();
+                    // Open must ask for the browser picker during the initiating key event.
+                    menu_bar::run_cmd(cmd, editor, selected, tab, print_opened);
+                    return;
+                }
+                // Editing shortcuts work from anywhere in the Design tab (the
+                // Inspector, the menus, the Layers list), never from a text box.
+                if *menu_bar::DESIGN_OPEN.peek()
+                    && !*welcome::WELCOME_OPEN.peek()
+                    && actions::handle_key(&e, editor, selected)
+                {
+                    return;
+                }
+                if let Some(k) = view_scale::scale_key(&e.key().to_string(), command) {
+                    e.prevent_default();
+                    view_scale::apply_scale_key(k);
+                }
+            },
+            ..[drop_attributes(tab), drag_leave_attributes()].concat(),
+            // There is no top row: Home, Settings and Print
+            // live in the canvas toolbar. The wide web
+            // build keeps only its command menu bar, since it has no system menu.
+            if !cfg!(feature = "desktop") && layout::full_header_now() {
+                header { class: "topbar menu-strip",
+                    menu_bar::MenuBar { editor, selected, tab, print_opened }
+                }
+            }
+            // The Save and Open machinery and the file notices (no visible row).
+            crate::file_bar::FileBar { editor, selected, tab }
+            main { class: "page",
+                welcome::WelcomeScreen { editor, selected, tab, print_opened }
+                // One h1 per screen; the Presets surface owns its own visible h1,
+                // so the shell only adds the hidden heading for the two modes.
+                if !tab().owns_heading() {
+                    h1 { class: "sr-only", if tab() == Tab::Design { "Design" } else { "Print" } }
+                }
+                {native_screens(tab, print_opened)}
+                // Mounted only while active: one visible h1 per screen and no
+                // hidden copy of the setup surface in the accessibility tree.
+                if tab() == Tab::Presets {
+                    div { class: "screen",
+                        app_toolbar::ScreenToolbar { scope: "templates", tab, print_opened }
+                        shell::PresetsScreen { editor, selected, library,
+                            on_use: move |_| tab.set(Tab::Design),
+                        }
+                    }
+                }
+                div { class: "screen", hidden: tab() != Tab::Design,
+                    DesignTab {
+                        editor,
+                        selected,
+                        draft,
+                        tab,
+                        print_opened,
+                        on_browse_presets: move |_| {
+                            *library_panel::BROWSE_OPEN.write() = true;
+                            tab.set(Tab::Presets);
+                        },
+                        on_templates: move |_| { *library_panel::BROWSE_OPEN.write() = true; },
+                    }
+                }
+                if print_opened() {
+                    div { class: "screen", hidden: tab() != Tab::Print,
+                        app_toolbar::ScreenToolbar { scope: "print", tab, print_opened }
+                        print_tab::PrintTab {
+                            editor,
+                            active: print_active,
+                            library,
+                            on_edit_design: move |_| tab.set(Tab::Design),
+                            on_done: move |_| tab.set(Tab::Design),
+                        }
+                    }
+                }
+            }
+        }
+        // Toasts are a live region outside the zoomed shell; they never take focus.
+        ui::toast::ToastHost {}
+        // Dialogs live outside the zoomed shell so the native dialog's backdrop,
+        // geometry and focus containment are not scaled by the editor zoom.
+        ui::dialog::DialogHost {
+            menu_bar::HelpDialog {}
+            label_images::ImagePicker { editor, selected }
+            settings::SettingsDialog { editor }
+            // The library browser takes over the Presets body.
+            // Always mounted so opening works from any trigger; the BrowseDialog
+            // keys its own dialog by an open revision, so each visit is fresh.
+            library::browser::BrowseDialog {
+                editor,
+                selected,
+                library,
+                on_use: move |_| tab.set(Tab::Design),
+            }
+            // Save the label as a template in the user's own library.
+            library::mine::SaveAsTemplateDialog { editor, library }
+        }
+        // The narrow/drawer sheet is a native dialog outside the zoomed shell,
+        // so its geometry, backdrop and focus containment are unscaled.
+        if shell::OVERLAY_PANEL().is_some_and(|panel| panel != "panels" || shell::drawer_has_panels(layout::current())) {
+            shell::OverlaySheet { editor, selected, draft, on_templates: move |_| { *library_panel::BROWSE_OPEN.write() = true; } }
+        }
+        // The print queue drawer: a native dialog outside the zoomed shell.
+        print::queue_drawer::QueueDrawer {}
+        // The setup screen is a native dialog outside the zoomed shell, so its
+        // geometry and backdrop are not scaled by the editor's CSS zoom.
+        if SETUP_OPEN() {
+            print_tab::PrinterSetupView { on_close: move |_| close_setup() }
+        }
+        // The narrow-web drawer is a sibling of the zoomed shell, so the native
+        // modal and its ::backdrop are not scaled by the editor's CSS zoom.
+        if !cfg!(feature = "desktop") {
+            mobile_menu::MobileMenu { editor, selected, tab, print_opened }
+        }
+    }
+}
+
+/// The stored choice for opening the Design panels by default.
+pub(crate) const PANELS_SETTING: &str = "design-panels-open";
+
+/// The choice as stored, without reading the reactive signal (also used to
+/// initialise the other panel signals without an order dependency).
+pub(crate) fn panels_default_from_storage() -> bool {
+    crate::storage::read_setting(PANELS_SETTING).as_deref() == Some("1")
+}
+
+/// The stored choice, reactive for the Settings dialog.
+static PANELS_DEFAULT_OPEN: GlobalSignal<bool> = Signal::global(panels_default_from_storage);
+
+/// Whether the right dock is shown now.
+pub(crate) static PANELS_OPEN: GlobalSignal<bool> = Signal::global(right_stack_at_startup);
+
+fn right_stack_at_startup() -> bool {
+    panels_default_from_storage() || panel_dock::pinned_right_at_startup()
+}
+
+/// The stored default for Design panels.
+pub(crate) fn panels_default_open() -> bool {
+    PANELS_DEFAULT_OPEN()
+}
+
+/// Show the docked Design panels.
+pub(crate) fn open_panels() {
+    *PANELS_OPEN.write() = true;
+    *shell::LAYERS_OPEN.write() = true;
+    *shell::ELEMENT_OPEN.write() = true;
+}
+
+/// Collapse the right stack.
+pub(crate) fn close_panels() {
+    *PANELS_OPEN.write() = false;
+    *shell::LAYERS_OPEN.write() = false;
+    *shell::ELEMENT_OPEN.write() = false;
+}
+
+/// Remember whether Design opens with the panels, and apply
+/// it now so the person sees the result of the choice.
+pub(crate) fn set_panels_default(open: bool) {
+    crate::storage::write_setting(PANELS_SETTING, if open { "1" } else { "0" });
+    *PANELS_DEFAULT_OPEN.write() = open;
+    if open {
+        open_panels();
+    } else {
+        close_panels();
+    }
+}
+
+/// Whether the right dock is shown (reactive).
+pub(crate) fn panels_open() -> bool {
+    PANELS_OPEN()
+}
+
+/// Re-read the stored default, as a restart does. Tests use it to prove that a
+/// Settings choice survives the next start.
+#[cfg(test)]
+pub(crate) fn reload_panels_from_settings() {
+    let open = panels_default_from_storage();
+    *PANELS_DEFAULT_OPEN.write() = open;
+    *PANELS_OPEN.write() = right_stack_at_startup();
+    *shell::LAYERS_OPEN.write() = open || shell::panel_pinned_in_storage("layers-card");
+    *shell::ELEMENT_OPEN.write() = open || shell::panel_pinned_in_storage("element-properties");
+}
+
+/// Show Element Properties and take the person to the content of what they
+/// double-clicked: its section opens (when folded) and is scrolled into view
+/// with its first control focused. A wide window docks it; a narrower one opens
+/// the panels sheet when the chosen slot is in a drawer.
+pub(crate) fn reveal_element_properties(fold: Option<&'static str>) {
+    *shell::ELEMENT_OPEN.write() = true;
+    panel_dock::reveal_location(panel_dock::Panel::Element.location());
+    if let Some(id) = fold {
+        fold::set_open(id, true);
+    }
+    let target = fold
+        .map(|id| format!("{id}-body"))
+        .unwrap_or_else(|| "element-properties-body".to_string());
+    let script = format!(
+        "setTimeout(() => {{ const s = document.getElementById('{target}'); if (!s) return; s.scrollIntoView({{block:'start'}}); const f = s.querySelector('input, textarea, select, button'); if (f) f.focus(); }}, 0);"
+    );
+    let _ = document::eval(&script);
+}
+
+/// The status line's words for the selection: the kind and name the Layers list
+/// shows ("QR code qr selected"), or a count for several (UI-29).
+pub(crate) fn selection_status(
+    ed: &Editor,
+    indices: &[usize],
+    primary: Option<usize>,
+) -> Option<String> {
+    let name = |i: usize| {
+        ed.document()
+            .elements
+            .get(i)
+            .map(|el| format!("{} {}", layers_panel::kind_name(el), el.common().id))
+    };
+    if indices.len() > 1 {
+        return Some(format!("{} elements selected", indices.len()));
+    }
+    let i = indices.first().copied().or(primary)?;
+    Some(format!("{} selected", name(i)?))
+}
+
+/// Design screen (S-01B): the tool rail, canvas and dockable panels.
+#[component]
+fn DesignTab(
+    mut editor: Signal<Editor>,
+    mut selected: Signal<Option<usize>>,
+    draft: Signal<String>,
+    tab: Signal<Tab>,
+    print_opened: Signal<bool>,
+    on_browse_presets: EventHandler<()>,
+    on_templates: EventHandler<()>,
+) -> Element {
+    let print_dpi = use_context::<PrinterDpi>().0;
+    let view = canvas::use_preview(editor);
+    use_effect(move || {
+        if tab() != Tab::Design || welcome::WELCOME_OPEN() {
+            label_menu::close();
+            paper_picker::close();
+        }
+    });
+    // When the resolution changes (typed in the Label menu, or another printer
+    // chosen), refit QR codes and oversized text to it.
+    let mut last_dpi = use_signal(|| {
+        reyin_editor_core::effective_dpi(editor.read().document().media.dpi, print_dpi()).x
+    });
+    let mut dpi_note = use_signal(String::new);
+    use_effect(move || {
+        let now =
+            reyin_editor_core::effective_dpi(editor.read().document().media.dpi, print_dpi()).x;
+        if now != *last_dpi.peek() {
+            last_dpi.set(now);
+            let n = editor.write().refit_for_dpi(*print_dpi.peek());
+            dpi_note.set(if n > 0 {
+                format!("Resolution is now {now} dpi: adjusted {n} element(s) to fit.")
+            } else {
+                String::new()
+            });
+        }
+    });
+    let zoom_choice: Signal<u32> = menu_bar::ZOOM_CHOICE.resolve(); // 0 = fit, else percent
+    // Size of the canvas stage in screen pixels (measured; a sensible start before that).
+    let mut avail = use_signal(|| (640.0f64, 480.0f64));
+    let (w_mm, l_mm) = {
+        let ed = editor.read();
+        let size = &ed.document().media.size;
+        (
+            size.width.0 as f64 / 1000.0,
+            size.length.map(|l| l.0 as f64 / 1000.0).unwrap_or(0.0),
+        )
+    };
+    let dpi_now = reyin_editor_core::effective_dpi(editor.read().document().media.dpi, print_dpi());
+    // Continuous stock has no length of its own: say so instead of "0 mm".
+    let size_status = label_menu::label_summary(
+        w_mm,
+        editor
+            .read()
+            .document()
+            .media
+            .size
+            .length
+            .map(|l| f64::from(l.0) / 1000.0),
+        dpi_now.x,
+    );
+    let zoom = zoom_factor(zoom_choice(), w_mm, l_mm, avail(), view_scale::UI_SCALE());
+    // The shell mounts only the regions the current width uses, so the drawer
+    // content is never a second live copy of a docked panel or the rail.
+    let layout_mode = layout::use_layout();
+    // The side panels and Inspector start collapsed unless the person chose
+    // otherwise in Settings, so Design opens on the canvas.
+    use panel_dock::Location;
+    let has_right_dock = layout_mode().inspector_docked() && shell::dock_occupied(Location::Right);
+    let right_column = has_right_dock && panels_open();
+    let has_bottom =
+        shell::dock_occupied(Location::BottomLeft) || shell::dock_occupied(Location::BottomRight);
+    let workspace_class = if right_column {
+        "design-workspace"
+    } else {
+        "design-workspace panels-closed"
+    };
+    use_effect(move || {
+        // A drawer closes when its panel becomes docked (resize or scale change).
+        let docked = match shell::OVERLAY_PANEL() {
+            Some("rail") => layout_mode().rail_docked(),
+            Some(_) => !shell::drawer_has_panels(layout_mode()),
+            None => false,
+        };
+        if docked {
+            shell::close_overlay();
+        }
+    });
+    let zoom_controls = rsx! {
+        div { class: "zoom-group", role: "group", "aria-label": "Zoom",
+            button {
+                id: "zoom-out",
+                class: "tool",
+                r#type: "button",
+                "aria-label": "Zoom out",
+                title: "Zoom out",
+                onclick: move |_| canvas::step_zoom(-1, zoom * 100.0),
+                "\u{2212}"
+            }
+            button {
+                id: "zoom-fit",
+                class: if zoom_choice() == 0 { "tool zoom-fit active" } else { "tool zoom-fit" },
+                r#type: "button",
+                "aria-pressed": "{zoom_choice() == 0}",
+                "aria-label": "Fit to window",
+                title: "Fit the label to the window",
+                onclick: move |_| canvas::step_zoom(0, zoom * 100.0),
+                "{zoom_label(zoom_choice(), zoom)}"
+            }
+            button {
+                id: "zoom-in",
+                class: "tool",
+                r#type: "button",
+                "aria-label": "Zoom in",
+                title: "Zoom in",
+                onclick: move |_| canvas::step_zoom(1, zoom * 100.0),
+                "+"
+            }
+            button {
+                id: "zoom-actual",
+                class: if zoom_choice() == ZOOM_ACTUAL { "tool active" } else { "tool" },
+                r#type: "button",
+                "aria-pressed": "{zoom_choice() == ZOOM_ACTUAL}",
+                "aria-label": "Actual size",
+                title: "Actual size: 1 mm on the label is 1 mm on screen (approximate)",
+                onclick: move |_| *menu_bar::ZOOM_CHOICE.write() = ZOOM_ACTUAL,
+                "1:1"
+            }
+        }
+    };
+    let toolbar = rsx! {
+        div { class: "canvas-toolbar",
+            if !cfg!(feature = "desktop") && !layout::full_header_now() {
+                mobile_menu::MobileMenuTrigger {}
+            }
+            if !layout_mode().rail_docked() {
+                button {
+                    class: "rail-trigger",
+                    r#type: "button",
+                    "aria-label": "Tools",
+                    "aria-haspopup": "dialog",
+                    onclick: move |_| shell::open_overlay("rail"),
+                    "Tools"
+                }
+            }
+            toolbar_layout::ToolbarSections {
+                canvas: rsx! {
+                    crate::ui::toolbar::Toolbar { label: "Canvas view",
+                        {palette::view_tools()}
+                    }
+                },
+                label: rsx! {
+                    label_menu::LabelButton { editor, selected }
+                    paper_picker::PaperButton { editor }
+                },
+                zoom: rsx! {
+                    if layout_mode().rail_docked() {
+                        {zoom_controls}
+                    } else {
+                        details {
+                            class: "zoom-menu",
+                            onkeydown: move |e| {
+                                if e.key() == Key::Escape {
+                                    e.stop_propagation();
+                                    let _ = document::eval("document.querySelector('.zoom-menu')?.removeAttribute('open')");
+                                }
+                            },
+                            summary { title: "Zoom", "{zoom_label(zoom_choice(), zoom)}" }
+                            div {
+                                class: "zoom-menu-body",
+                                // Pressing a zoom button closes the menu.
+                                onclick: move |_| {
+                                    let _ = document::eval("setTimeout(() => document.querySelector('.zoom-menu')?.removeAttribute('open'), 0)");
+                                },
+                                {zoom_controls}
+                            }
+                        }
+                    }
+                    shell::PanelsMenu {}
+                },
+                output: rsx! { app_toolbar::ToolbarEnd { scope: "design", tab, print_opened } },
+            }
+        }
+    };
+    rsx! {
+        div { class: "{workspace_class}",
+            if cfg!(feature = "desktop") { {toolbar.clone()} }
+            if layout_mode().rail_docked() {
+                shell::RailZone {
+                    editor, selected, on_templates,
+                    dock: shell::dock_occupied(Location::Left).then(|| rsx! {
+                        shell::DockSlot { location: Location::Left, editor, selected, draft, view }
+                    })
+                }
+            }
+            // The Canvas never collapses and never caps; it takes all the width
+            // the rail and the dock leave.
+            div { class: "design-canvas-region",
+                section { class: "canvas-wrap", "aria-label": "Canvas",
+                    if !cfg!(feature = "desktop") { {toolbar} }
+                    div { class: "canvas-stage",
+                        div {
+                            class: "workspace keyzone",
+                            // Not a second Tab stop: the Canvas root inside this
+                            // region is the single keyboard entry point (tabindex 0,
+                            // role=application). Unhandled keys bubble to the App,
+                            // which runs the editing shortcuts for the whole tab.
+                            onresize: move |e| {
+                                if let Ok(size) = e.data().get_content_box_size() {
+                                    // A hidden screen reports 0 x 0: ignore it.
+                                    // Room for the two 24 px rulers and a little air.
+                                    let next = (size.width - 32.0, size.height - 32.0);
+                                    if size.width > 50.0 && size.height > 50.0 && next != avail() {
+                                        avail.set(next);
+                                    }
+                                }
+                            },
+                            Canvas { editor, selected, zoom, view }
+                        }
+                        if editor.read().document().elements.is_empty() {
+                            inspector::empty::EmptyCanvas {
+                                editor,
+                                selected,
+                                on_browse: on_browse_presets,
+                            }
+                        }
+                        if has_right_dock { shell::RightDockToggle {} }
+                    }
+                    footer { class: "canvas-status",
+                        span { class: "mono", "{size_status}" }
+                        if let Some(text) = selection_status(&editor.read(), &canvas::selection::SELECTION.read().indices(), selected()) {
+                            span { class: "canvas-status-selection", "{text}" }
+                        }
+                        if !dpi_note().is_empty() {
+                            span { class: "hint inline", "{dpi_note}" }
+                        }
+                    }
+                }
+            }
+            // The right dock shares the remaining width when it is open.
+            if right_column {
+                shell::DockSlot { location: Location::Right, editor, selected, draft, view }
+            }
+            if has_bottom {
+                div { class: "design-bottom-region",
+                    if layout_mode().rail_docked() && shell::dock_occupied(Location::BottomLeft) && shell::dock_occupied(Location::BottomRight) {
+                        panel_dock::BottomColumns {}
+                    }
+                    div { class: if panel_dock::ONE_BOTTOM_COLUMN() { "design-bottom-docks one-column" } else { "design-bottom-docks" },
+                    shell::DockSlot { location: Location::BottomLeft, editor, selected, draft, view }
+                    shell::DockSlot { location: Location::BottomRight, editor, selected, draft, view }
+                    }
+                }
+            }
+            shell::DockSlot { location: Location::Floating, editor, selected, draft, view }
+            if shell::OVERLAY_PANEL().is_none() { panel_dock::DropTargets {} }
+            context_menu::ContextMenu { editor, selected }
+        }
+    }
+}
+
+/// Whole-label properties in the Design toolbar.
+#[component]
+pub(crate) fn LabelSettings(
+    mut editor: Signal<Editor>,
+    mut selected: Signal<Option<usize>>,
+) -> Element {
+    use inspector::label::{size_key, size_name, size_presets};
+    let printer_dpi = try_consume_context::<PrinterDpi>().and_then(|p| (p.0)());
+    let (name, saved, w_mm, length_mm, dpi_choice) = {
+        let ed = editor.read();
+        let doc = ed.document();
+        (
+            doc.name.clone(),
+            !file_bar::is_unsaved(&ed),
+            f64::from(doc.media.size.width.0) / 1_000.0,
+            doc.media.size.length.map(|l| f64::from(l.0) / 1_000.0),
+            doc.media.dpi,
+        )
+    };
+    let continuous = length_mm.is_none();
+    let current_key = size_key(w_mm, length_mm);
+    // The fixed length the label had before it was made continuous (this session).
+    // It belongs to one document: another label must not inherit it.
+    let mut last_fixed = use_signal(|| None::<(reyin_model::ids::DocumentId, f64)>);
+    let document_id = editor.read().document().id;
+
+    let dpi_now = reyin_editor_core::effective_dpi(dpi_choice, printer_dpi);
+    let follows_printer = matches!(dpi_choice, reyin_model::media::DpiChoice::UsePrinter);
+    let remember = REMEMBER_LABEL();
+    let mut note = use_signal(String::new);
+    // A refused size leaves the typed number in its box. Every refusal rebuilds the
+    // size row, so the boxes show the label's real size again.
+    let mut refusals = use_signal(|| 0u32);
+    use_effect(move || {
+        if !note().is_empty() {
+            let next = refusals.peek().wrapping_add(1);
+            refusals.set(next);
+        }
+    });
+    // Only a refusal rebuilds the row: a valid change rewrites the values in place, so
+    // the box the person tabbed into keeps the focus.
+    let size_row_key = format!("refused-{}", refusals());
+    let dpi_hint = if follows_printer {
+        if printer_dpi.is_some() {
+            "from the printer"
+        } else {
+            "default (no printer chosen)"
+        }
+    } else {
+        ""
+    };
+    rsx! {
+        div { class: "label-settings",
+            ui::field::TextField {
+                id: "insp-label-name",
+                label: "Name",
+                value: "{name}",
+                on_input: move |_| {},
+                on_change: move |value: String| {
+                    editor.write().rename(&value);
+                },
+            }
+            p {
+                id: "label-saved-state",
+                class: if saved { "name-state saved" } else { "name-state unsaved" },
+                if !saved { span { class: "unsaved-dot", "aria-hidden": "true", "●" } }
+                if saved { "Saved" } else { "Unsaved changes" }
+            }
+            fieldset { class: "label-settings-section",
+                legend { "Size" }
+                inspector::fields::SegmentedField {
+                    id: "label-stock-kind",
+                    label: "Stock",
+                    value: if continuous { "continuous" } else { "fixed" },
+                    options: vec![
+                        ("fixed".to_string(), "Separate labels".to_string()),
+                        ("continuous".to_string(), "Continuous roll".to_string()),
+                    ],
+                    on_select: move |value: String| {
+                        let to_continuous = value == "continuous";
+                        if to_continuous == continuous {
+                            return;
+                        }
+                        let length = if to_continuous {
+                            last_fixed.set(length_mm.map(|length| (document_id, length)));
+                            None
+                        } else {
+                            // Back to the length it had; a label that was always
+                            // continuous starts square.
+                            let remembered = last_fixed()
+                                .filter(|(id, _)| *id == document_id)
+                                .map(|(_, length)| length);
+                            Some(remembered.unwrap_or(w_mm).clamp(5.0, 1000.0))
+                        };
+                        apply_label_size(editor, selected, note, w_mm, length);
+                    },
+                }
+                div { key: "{size_row_key}", class: "label-size-row",
+                    ui::field::TextField {
+                        id: "label-width",
+                        label: "Width",
+                        unit: "mm",
+                        input_type: "number",
+                        value: "{w_mm}",
+                        on_input: move |_| {},
+                        on_change: move |value: String| match value.trim().parse::<f64>() {
+                            Ok(w) if w.is_finite() => {
+                                apply_label_size(editor, selected, note, w, length_mm);
+                            }
+                            _ => note.set(size_refusal(continuous)),
+                        },
+                    }
+                    span { class: "label-size-times", "aria-hidden": "true", "×" }
+                    if let Some(length) = length_mm {
+                        ui::field::TextField {
+                            id: "label-length",
+                            label: "Length",
+                            unit: "mm",
+                            input_type: "number",
+                            value: "{length}",
+                            on_input: move |_| {},
+                            on_change: move |value: String| match value.trim().parse::<f64>() {
+                                Ok(l) if l.is_finite() => {
+                                    apply_label_size(editor, selected, note, w_mm, Some(l));
+                                }
+                                _ => note.set(size_refusal(continuous)),
+                            },
+                        }
+                    } else {
+                        div { class: "field", role: "group", "aria-labelledby": "label-length-auto-label",
+                            span { id: "label-length-auto-label", class: "field-label", "Length" }
+                            span { id: "label-length-auto", class: "label-size-auto", "Automatic" }
+                        }
+                    }
+                }
+                div { class: "label-size-presets", role: "group", "aria-label": "Common sizes",
+                    for (key, text, width, length) in size_presets(continuous) {
+                        button {
+                            key: "{key}",
+                            r#type: "button",
+                            class: if key == current_key { "chip on" } else { "chip" },
+                            "aria-pressed": "{key == current_key}",
+                            "aria-label": "{size_name(width, length)}",
+                            onclick: move |_| apply_label_size(editor, selected, note, width, length),
+                            "{text}"
+                        }
+                    }
+                }
+                p { class: "field-hint",
+                    if continuous { "The label ends just after the last item (10 to 300 mm long). " }
+                    "A size change starts the undo history over."
+                }
+            }
+            if !note().is_empty() {
+                p { class: "field-hint error", role: "alert", "{note}" }
+            }
+            fieldset { class: "label-settings-section",
+                legend { "Printing" }
+                ui::field::TextField {
+                    id: "label-dpi",
+                    label: "Resolution",
+                    unit: "dpi",
+                    input_type: "number",
+                    value: "{dpi_now.x}",
+                    hint: dpi_hint,
+                    on_input: move |_| {},
+                    on_change: move |value: String| {
+                        if let Ok(n) = value.trim().parse::<u16>()
+                            && (72..=1200).contains(&n)
+                        {
+                            editor.write().set_dpi_choice(reyin_model::media::DpiChoice::Fixed(
+                                reyin_model::units::Dpi::square(n),
+                            ));
+                            note.set(String::new());
+                            if REMEMBER_LABEL() {
+                                remember_label(&editor.read());
+                            }
+                        } else {
+                            note.set(format!(
+                                "{}: the resolution must be 72-1200 dpi.",
+                                crate::inspector::NOT_APPLIED
+                            ));
+                        }
+                    },
+                }
+                if !follows_printer {
+                    button {
+                        r#type: "button",
+                        class: "text-button",
+                        onclick: move |_| {
+                            editor.write().set_dpi_choice(reyin_model::media::DpiChoice::UsePrinter);
+                            note.set(String::new());
+                            if REMEMBER_LABEL() {
+                                remember_label(&editor.read());
+                            }
+                        },
+                        "Follow printer"
+                    }
+                }
+                p { class: "field-hint", "{DPI_HINT}" }
+            }
+            ui::field::CheckField {
+                id: "label-remember",
+                label: "Remember these settings",
+                checked: remember,
+                hint: "Reyin starts new labels at this size; a template keeps its own size.",
+                on_toggle: move |on: bool| set_remember_label(on, &editor.read()),
+            }
+        }
+    }
+}
+
+/// Settings for the selected element (the element list lives in the Layers panel).
+/// The Inspector mount point: the Properties pane body lives in crate::inspector.
+#[component]
+pub(crate) fn ElementInspector(
+    editor: Signal<Editor>,
+    selected: Signal<Option<usize>>,
+    draft: Signal<String>,
+    view: Memo<canvas::PreviewView>,
+) -> Element {
+    // Kept for the shell contract; the Inspector's content fields own their text.
+    let _ = draft;
+    rsx! {
+        inspector::PropertiesPane { editor, selected, view }
+    }
+}
+
+// The QR payload helper is also used by the crate tests; the implementation
+// now lives with the QR inspector module.
+// Used by the crate tests; the Inspector owns the implementation.
+#[allow(unused_imports)]
+pub(crate) use inspector::qr::{qr_content, qr_fit_message, qr_payload};
+
+#[cfg(test)]
+mod app_tests {
+    use super::*;
+
+    #[test]
+    fn the_status_line_names_the_element_like_the_layers_list() {
+        let mut ed = Editor::new(test_label_document(40_000, 40_000));
+        palette::add(&mut ed, palette::Kind::Qr).expect("add");
+        let last = ed.document().elements.len() - 1;
+        let id = ed.document().elements[last].common().id.clone();
+        let text = selection_status(&ed, &[], Some(last)).expect("text");
+        assert_eq!(text, format!("QR code {id} selected"));
+        assert!(!text.contains("Element "));
+        assert_eq!(
+            selection_status(&ed, &[0, last], Some(0)).as_deref(),
+            Some("2 elements selected")
+        );
+        assert_eq!(selection_status(&ed, &[], None), None);
+    }
+
+    use reyin_editor_core::DataRecord;
+
+    #[test]
+    fn the_label_menu_body_mounts_with_labelled_fields() {
+        fn app() -> Element {
+            let editor = use_signal(|| Editor::new(test_label_document(50_000, 30_000)));
+            let selected = use_signal(|| None::<usize>);
+            rsx! { LabelSettings { editor, selected } }
+        }
+        let mut dom = VirtualDom::new(app);
+        assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn the_shell_mounts_the_header_mode_row_and_three_regions() {
+        fn app() -> Element {
+            rsx! { App {} }
+        }
+        let mut dom = VirtualDom::new(app);
+        let edits = dom.rebuild_to_vec();
+        assert!(!edits.edits.is_empty(), "the shell renders its regions");
+    }
+
+    /// Every attribute value the first render of the Design workspace sets, for
+    /// one attribute name.
+    fn design_attrs(name: &'static str) -> Vec<String> {
+        use dioxus::core::{AttributeValue, Mutation};
+        fn app() -> Element {
+            let editor = use_signal(|| Editor::new(test_label_document(50_000, 30_000)));
+            let selected = use_signal(|| None::<usize>);
+            let draft = use_signal(String::new);
+            let tab = use_signal(|| Tab::Design);
+            let print_opened = use_signal(|| false);
+            let dpi = use_signal(|| None::<u16>);
+            use_context_provider(move || PrinterDpi(dpi));
+            rsx! {
+                DesignTab {
+                    editor,
+                    selected,
+                    draft,
+                    tab,
+                    print_opened,
+                    on_browse_presets: |_| {},
+                    on_templates: |_| {},
+                }
+            }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_to_vec()
+            .edits
+            .into_iter()
+            .filter_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: n,
+                    value: AttributeValue::Text(text),
+                    ..
+                } if n == name => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_design_rail_and_toolbar_carry_home_settings_and_print() {
+        let labels = design_attrs("aria-label");
+        for name in ["Home", "Settings"] {
+            assert_eq!(labels.iter().filter(|l| *l == name).count(), 1, "{name}");
+        }
+    }
+
+    /// The whole Design screen as HTML. `panels` opens or closes the side
+    /// panels first, inside the same runtime the screen renders in (a global
+    /// signal belongs to its runtime in a test).
+    #[component]
+    fn DesignProbe(panels: Option<bool>) -> Element {
+        use_hook(move || {
+            if let Some(open) = panels {
+                crate::layout::set_viewport_for_test(1440.0);
+                if open {
+                    crate::open_panels();
+                } else {
+                    crate::close_panels();
+                }
+            }
+        });
+        let editor = use_signal(|| Editor::new(test_label_document(50_000, 30_000)));
+        let selected = use_signal(|| None::<usize>);
+        let draft = use_signal(String::new);
+        let tab = use_signal(|| Tab::Design);
+        let print_opened = use_signal(|| false);
+        let dpi = use_signal(|| None::<u16>);
+        use_context_provider(move || PrinterDpi(dpi));
+        rsx! {
+            DesignTab {
+                editor,
+                selected,
+                draft,
+                tab,
+                print_opened,
+                on_browse_presets: |_| {},
+                on_templates: |_| {},
+            }
+        }
+    }
+
+    fn design_html() -> String {
+        design_screen(None)
+    }
+
+    fn design_screen(panels: Option<bool>) -> String {
+        let mut dom = VirtualDom::new_with_props(DesignProbe, DesignProbeProps { panels });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
+    #[test]
+    fn a_remembered_fractional_size_and_a_continuous_one_are_read_back() {
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        fn app() -> Element {
+            use_hook(|| {
+                *REMEMBER_LABEL.write() = true;
+                crate::storage::write_setting(REMEMBER_WIDTH_SETTING, "40.5");
+                crate::storage::write_setting(REMEMBER_LENGTH_SETTING, "30.25");
+                crate::storage::write_setting(REMEMBER_DPI_SETTING, "300");
+                assert_eq!(
+                    remembered_label(),
+                    Some((40.5, Some(30.25), Some(300))),
+                    "fractional millimetres stay"
+                );
+                // A blank length is continuous stock, not a zero-length label.
+                crate::storage::write_setting(REMEMBER_LENGTH_SETTING, "");
+                assert_eq!(remembered_label(), Some((40.5, None, Some(300))));
+                // Values outside the editor's limits fall back to the default.
+                crate::storage::write_setting(REMEMBER_WIDTH_SETTING, "301");
+                assert_eq!(remembered_label(), None);
+                crate::storage::write_setting(REMEMBER_WIDTH_SETTING, "NaN");
+                assert_eq!(remembered_label(), None);
+                crate::storage::write_setting(REMEMBER_WIDTH_SETTING, "40.5");
+                crate::storage::write_setting(REMEMBER_LENGTH_SETTING, "1001");
+                assert_eq!(remembered_label(), None);
+                crate::storage::write_setting(REMEMBER_WIDTH_SETTING, "");
+                crate::storage::write_setting(REMEMBER_LENGTH_SETTING, "");
+                crate::storage::write_setting(REMEMBER_DPI_SETTING, "");
+                *REMEMBER_LABEL.write() = false;
+            });
+            rsx! { span { "remembered" } }
+        }
+        let mut dom = VirtualDom::new(app);
+        assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn the_label_menu_size_fields_write_through_the_one_resize_path() {
+        fn app() -> Element {
+            let editor = use_signal(|| Editor::new(test_label_document(50_000, 30_000)));
+            let selected = use_signal(|| Some(0usize));
+            let note = use_signal(String::new);
+            use_hook(move || {
+                *REMEMBER_LABEL.write() = false;
+                apply_label_size(editor, selected, note, 62.0, None);
+                let doc = editor.read().document().clone();
+                assert_eq!(doc.media.size.width.0, 62_000);
+                assert_eq!(doc.media.size.length, None);
+                assert_eq!(doc.media.kind, reyin_model::media::MediaKind::Continuous);
+                assert!(
+                    selected().is_none(),
+                    "resizing clears an element selection that no longer matches"
+                );
+                assert!(note().is_empty());
+                // A refused value keeps the label and says why.
+                apply_label_size(editor, selected, note, 400.0, None);
+                assert!(note().contains("5-300 mm"), "{}", note());
+                assert_eq!(editor.read().document().media.size.width.0, 62_000);
+            });
+            rsx! { span { "size" } }
+        }
+        let mut dom = VirtualDom::new(app);
+        assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn a_fresh_install_starts_with_the_panels_collapsed() {
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::storage::write_setting(crate::PANELS_SETTING, "");
+        crate::storage::write_setting("rail-open", "");
+        fn app() -> Element {
+            use_hook(|| {
+                assert!(
+                    !crate::panels_default_from_storage(),
+                    "no setting means off"
+                );
+                assert!(!crate::panels_open(), "Design starts canvas-first");
+                assert!(!crate::shell::RAIL_OPEN(), "the left panel stack is closed");
+                // Leave the stored default as the app starts it.
+                crate::storage::write_setting(crate::PANELS_SETTING, "0");
+            });
+            rsx! { span { "fresh" } }
+        }
+        let mut dom = VirtualDom::new(app);
+        assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn either_right_pin_opens_only_its_card_with_the_workspace_default_off() {
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        fn app() -> Element {
+            use_hook(|| {
+                storage::write_setting(PANELS_SETTING, "0");
+                for (element, layers) in [(true, false), (false, true), (false, false)] {
+                    storage::write_setting("element-properties", if element { "1" } else { "0" });
+                    storage::write_setting("layers-card", if layers { "1" } else { "0" });
+                    reload_panels_from_settings();
+                    assert_eq!(panels_open(), element || layers);
+                    assert_eq!(shell::ELEMENT_OPEN(), element);
+                    assert_eq!(shell::LAYERS_OPEN(), layers);
+                }
+            });
+            rsx! { span { "panels" } }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+    }
+
+    #[test]
+    fn opening_and_closing_the_right_stack_does_not_show_the_left_details() {
+        fn app() -> Element {
+            use_hook(|| {
+                *crate::shell::RAIL_OPEN.write() = false;
+                crate::open_panels();
+                assert!(crate::panels_open());
+                assert!(!crate::shell::RAIL_OPEN());
+                crate::close_panels();
+                assert!(!crate::panels_open());
+                assert!(!crate::shell::RAIL_OPEN());
+            });
+            rsx! { span { "panels" } }
+        }
+        let mut dom = VirtualDom::new(app);
+        assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn inserting_an_element_keeps_the_right_dock_collapsed() {
+        fn app() -> Element {
+            let editor = use_signal(|| Editor::new(test_label_document(50_000, 30_000)));
+            let selected = use_signal(|| None::<usize>);
+            use_hook(move || {
+                crate::close_panels();
+                *crate::canvas::selection::SELECTION.write() =
+                    crate::canvas::selection::Selection::default();
+                crate::palette::insert(editor, selected, crate::palette::Kind::Text);
+                assert!(selected().is_some(), "the new element is selected");
+                assert!(!crate::panels_open(), "the right dock stays collapsed");
+            });
+            rsx! { span { "insert" } }
+        }
+        let mut dom = VirtualDom::new(app);
+        assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn the_label_size_and_dpi_are_in_the_toolbar_and_not_the_rail() {
+        let html = design_html();
+        for needed in [
+            "label-menu",
+            "label-button",
+            "50 × 30 mm · 203 dpi",
+            "label-width",
+            "label-dpi",
+        ] {
+            assert!(html.contains(needed), "missing {needed}");
+        }
+        // One entry point: the rail no longer has a Label flyout.
+        assert!(
+            !html.contains("rail-panel-label"),
+            "the rail keeps no Label tool"
+        );
+    }
+
+    #[test]
+    fn a_double_click_reveal_opens_element_properties_at_the_content_section() {
+        fn app() -> Element {
+            use_hook(|| {
+                crate::layout::set_viewport_for_test(1440.0);
+                crate::close_panels();
+                crate::fold::set_open("insp-barcode", false);
+                crate::reveal_element_properties(Some("insp-barcode"));
+                assert!(crate::panels_open(), "the collapsed stack is shown");
+                assert!(shell::ELEMENT_OPEN(), "Element Properties is open");
+                assert!(
+                    crate::fold::is_open("insp-barcode"),
+                    "the content section is unfolded"
+                );
+                // Leave the shared state as the next test expects it.
+                crate::fold::set_open("insp-barcode", true);
+                crate::close_panels();
+            });
+            rsx! { span { "reveal" } }
+        }
+        let mut dom = VirtualDom::new(app);
+        assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn the_right_dock_starts_collapsed_until_asked() {
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let closed = design_screen(Some(false));
+        assert!(
+            !closed.contains("class=\"right-stack dock-slot-right\""),
+            "no dock column"
+        );
+        assert!(
+            closed.contains("panels-closed"),
+            "the canvas takes the dock width"
+        );
+        assert!(closed.contains("panels-trigger"), "the way back stays");
+        assert!(closed.contains("Expand right dock"));
+        assert!(closed.contains("aria-expanded=\"false\""));
+        let (_, menu) = closed
+            .split_once("id=\"design-panels-choices\"")
+            .expect("Panels menu");
+        for label in ["Element Properties", "Layers"] {
+            assert!(
+                menu.contains(&format!(">{label}</button>")),
+                "missing {label}"
+            );
+        }
+        assert!(!menu.contains(">Inspector</button>"));
+        assert!(closed.contains("design-toolbar-section toolbar-output"));
+        assert!(!closed.contains(">Print output<"));
+        let opened = design_screen(Some(true));
+        assert!(
+            opened.contains("class=\"right-stack dock-slot-right\""),
+            "the right dock shows"
+        );
+        assert!(!opened.contains("panels-closed"));
+        assert!(opened.contains("Hide right panels"));
+        assert!(opened.contains("Collapse right dock"));
+        assert!(opened.contains("aria-controls=\"right-design-dock\""));
+        assert!(opened.contains("element-properties-body"));
+        assert!(opened.contains("Select an element to edit its properties."));
+    }
+
+    #[test]
+    fn the_top_row_controls_are_gone_and_every_printing_screen_has_the_toolbar() {
+        let src = include_str!("lib.rs");
+        let app_src = &src[..src.find("mod app_tests").expect("tests")];
+        for gone in [
+            concat!("mode", "-row"),
+            concat!("class: \"", "brand", "\""),
+            concat!("\"Templates and ", "modes\""),
+        ] {
+            assert!(
+                !app_src.contains(gone),
+                "{gone} must not be in the app shell"
+            );
+        }
+        // Design keeps Home in the rail; the other screens retain their own toolbar.
+        assert!(!app_src.contains("app_toolbar::HomeButton {"));
+        assert_eq!(app_src.matches("app_toolbar::ScreenToolbar").count(), 2);
+        assert_eq!(app_src.matches("app_toolbar::ToolbarEnd").count(), 1);
+    }
+
+    #[test]
+    fn each_insert_control_exists_once_in_the_design_workspace() {
+        // The tool rail is the one insert surface (UI-09); the Insert menu lives
+        // in the header. No toolbar copy, no Elements card.
+        let labels = design_attrs("aria-label");
+        // Rectangle, Ellipse and Line are one "Shapes" rail control that opens
+        // a flyout; the flyout buttons exist only while it is open.
+        let shapes = labels.iter().filter(|label| *label == "Shapes").count();
+        assert_eq!(shapes, 1, "the Shapes rail control must appear once");
+        for (kind, name, slug) in palette::KINDS {
+            if matches!(
+                kind,
+                palette::Kind::Rect | palette::Kind::Ellipse | palette::Kind::Line
+            ) {
+                continue;
+            }
+            let count = labels.iter().filter(|label| label == &name).count();
+            assert_eq!(count, 1, "{name} must appear once, found {count}");
+            let ids = design_attrs("id");
+            let insert_ids = ids.iter().filter(|id| id.ends_with(slug)).count();
+            assert_eq!(insert_ids, 1, "{slug} has one insert control id: {ids:?}");
+        }
+        assert!(
+            !labels.iter().any(|label| label == "Add element"),
+            "the old add-element toolbar group is gone"
+        );
+    }
+
+    #[test]
+    fn the_sample_label_draws_without_the_user_touching_anything() {
+        // Regression: a required variable with no default left the canvas empty.
+        let ed = Editor::new(sample_document());
+        let resolved = ed.resolve(&DataRecord::new()).expect("sample resolves");
+        assert!(preview_png(&resolved).is_ok());
+    }
+
+    #[test]
+    fn the_test_label_draws_at_common_roll_sizes() {
+        for (w, l) in [
+            (40_000, 30_000),
+            (62_000, 29_000),
+            (100_000, 150_000),
+            (12_000, 16_000),
+        ] {
+            let ed = Editor::new(test_label_document(w, l.max(16_000)));
+            let resolved = ed.resolve(&DataRecord::new()).expect("resolves");
+            assert!(preview_png(&resolved).is_ok(), "{w}x{l}");
+        }
+    }
+
+    #[test]
+    fn resizing_keeps_elements_and_rejects_nonsense() {
+        let ed = Editor::new(sample_document());
+        let bigger = resized(&ed, 62.0, 29.0).expect("valid size");
+        assert_eq!(bigger.document().elements.len(), 1);
+        assert_eq!(bigger.document().media.size.width.0, 62_000);
+        for (w, l) in [
+            (0.0, 10.0),
+            (10.0, 0.0),
+            (-5.0, 10.0),
+            (1000.0, 10.0),
+            (f64::NAN, 10.0),
+        ] {
+            assert!(resized(&ed, w, l).is_none(), "{w}x{l}");
+        }
+    }
+
+    #[test]
+    fn pasting_long_content_grows_the_qr_and_says_so() {
+        let mut ed = Editor::new(test_label_document(100_000, 150_000));
+        let i = palette::add(&mut ed, palette::Kind::Qr).expect("added");
+        let long = "x".repeat(1200);
+        let r = ed.update_qr(i, qr_payload(&long), None, None);
+        assert!(
+            qr_fit_message(&r).contains("mm square"),
+            "{}",
+            qr_fit_message(&r)
+        );
+        let mut small = Editor::new(test_label_document(30_000, 30_000));
+        let i = palette::add(&mut small, palette::Kind::Qr).expect("added");
+        let r = small.update_qr(i, qr_payload(&long), None, None);
+        assert!(qr_fit_message(&r).starts_with("Not applied"));
+        assert!(
+            small.resolve(&DataRecord::new()).is_ok(),
+            "label unchanged and drawable"
+        );
+    }
+
+    #[test]
+    fn a_dense_or_low_ecc_qr_reports_the_renderers_warnings() {
+        use reyin_render::LayoutWarning;
+        let warnings_of = |ed: &Editor| {
+            render_preview(&ed.resolve(&DataRecord::new()).expect("resolves"))
+                .expect("renders")
+                .warnings
+        };
+        let mut ed = Editor::new(test_label_document(100_000, 150_000));
+        let i = palette::add(&mut ed, palette::Kind::Qr).expect("added");
+        let payload = qr_payload(&"z".repeat(1700));
+        ed.update_qr(i, payload, Some(reyin_model::label::Ecc::L), None)
+            .expect("fits");
+        let id = ed.document().elements[i].common().id.clone();
+        let texts = qr_panel::qr_warning_texts(&warnings_of(&ed), &id, reyin_model::label::Ecc::L);
+        assert!(
+            texts.iter().any(|t| t.contains("weakest")),
+            "ECC L is flagged: {texts:?}"
+        );
+        // A plain short code at M carries no warning.
+        let mut blank = test_label_document(100_000, 150_000);
+        blank.elements.clear();
+        let mut plain = Editor::new(blank);
+        palette::add(&mut plain, palette::Kind::Qr).expect("added");
+        let w = warnings_of(&plain);
+        assert!(
+            !w.iter().any(|w| matches!(
+                w,
+                LayoutWarning::QrLowErrorCorrection { .. } | LayoutWarning::QrDense { .. }
+            )),
+            "{w:?}"
+        );
+    }
+
+    #[test]
+    fn the_label_is_drawn_at_the_printer_resolution_unless_it_fixes_its_own() {
+        let ed = Editor::new(test_label_document(50_000, 30_000));
+        let size_at = |ed: &Editor, printer: Option<u16>| {
+            let p = render_preview(&resolve_at(ed, printer).expect("resolves")).expect("draws");
+            (p.page_width, p.dpi.x)
+        };
+        let (w203, d203) = size_at(&ed, None);
+        let (w300, d300) = size_at(&ed, Some(300));
+        assert_eq!((d203, d300), (203, 300));
+        assert!(w300 > w203, "more dots for the same millimetres");
+        let mut fixed = Editor::new(test_label_document(50_000, 30_000));
+        fixed.set_dpi_choice(reyin_model::media::DpiChoice::Fixed(
+            reyin_model::units::Dpi::square(600),
+        ));
+        assert_eq!(size_at(&fixed, Some(300)).1, 600);
+        #[cfg(feature = "desktop")]
+        assert_eq!(print_tab::printer_dpi_of("sim"), None);
+    }
+
+    #[test]
+    fn qr_payload_picks_url_or_text() {
+        assert_eq!(
+            qr_payload(" https://a.example/x ").expect("url")["format"],
+            "url"
+        );
+        assert_eq!(
+            qr_payload("HTTPS://A.EXAMPLE").expect("url")["format"],
+            "url"
+        );
+        assert_eq!(qr_payload("hello world").expect("text")["format"], "text");
+        assert_eq!(qr_payload(""), None);
+        assert_eq!(qr_payload("   "), None);
+        assert_eq!(qr_payload("https://"), None);
+        let round = |t: &str| qr_content(&qr_payload(t).expect("payload"));
+        assert_eq!(
+            round("https://a.example").as_deref(),
+            Some("https://a.example")
+        );
+        assert_eq!(round("hello").as_deref(), Some("hello"));
+        assert_eq!(
+            qr_content(&serde_json::json!({"format": "wifi", "ssid": "x"})),
+            None
+        );
+    }
+
+    #[test]
+    fn a_qr_element_draws_dark_modules_and_follows_its_content() {
+        use reyin_editor_core::{Command, ElementPatch};
+        let png_of = |ed: &Editor| {
+            preview_png(&ed.resolve(&DataRecord::new()).expect("resolves")).expect("renders")
+        };
+        let mut ed = Editor::new(test_label_document(40_000, 40_000));
+        let before = png_of(&ed);
+        ed.apply(Command::AddElement {
+            element: palette::new_element(palette::Kind::Qr, 40_000, 40_000, "qr"),
+            index: 0,
+        })
+        .expect("add qr");
+        let with_qr = png_of(&ed);
+        assert_ne!(before, with_qr, "the QR code must change the picture");
+        ed.apply(Command::PatchElement {
+            index: 0,
+            patch: ElementPatch::QrPayload {
+                payload: qr_payload("a different message entirely").expect("payload"),
+            },
+        })
+        .expect("patch qr");
+        assert_ne!(with_qr, png_of(&ed), "new content must change the code");
+    }
+
+    #[test]
+    fn resizing_keeps_variable_values() {
+        use reyin_editor_core::Command;
+        let mut ed = Editor::new(sample_document());
+        ed.apply(Command::SetVariable {
+            name: "name".into(),
+            value: Some(serde_json::json!("Ana")),
+        })
+        .expect("set");
+        let bigger = resized(&ed, 50.0, 30.0).expect("valid");
+        assert_eq!(
+            bigger.variables().get("name"),
+            Some(&serde_json::json!("Ana"))
+        );
+    }
+
+    #[test]
+    fn fit_shrinks_big_labels_and_never_enlarges() {
+        // 150 x 150 mm is about 1199 px at 203 dpi: it must shrink to fit.
+        let z = zoom_factor(0, 150.0, 150.0, (640.0, 480.0), 100);
+        assert!((0.1..0.5).contains(&z), "{z}");
+        assert!(150.0 / 25.4 * 203.0 * z <= 480.5);
+        // A small label grows to the workspace, up to the cap.
+        let grown = zoom_factor(0, 25.0, 25.0, (900.0, 700.0), 100);
+        assert!(grown > 3.0 && grown <= ZOOM_FIT_CAP, "{grown}");
+        assert_eq!(
+            zoom_factor(0, 5.0, 5.0, (4000.0, 3000.0), 100),
+            ZOOM_FIT_CAP
+        );
+        // A narrower workspace shrinks further.
+        assert!(
+            zoom_factor(0, 150.0, 40.0, (400.0, 480.0), 100)
+                < zoom_factor(0, 150.0, 40.0, (640.0, 480.0), 100)
+        );
+        // Explicit percentages are honoured; nonsense input stays in range.
+        assert_eq!(zoom_factor(50, 150.0, 150.0, (640.0, 480.0), 100), 0.5);
+        assert!((0.1..=ZOOM_FIT_CAP).contains(&zoom_factor(0, 0.0, 0.0, (640.0, 480.0), 100)));
+        // Actual size is true millimetres and follows the interface scale.
+        let actual = zoom_factor(ZOOM_ACTUAL, 40.0, 30.0, (640.0, 480.0), 100);
+        assert!((actual * f64::from(canvas::PREVIEW_DPI) / 96.0 - 1.0).abs() < 1e-9);
+        assert!(zoom_factor(ZOOM_ACTUAL, 40.0, 30.0, (640.0, 480.0), 150) < actual);
+        assert_eq!(zoom_label(0, 5.4), "Fit \u{b7} 540%");
+        assert_eq!(zoom_label(75, 0.75), "75%");
+    }
+
+    #[test]
+    fn the_alignment_and_qr_test_presets_draw() {
+        for p in reyin_editor_core::library::builtin_presets()
+            .iter()
+            .filter(|p| p.id.starts_with("alignment:") || p.id.starts_with("qr-test:1000-m"))
+        {
+            let ed = Editor::new(p.document.clone());
+            let resolved = ed
+                .resolve(&p.sample)
+                .unwrap_or_else(|e| panic!("{}: {e}", p.id));
+            preview_png(&resolved).unwrap_or_else(|e| panic!("{}: {e}", p.id));
+        }
+    }
+}

@@ -1,0 +1,10 @@
+# Native build output (addon and CLI staging; generated/*.d.ts are committed).
+native/
+# Packaged tarballs and platform package staging.
+dist/
+*.tgz
+# Node.js dependencies.
+node_modules/
+package-lock.json.tmp
+# TypeScript incremental state.
+*.tsbuildinfo

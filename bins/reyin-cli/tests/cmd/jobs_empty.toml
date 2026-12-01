@@ -1,0 +1,6 @@
+# jobs --json is an empty array before any print.
+bin.name = "reyin"
+args = ["--sim", "--data-dir", "./data", "--json", "jobs", "--all"]
+
+[fs]
+sandbox = true

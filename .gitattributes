@@ -1,0 +1,8 @@
+# Fixture bytes are hash-checked; never convert line endings on checkout.
+tests/fixtures/** -text
+
+# Resolved JSON goldens compare exact serialized text on every platform.
+crates/reyin-templates/tests/golden/*.resolved.json text eol=lf
+
+# Flow format conformance vectors are byte-exact (BOM, bad UTF-8 and trailing-data cases).
+crates/reyin-flow/tests/vectors/** -text

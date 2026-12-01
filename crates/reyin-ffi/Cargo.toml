@@ -1,0 +1,39 @@
+[package]
+name = "reyin-ffi"
+description = "C ABI for Reyin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+runtime = ["dep:reyin", "dep:time"]
+system = ["runtime", "reyin/usb", "reyin/bluetooth", "reyin/tcp"]
+sim = ["runtime", "reyin/sim"]
+host-ble = ["runtime", "dep:uuid", "dep:futures-core", "dep:tokio", "dep:async-trait", "dep:reyin-transport-ble"]
+# Opt-in: render PDFs in the hardened worker child (the caller passes its command).
+pdf-worker = ["runtime", "reyin/pdf-worker"]
+
+[dependencies]
+reyin-model.workspace = true
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+time = { version = "0.3", optional = true, features = ["formatting", "parsing"] }
+uuid = { version = "1", optional = true }
+futures-core = { version = "0.3", optional = true }
+tokio = { version = "1", optional = true, default-features = false, features = ["rt", "time", "macros"] }
+async-trait = { version = "0.1", optional = true }
+reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.1", optional = true }
+reyin = { path = "../reyin", version = "0.1.0-alpha.1", optional = true, default-features = false, features = ["blocking", "drivers-all", "formats", "render", "pdf", "templates", "qr"] }
+
+[dev-dependencies]
+reyin-fixtures.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

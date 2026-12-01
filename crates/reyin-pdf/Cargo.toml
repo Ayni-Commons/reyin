@@ -1,0 +1,73 @@
+[package]
+name = "reyin-pdf"
+description = "PDF rendering for Reyin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["hayro"]
+# Google PDFium backend (dynamically loading the pinned binary fetched by
+# build.rs, a library from $REYIN_PDFIUM_PATH, or the system library search
+# path).
+pdfium = []
+# Apple system backend: CoreGraphics `CGPDFDocument` (macOS, iOS). Hand-written
+# C FFI, no extra dependencies. Deprecated by Apple in macOS 15.4 / iOS 18.4 in
+# favour of PDFKit but fully functional.
+system-apple = []
+# Android system backend: `android.graphics.pdf.PdfRenderer` through JNI.
+# Requires a `jni::JavaVM` handle and a writable cache directory from the host
+# app. Only compiled for Android targets.
+system-android = ["dep:jni"]
+# Worker-process isolation: render PDFs in a short-lived child process that
+# speaks the length-prefixed protocol in `worker`. Provides `WorkerBackend`
+# (client) and `worker::run` (child side, used by the `reyin-pdf-worker` bin
+# and later by `reyind --pdf-worker`).
+worker = []
+# Pure-Rust PDF renderer (`hayro`), memory-safe. The default backend since the
+# owner's 2026-11-07 decision; PDFium is an opt-in fallback.
+hayro = ["dep:hayro"]
+
+[[bin]]
+name = "reyin-pdf-worker"
+path = "src/bin/reyin-pdf-worker.rs"
+required-features = ["worker", "pdfium"]
+
+[dependencies]
+reyin-model = { workspace = true }
+reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.1" }
+bytes = "1"
+libloading = "0.9"
+tracing = "0.1"
+# OS process controls (rlimits, process-group kill) for the worker hardening.
+libc = "0.2"
+
+# Direct FFI to the PDFium C API (`fpdfview.h` subset) instead of the
+# `pdfium-render` crate: pdfium-render depends on `chrono`, which the
+# workspace bans (deny.toml).
+
+# Pinned to 0.21: 0.22 rewrote the Env API (callback-based attachments) and
+# this backend is written against the 0.21 surface. Checked only on Android
+# targets (`cargo check --target aarch64-linux-android --features
+# system-android`); bumping the pin means migrating these call sites.
+jni = { version = "0.21", optional = true }
+
+# Pure-Rust PDF renderer, pinned exact (pre-1.0; bump + re-bless goldens).
+hayro = { version = "=0.9.0", optional = true }
+
+[build-dependencies]
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+toml = "0.9"
+
+[dev-dependencies]
+reyin-fixtures = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+toml = "0.9"

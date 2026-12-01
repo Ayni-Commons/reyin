@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "food-prep",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 25000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "item",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Item",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "batch",
+      "kind": {
+        "type": "counter",
+        "start": 1,
+        "step": 1,
+        "pad": 4
+      },
+      "label": "Batch",
+      "required": false,
+      "default": null
+    },
+    {
+      "key": "prepped",
+      "kind": {
+        "type": "date",
+        "rule": "now"
+      },
+      "label": "Prepped",
+      "required": false,
+      "default": null
+    },
+    {
+      "key": "use_by",
+      "kind": {
+        "type": "date",
+        "rule": null
+      },
+      "label": "Use by",
+      "required": true,
+      "default": null
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "item-line",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 45000,
+        "h": 8000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Chicken stock",
+      "font": null,
+      "sizePt": 11.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "dates-line",
+      "frame": {
+        "x": 2540,
+        "y": 11000,
+        "w": 45000,
+        "h": 6000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Prepped 01 Jan 00:00 — use by 04 Nov 2026",
+      "font": null,
+      "sizePt": 8.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "batch-line",
+      "frame": {
+        "x": 2540,
+        "y": 17500,
+        "w": 45000,
+        "h": 5000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Batch 0001",
+      "font": null,
+      "sizePt": 8.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    }
+  ],
+  "printDefaults": {
+    "labelMode": null,
+    "tearOffset": null,
+    "mediaTracking": null,
+    "mediaTopOffset": null,
+    "mediaLeftOffset": null,
+    "darknessPct": null,
+    "resolution": null,
+    "roll": null,
+    "speedIpsX10": null,
+    "mediaSize": null,
+    "printMethod": null,
+    "copies": null,
+    "cutEvery": null,
+    "dither": null,
+    "scaling": null,
+    "orientation": null
+  },
+  "lengthMode": {
+    "mode": "fixed"
+  },
+  "repeat": null,
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

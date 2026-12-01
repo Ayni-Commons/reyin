@@ -1,0 +1,24 @@
+[package]
+name = "reyin-driver-tspl"
+description = "TSPL/TSPL2 driver for Reyin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+reyin-model = { workspace = true }
+
+bytes = "1"
+serde_json = "1"
+
+[dev-dependencies]
+reyin-model = { workspace = true, features = ["testing"] }
+reyin-fixtures = { workspace = true }
+reyin-sim = { version = "0.1.0-alpha.1", path = "../reyin-sim" }
+reyin-profiles = { version = "0.1.0-alpha.1", path = "../reyin-profiles" }
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "time"] }

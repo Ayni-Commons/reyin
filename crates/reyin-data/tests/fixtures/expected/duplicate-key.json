@@ -1,0 +1,61 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "empty",
+            "text": ""
+          }
+        ],
+        "hidden": false,
+        "issues": [
+          {
+            "code": "E-JSON-DUPLICATE-KEY",
+            "count": 1,
+            "location": "row 1 (line 1)",
+            "severity": "error",
+            "text": "sku"
+          }
+        ],
+        "origin": {
+          "index": 0,
+          "line": 1,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "C-300"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 1,
+          "line": 2,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 48,
+      "encoding": "utf-8",
+      "format": "json",
+      "name": null,
+      "sha256": "b49da6606712f7947858862e3d24659e8dbf33f4394907585683aa813f1cc906",
+      "sheet": null
+    }
+  }
+}

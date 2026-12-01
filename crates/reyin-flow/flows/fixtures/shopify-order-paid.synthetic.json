@@ -1,0 +1,22 @@
+{
+  "synthetic": true,
+  "note": "Invented data for tests and the guide. Not a recording of any platform; no conformance with a platform is claimed.",
+  "source": "shop",
+  "topic": "orders/paid",
+  "delivery_id": "syn-delivery-0001",
+  "business_key": "9001",
+  "version": 1700000000,
+  "payload": {
+    "id": 9001,
+    "name": "#SYN-9001",
+    "financial_status": "paid",
+    "updated_at": "2023-11-14T22:13:20Z",
+    "shipping_address": {
+      "name": "Sample Recipient",
+      "address1": "1 Example Street",
+      "city": "Exampleville",
+      "zip": "00000",
+      "country_code": "ZZ"
+    }
+  }
+}

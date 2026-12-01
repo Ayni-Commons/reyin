@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "food-retail-br",
+  "media": {
+    "size": {
+      "width": 100000,
+      "length": 50000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "product",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Produto",
+      "required": true
+    },
+    {
+      "key": "net_weight",
+      "kind": {
+        "type": "text",
+        "maxLen": 20
+      },
+      "label": "Conteúdo líquido",
+      "required": true
+    },
+    {
+      "key": "ingredients",
+      "kind": {
+        "type": "multiline",
+        "maxLen": 300
+      },
+      "label": "Ingredientes",
+      "required": true
+    },
+    {
+      "key": "allergens",
+      "kind": {
+        "type": "text",
+        "maxLen": 120
+      },
+      "label": "Alérgenos",
+      "required": false
+    },
+    {
+      "key": "lot",
+      "kind": {
+        "type": "text",
+        "maxLen": 20
+      },
+      "label": "Lote",
+      "required": true
+    },
+    {
+      "key": "validade",
+      "kind": {
+        "type": "date"
+      },
+      "label": "Validade",
+      "required": true
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "product-line",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 95000,
+        "h": 8000
+      },
+      "text": "{{product}}",
+      "sizePt": 12,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "weight-line",
+      "frame": {
+        "x": 2540,
+        "y": 11000,
+        "w": 95000,
+        "h": 6000
+      },
+      "text": "Cont. líq. {{net_weight}}",
+      "sizePt": 9,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "ingredients-block",
+      "frame": {
+        "x": 2540,
+        "y": 18000,
+        "w": 95000,
+        "h": 20000
+      },
+      "text": "Ingredientes: {{ingredients}}",
+      "sizePt": 7,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "allergen-line",
+      "frame": {
+        "x": 2540,
+        "y": 38500,
+        "w": 95000,
+        "h": 5000
+      },
+      "printIf": "allergens",
+      "text": "Alérgenos: {{allergens}}",
+      "sizePt": 8,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "lot-line",
+      "frame": {
+        "x": 2540,
+        "y": 44000,
+        "w": 70000,
+        "h": 4000
+      },
+      "text": "Lote {{lot}} — validade {{date validade \"dd/MM/yyyy\"}}",
+      "sizePt": 7,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

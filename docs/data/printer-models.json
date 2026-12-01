@@ -1,0 +1,323 @@
+{
+  "schema_version": 1,
+  "research_date": "2026-11-14",
+  "selection_basis": "Initial batch follows the seven named built-in device profiles, not a measured popularity ranking. Broad common-model coverage is still being researched.",
+  "models": [
+    {
+      "model_id": "brother-ql-820nwb",
+      "profile_id": "brother-ql-820nwb",
+      "spec_status": "manufacturer_documented",
+      "source_url": "https://support.brother.com/g/b/spec.aspx?c=us&lang=en&prod=lpql820nwbeus",
+      "checked_at": "2026-11-12",
+      "documented_capabilities": "300\u00d7300 dpi standard, 300\u00d7600 high resolution; 58 mm maximum printing width; USB, Wi-Fi, LAN and Bluetooth Classic documented.",
+      "limitations": "Vendor describes both QL-820NWB and NWBc; connection differences are listed separately. Current profile includes 720 head dots; do not equate head width with printable width.",
+      "reyin_hardware_status": "not_recorded",
+      "brand": "Brother",
+      "model": "QL-820NWB",
+      "identification": {
+        "confidence": "documented-usb-id",
+        "usb": [
+          {
+            "vid": "0x04F9",
+            "pid": "0x209D",
+            "product_regex": null,
+            "manufacturer_regex": null,
+            "serial_present": null,
+            "evidence": "USB ID Repository/rxtx name 04f9:209d as QL-820NWB Label Printer.",
+            "source_urls": [
+              "https://rxtx.org/device/04f9-209d-ql-820nwb-label-printer"
+            ]
+          }
+        ],
+        "ieee1284": {
+          "mfg": "Brother",
+          "mdl": null,
+          "cmd": null,
+          "cls": null,
+          "serial_present": null
+        },
+        "bluetooth": {
+          "names": [],
+          "ble_services": [],
+          "classic_spp": true,
+          "pairing_pin_observed": null
+        },
+        "serial": {
+          "usb_descriptor": "varies",
+          "ieee1284_sn": "optional",
+          "notes": "Serial is a unit identifier, not a model key."
+        }
+      }
+    },
+    {
+      "model_id": "dymo-labelwriter-450",
+      "profile_id": "dymo-lw450",
+      "spec_status": "research_pending",
+      "source_url": null,
+      "checked_at": "2026-11-12",
+      "documented_capabilities": "No newly validated manufacturer capability claim in this batch.",
+      "limitations": "Built-in profile exists; profile data is not human hardware acceptance. Do not assume 450 Turbo/Twin Turbo/Duo or 550 equivalence.",
+      "reyin_hardware_status": "not_recorded",
+      "brand": "DYMO",
+      "model": "LW450",
+      "identification": {
+        "confidence": "documented-usb-id",
+        "usb": [
+          {
+            "vid": "0x0922",
+            "pid": "0x0020",
+            "product_regex": null,
+            "manufacturer_regex": null,
+            "serial_present": null,
+            "evidence": "USB ID Repository names 0922:0020 LabelWriter 450; DYMO documents VID 0922 and printer-class USB.",
+            "source_urls": [
+              "https://usb-ids.gowdy.us/read/UD/0922",
+              "https://download.dymo.com/UserManuals/labelwriter%20user%20guides/LWSE450_Tech_Ref/Content/USB%20Specifications.htm"
+            ]
+          }
+        ],
+        "ieee1284": {
+          "mfg": "DYMO",
+          "mdl": null,
+          "cmd": null,
+          "cls": "PRINTER",
+          "serial_present": null
+        },
+        "bluetooth": {
+          "names": [],
+          "ble_services": [],
+          "classic_spp": false,
+          "pairing_pin_observed": null
+        },
+        "serial": {
+          "usb_descriptor": "varies",
+          "ieee1284_sn": "optional",
+          "notes": "Wired USB model."
+        }
+      }
+    },
+    {
+      "model_id": "niimbot-b1",
+      "profile_id": "niimbot-b1",
+      "spec_status": "manufacturer_documented",
+      "source_url": "https://www.niimbot.com/us/products/niimbot-b1-thermal-jewelry-label-printer",
+      "checked_at": "2026-11-12",
+      "documented_capabilities": "Manufacturer markets the B1 as a 203 dpi thermal label printer.",
+      "limitations": "Vendor documentation does not verify the Reyin protocol implementation or identify another device sharing a Bluetooth name. B1 Pro is a separate variant.",
+      "reyin_hardware_status": "not_recorded",
+      "brand": "Niimbot",
+      "model": "B1",
+      "identification": {
+        "confidence": "open-source-supported",
+        "usb": [],
+        "ieee1284": {
+          "mfg": null,
+          "mdl": null,
+          "cmd": null,
+          "cls": null,
+          "serial_present": null
+        },
+        "bluetooth": {
+          "names": [
+            "B1"
+          ],
+          "ble_services": [
+            "e7810a71-73ae-499d-8c15-faa9aef0c3f2"
+          ],
+          "classic_spp": false,
+          "pairing_pin_observed": null
+        },
+        "serial": {
+          "usb_descriptor": "not applicable",
+          "ieee1284_sn": "not applicable",
+          "notes": "BLE service family; model claims need device-name evidence."
+        }
+      }
+    },
+    {
+      "model_id": "phomemo-m110",
+      "profile_id": "phomemo-m110",
+      "spec_status": "source_excerpt_only",
+      "source_url": "https://phomemo.com/en-gb/pages/phomemo-m110-overview",
+      "checked_at": "2026-11-12",
+      "documented_capabilities": "Manufacturer overview identifies the M110 as a Bluetooth label printer; a search excerpt lists 203 dpi.",
+      "limitations": "The 203 dpi specification was available in a search excerpt, not the fetched page text. Full specification recheck pending. No command-language or USB/BLE identifier inference.",
+      "reyin_hardware_status": "not_recorded",
+      "brand": "Phomemo",
+      "model": "M110",
+      "identification": {
+        "confidence": "open-source-supported",
+        "usb": [],
+        "ieee1284": {
+          "mfg": null,
+          "mdl": null,
+          "cmd": null,
+          "cls": null,
+          "serial_present": null
+        },
+        "bluetooth": {
+          "names": [
+            "M110"
+          ],
+          "ble_services": [
+            "0000ff00-0000-1000-8000-00805f9b34fb"
+          ],
+          "classic_spp": false,
+          "pairing_pin_observed": null
+        },
+        "serial": {
+          "usb_descriptor": "not applicable",
+          "ieee1284_sn": "not applicable",
+          "notes": "FF00 is shared by several brands; do not select M110 from the service alone."
+        }
+      }
+    },
+    {
+      "model_id": "tsc-te210-203",
+      "profile_id": "tsc-te210-203",
+      "spec_status": "manufacturer_documented",
+      "source_url": "https://emea.tscprinters.com/en/product-comparison?skus=TE210%7C%7CTE300",
+      "checked_at": "2026-11-12",
+      "documented_capabilities": "TE210 is the 203 dpi model; manufacturer lists TSPL-EZD.",
+      "limitations": "TE300/TE310 are separate 300 dpi variants. Profile limits below describe current Reyin data, not every vendor capability.",
+      "reyin_hardware_status": "not_recorded",
+      "brand": "TSC",
+      "model": "TE210",
+      "identification": {
+        "confidence": "existing-profile",
+        "usb": [],
+        "ieee1284": {
+          "mfg": null,
+          "mdl": null,
+          "cmd": [
+            "TSPL"
+          ],
+          "cls": null,
+          "serial_present": null
+        },
+        "bluetooth": {
+          "names": [
+            "^TE210"
+          ],
+          "ble_services": [],
+          "classic_spp": null,
+          "pairing_pin_observed": null
+        },
+        "serial": {
+          "usb_descriptor": "unknown",
+          "ieee1284_sn": "optional",
+          "notes": "Bluetooth name is a hint only."
+        }
+      }
+    },
+    {
+      "model_id": "zebra-gk420d-203",
+      "profile_id": "zebra-gk420d-203",
+      "spec_status": "source_excerpt_only",
+      "source_url": "https://docs.zebra.com/us/en/printers/desktop/gk420d-desktop-printer-user-guide/c-gk420d-ug-introduction/c-gk420d-ug-gk-series-thermal-printers.html",
+      "checked_at": "2026-11-12",
+      "documented_capabilities": "Official manual search excerpt describes203 dpi direct thermal printing.",
+      "limitations": "Direct page fetch returned406 during research; full source recheck pending. Do not infer every connection option.",
+      "reyin_hardware_status": "not_recorded",
+      "brand": "Zebra",
+      "model": "GK420d",
+      "identification": {
+        "confidence": "documented-usb-id",
+        "usb": [
+          {
+            "vid": "0x0A5F",
+            "pid": "0x0062",
+            "product_regex": null,
+            "manufacturer_regex": null,
+            "serial_present": null,
+            "evidence": "USB ID Repository and rxtx name 0a5f:0062 as GK420d Label Printer.",
+            "source_urls": [
+              "https://usb-ids.gowdy.us/read/UD/0a5f?sort=id",
+              "https://rxtx.org/device/0a5f-0062-gk420d-label-printer"
+            ]
+          },
+          {
+            "vid": "0x0A5F",
+            "pid": "0x0080",
+            "product_regex": null,
+            "manufacturer_regex": null,
+            "serial_present": null,
+            "evidence": "USB ID Repository also names 0a5f:0080 as GK420d; verify variant before adding it to the runtime profile.",
+            "source_urls": [
+              "https://usb-ids.gowdy.us/read/UD/0a5f?sort=id"
+            ]
+          }
+        ],
+        "ieee1284": {
+          "mfg": "Zebra Technologies",
+          "mdl": "ZTC GK420",
+          "cmd": [
+            "ZPL"
+          ],
+          "cls": "PRINTER",
+          "serial_present": null
+        },
+        "bluetooth": {
+          "names": [],
+          "ble_services": [],
+          "classic_spp": null,
+          "pairing_pin_observed": null
+        },
+        "serial": {
+          "usb_descriptor": "varies",
+          "ieee1284_sn": "optional",
+          "notes": "Serial is a unit identifier; 0080 is a research candidate only."
+        }
+      }
+    },
+    {
+      "model_id": "zebra-zd421-203",
+      "profile_id": "zebra-zd421-203",
+      "spec_status": "source_excerpt_only",
+      "source_url": "https://www.zebra.com/us/en/products/spec-sheets/printers/desktop/zd400-series.html",
+      "checked_at": "2026-11-12",
+      "documented_capabilities": "Official specification search excerpt lists ZPL/EPL and 203/300 dpi variants.",
+      "limitations": "Direct specification page fetch returned406; full source recheck pending. This profile is 203 dpi only; ZD421C/300 dpi/interface variants are not aliases.",
+      "reyin_hardware_status": "not_recorded",
+      "brand": "Zebra",
+      "model": "ZD421",
+      "identification": {
+        "confidence": "documented-usb-id",
+        "usb": [
+          {
+            "vid": "0x0A5F",
+            "pid": "0x0181",
+            "product_regex": null,
+            "manufacturer_regex": null,
+            "serial_present": null,
+            "evidence": "Existing profile USB rule.",
+            "source_urls": []
+          }
+        ],
+        "ieee1284": {
+          "mfg": "Zebra Technologies",
+          "mdl": "^ZTC ZD421-203dpi",
+          "cmd": [
+            "ZPL"
+          ],
+          "cls": "PRINTER",
+          "serial_present": null
+        },
+        "bluetooth": {
+          "names": [
+            "^ZD421"
+          ],
+          "ble_services": [],
+          "classic_spp": null,
+          "pairing_pin_observed": null
+        },
+        "serial": {
+          "usb_descriptor": "varies",
+          "ieee1284_sn": "optional",
+          "notes": "Bluetooth name is a hint only."
+        }
+      }
+    }
+  ],
+  "license": "CC0-1.0"
+}

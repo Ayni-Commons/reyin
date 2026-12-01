@@ -1,0 +1,53 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name",
+      "price",
+      "date"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "text",
+            "text": "Ana\tExample"
+          },
+          {
+            "kind": "text",
+            "text": "12.50"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-05"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 57,
+      "encoding": "utf-8",
+      "format": "tsv",
+      "name": null,
+      "sha256": "dde952bda09b0707513543e5290740bbfd00185afa22633c8945cc92dfa64cec",
+      "sheet": null
+    }
+  }
+}

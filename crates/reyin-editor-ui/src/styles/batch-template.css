@@ -1,0 +1,11 @@
+/* The Batch workspace, step 2: choose a template. Tokens only. */
+.batch-matches { display:flex; flex-direction:column; gap:var(--space-3); }
+.batch-matches:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); }
+.batch-match { display:flex; flex-direction:column; gap:var(--space-1); padding:var(--space-3) var(--space-4); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-panel); cursor:pointer; }
+.batch-match:hover { background:var(--surface-quiet); }
+.batch-match.active { border-color:var(--action-primary); }
+.batch-match.selected { border-color:var(--action-primary); border-width:2px; background:var(--surface-selected); }
+.batch-matches:focus-visible .batch-match.active { box-shadow:0 0 0 var(--focus-ring-width) var(--focus-ring); }
+.batch-match-head { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3); }
+.batch-pick { align-self:flex-start; font-size:var(--text-meta); color:var(--text-secondary); }
+.batch-match.selected .batch-pick { color:var(--text-primary); font-weight:600; }

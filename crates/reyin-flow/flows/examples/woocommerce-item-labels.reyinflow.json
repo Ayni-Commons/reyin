@@ -1,0 +1,77 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "example-woo-poll-item-labels",
+  "name": "WooCommerce: item labels for new paid orders",
+  "revision": 1,
+  "requires": {
+    "connections": [
+      {
+        "alias": "store",
+        "kind": "woocommerce"
+      }
+    ],
+    "printers": [
+      {
+        "alias": "item-printer"
+      }
+    ],
+    "templates": [
+      {
+        "alias": "item-label"
+      }
+    ]
+  },
+  "trigger": {
+    "kind": "poll",
+    "connection": "store",
+    "resource": "orders",
+    "every_secs": 300,
+    "business_key": "trigger.payload.id",
+    "version_key": "trigger.payload.date_modified_gmt"
+  },
+  "limits": {
+    "max_prints_per_run": 100,
+    "max_prints_per_day": 300
+  },
+  "steps": [
+    {
+      "id": "items",
+      "kind": "run_batch",
+      "when": {
+        "any": [
+          {
+            "op": "eq",
+            "path": "trigger.payload.status",
+            "value": "processing"
+          },
+          {
+            "op": "eq",
+            "path": "trigger.payload.status",
+            "value": "completed"
+          }
+        ]
+      },
+      "params": {
+        "template": "item-label",
+        "printer": "item-printer",
+        "rows": "trigger.payload.line_items",
+        "mapping": {
+          "sku": "{{ item.sku }}",
+          "title": "{{ item.name }}",
+          "order": "{{ trigger.payload.number }}",
+          "n": "{{ index }}"
+        },
+        "chunk": 500
+      },
+      "timeout_ms": 120000
+    }
+  ],
+  "meta": {
+    "x-example": "synthetic",
+    "x-fixtures": "synthetic-only",
+    "x-platform-conformance": "not claimed",
+    "x-runnable": "not yet: reyind has no poller, so this flow can be imported but not enabled"
+  },
+  "description": "Poll new orders and print one label per line item."
+}

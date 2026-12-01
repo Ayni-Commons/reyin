@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin hooks purge --json output",
+  "type": "object",
+  "required": [
+    "purged",
+    "dropped"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "purged": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "dropped": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "connection": {
+      "type": "string"
+    },
+    "idempotent_replay": {
+      "type": "boolean"
+    }
+  }
+}

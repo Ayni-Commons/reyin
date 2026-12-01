@@ -1,0 +1,62 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "text",
+            "text": "Ana Example"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 1,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "B-200"
+          },
+          {
+            "kind": "text",
+            "text": "ACME Test"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 1,
+          "line": 2,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 74,
+      "encoding": "utf-8",
+      "format": "ndjson",
+      "name": null,
+      "sha256": "d1172db3e5c4d9f9334f4807836e8151890bfe08ecece32158552ec89b44e63c",
+      "sheet": null
+    }
+  }
+}

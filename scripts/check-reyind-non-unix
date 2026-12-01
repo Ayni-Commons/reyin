@@ -1,0 +1,25 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Fernando Sanjar Mazzilli
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Local gate (CH-9, CA-27): a build of reyind for a non-Unix target must stop
+# with the compile_error of bins/reyind/src/lib.rs until the named-pipe channel exists.
+# Cross-checks the real compiler, not the source text. Exit 0: the build is refused
+# with that message. Exit 1: the build was not refused (or failed for another
+# reason before reaching reyind). Exit 2: the target is not installed, NOT RUN.
+#
+# Usage: scripts/check-reyind-non-unix [target]   (default x86_64-pc-windows-msvc)
+set -u
+target="${1:-x86_64-pc-windows-msvc}"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+if ! rustup target list --installed 2>/dev/null | grep -qx "$target"; then
+    echo "check-reyind-non-unix: NOT RUN, target $target is not installed (rustup target add $target)"
+    exit 2
+fi
+out="$(cargo check --manifest-path "$root/Cargo.toml" -p reyind --lib --target "$target" 2>&1)"
+if echo "$out" | grep -q "a Windows service with named pipes is not implemented"; then
+    echo "check-reyind-non-unix: ok (the $target build of reyind is refused)"
+    exit 0
+fi
+echo "check-reyind-non-unix: FAILED, the $target build of reyind was not refused by the expected compile_error"
+echo "$out" | tail -20
+exit 1

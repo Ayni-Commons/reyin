@@ -1,0 +1,42 @@
+schema_version = 1
+id = "zebra-zd421-203"
+vendor = "Zebra"
+model = "ZD421"
+driver = "zpl"
+driver_options = { compression = "z64" }
+features = ["cutter", "peeler", "tear_bar", "gap_sensor", "mark_sensor", "continuous", "status_query", "native_barcodes", "calibrate", "persist_settings"]
+label_modes = ["tear-off", "peel-off", "cutter"]
+print_methods = ["direct-thermal"]
+
+[match]
+usb = [{ vid = 0x0A5F, pid = 0x0181 }]
+ieee1284 = [{ mfg = "Zebra Technologies", mdl = "^ZTC ZD421-203dpi" }]
+bt_name = ["^ZD421"]
+ble_service = []
+
+[media]
+resolutions = [{ x = 203, y = 203 }]
+resolution_query = true
+max_width_dots = 832
+min_length_mm = 6.35
+max_length_mm = 990
+print_area_offset_dots = 0
+
+[ranges]
+darkness = { min = 0, max = 100, default = 50, native_min = 0, native_max = 30 }
+speed_ips_x10 = { min = 20, max = 60, default = 40 }
+tear_offset_um = { min = -15000, max = 15000, default = 0 }
+
+[transport.usb]
+interface = 0
+
+[transport.ble]
+mtu_target = 185
+write_without_response = true
+chunk_delay_ms = 10
+
+[quirks]
+needs_reset_before_job = false
+status_only_when_idle = false
+inverted_bitmap = false
+feed_after_reload = true

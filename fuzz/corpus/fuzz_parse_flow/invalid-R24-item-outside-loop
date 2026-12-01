@@ -1,0 +1,20 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "t",
+  "name": "T",
+  "revision": 1,
+  "trigger": {
+    "kind": "manual"
+  },
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "set_variable",
+      "params": {
+        "name": "x",
+        "value": "{{ item.sku }}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "recipient": "Ada Lovelace\n12 Analytical Lane\nLondon EC2R 8AH",
+  "order_no": "ORD-2026-004178",
+  "service": "express",
+  "fragile": true,
+  "note": "Leave with neighbour",
+  "tracking_url": "https://track.example.com/ORD-2026-004178"
+}

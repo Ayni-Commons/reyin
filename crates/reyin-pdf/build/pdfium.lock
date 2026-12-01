@@ -1,0 +1,78 @@
+# Pinned prebuilt PDFium binaries, fetched at build time by `build.rs` and
+# verified against the SHA-256 checksums below.
+#
+# Upstream: https://github.com/bblanchon/pdfium-binaries (builds of
+# https://pdfium.googlesource.com/pdfium/ at the given Chromium milestone).
+# PDFium is BSD-3-Clause; its own third-party notices ship inside each archive
+# under `licenses/` and must accompany any redistributed binary.
+#
+# To bump the pin: pick a release tag, update `version` and `base_url`,
+# re-download every `[target.*]` archive, replace `sha256`, `lib_sha256` and
+# `bytes`, and regenerate the goldens (`REYIN_BLESS=1 cargo test -p reyin-pdf`),
+# because rendering output is only deterministic for a fixed PDFium build.
+# `sha256` covers the archive; `lib_sha256` covers the extracted `lib` file,
+# which is what build.rs verifies cache hits against (the archive hash does
+# not detect a cached library that was corrupted or swapped after extraction).
+version = "8125"
+base_url = "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8125"
+license = "BSD-3-Clause"
+
+# Host fetch in build.rs is supported for these targets; the others are pinned
+# here so release packaging can fetch the same verified archives.
+[target.mac-arm64]
+archive = "pdfium-mac-arm64.tgz"
+sha256 = "4939bd935ac83ddc09a3a4f038bc43a19cea1660316a3667f26cb07a070e139d"
+lib_sha256 = "a45c44645523968525c710462691dd974f4efb1013ce1c249919a0939cfb373a"
+bytes = 3540999
+lib = "lib/libpdfium.dylib"
+
+[target.mac-x64]
+archive = "pdfium-mac-x64.tgz"
+sha256 = "8a5193535b80c7215d8932f6647ae5097465b6dba2811602c21e120c2af112b0"
+lib_sha256 = "a9f428a16f46bab89646c8724b348e01c3fe707e3126d9356026cd876a74aecb"
+bytes = 3749070
+lib = "lib/libpdfium.dylib"
+
+[target.linux-x64]
+archive = "pdfium-linux-x64.tgz"
+sha256 = "e1c3ce6e270cb5e0c20816b379ad9f2c1309972697c505f508de92bf5e7d6659"
+lib_sha256 = "1c251efce460d67437a4c76d4be9033ae2f17bf5603f5bff1af10209b94ca723"
+bytes = 3828800
+lib = "lib/libpdfium.so"
+
+[target.linux-arm64]
+archive = "pdfium-linux-arm64.tgz"
+sha256 = "8b8818f2ec57d1b213d952ca6d7f0ffeca9d0110487d0e20ad83ba918bc92efa"
+lib_sha256 = "8cdc437dce84a6493b9ec6c4f5ad9ff2c299e505acfd7b0ad38cb440805b2c70"
+bytes = 3728574
+lib = "lib/libpdfium.so"
+
+[target.win-x64]
+archive = "pdfium-win-x64.tgz"
+sha256 = "9a964261760cff52570aabf038ab346d3a5034dd8b30d0d5fe8861235d356b8b"
+lib_sha256 = "4b0dec92555d69437bef0df37be630181ab3e83a6823ca264ede355a4f2ef994"
+bytes = 3904987
+lib = "bin/pdfium.dll"
+
+[target.android-arm64]
+archive = "pdfium-android-arm64.tgz"
+sha256 = "0495e57163429937caaee1bdd9b07924a7098dbd51d1b97645d124e349f097b4"
+lib_sha256 = "de19db1c0fb33579bca6ace903af7ccb9d03ad1d3f6c5202970d8d79d7538303"
+bytes = 3448248
+lib = "lib/libpdfium.so"
+
+# iOS ships as a framework; bundling it into an app is release packaging, not a
+# build.rs host fetch. Pinned here so packaging uses the same verified archive.
+[target.ios-device-arm64]
+archive = "pdfium-ios-device-arm64.tgz"
+sha256 = "a9ab2295c65005d6fe81b11a172645160a5194ae55d1ffdf8444dd27124aad23"
+lib_sha256 = "ea6d5423dfce4310f45ea46318f8af79732838e9afef72ca03caf9098e8fe7ec"
+bytes = 6600201
+lib = "lib/pdfium.framework/pdfium"
+
+[target.ios-simulator-arm64]
+archive = "pdfium-ios-simulator-arm64.tgz"
+sha256 = "b2b5f0c918f661b9fe8de7dba3d3fee7d7df61db3247cfb0f3f910077af54f1b"
+lib_sha256 = "228f6213ae3990989085dbbcd12252d6e0a48e2e3da78b64d50dc3608b38a8ea"
+bytes = 6785277
+lib = "lib/pdfium.framework/pdfium"

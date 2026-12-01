@@ -1,0 +1,160 @@
+/* inspector — split out of the former style.css.
+   Inspector rows, fields, layer rows and the Data pane.
+   Component primitives live in styles/shell.css; this file owns this region. */
+
+.edit { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+
+.edit input { flex:1; min-width:120px; }
+
+.insp-field input.insp-range { width:100%; min-width:0; padding:0; accent-color:var(--action-primary); }
+.insp-cell-style > summary { color:var(--text-secondary); cursor:pointer; }
+.insp-cell-style[open] > summary { margin-bottom:var(--space-2); }
+
+.variables label { display:block; color:var(--text-secondary); font-size:var(--text-meta); margin:8px 0 3px; }
+
+.variables input { width:100%; }
+
+.layer-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; max-height:calc(40vh / var(--ui-scale)); overflow:auto; }
+
+.layer { display:flex; gap:4px; align-items:center; }
+
+.layer .layer-name { flex:1; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 8px; }
+
+.layer.selected .layer-name { border-color:var(--action-primary); box-shadow:inset 3px 0 0 var(--action-primary); }
+
+.layer button.icon { padding:4px 8px; font-size:var(--text-caption); }
+
+.layer button.icon[aria-pressed=true] { color:var(--action-primary); border-color:var(--action-primary); }
+
+.layer-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+
+.layer-actions input { flex:1; min-width:100px; }
+
+.props { flex-basis:100%; display:flex; flex-direction:column; gap:8px; margin-top:6px; }
+
+.props-title { margin:8px 0 0; font-size:var(--text-caption); text-transform:uppercase; letter-spacing:.6px; color:var(--text-secondary); border-top:1px solid var(--border-subtle); padding-top:10px; }
+
+.prop-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; }
+
+.prop-field { display:flex; flex-direction:column; gap:3px; min-width:0; }
+
+.prop-field .hint { margin:0; }
+
+.prop-field select, .prop-field > input { width:100%; }
+
+.prop-num { display:flex; gap:3px; }
+
+.prop-num input { flex:1; min-width:0; width:100%; text-align:center; }
+
+.prop-num button { padding:4px 9px; }
+
+.prop-check { display:flex; gap:6px; align-items:center; color:var(--text-secondary); font-size:var(--text-meta); }
+
+.table-grid { display:flex; flex-direction:column; gap:3px; overflow:auto; max-height:240px; }
+
+.table-row { display:flex; gap:3px; }
+
+.table-row input { flex:1; min-width:60px; }
+
+/* Nothing may stick out of its card. */
+.qr-settings { flex:1 1 100%; min-width:0; display:flex; flex-direction:column; gap:3px; }
+
+.qr-settings select { width:100%; }
+
+.edit > *, .inspector, .layers, .variables { min-width:0; max-width:100%; }
+
+/* Layers: compact action row, keyboard focus areas, right-click menu. */
+button.small, .layer-actions select { padding:3px 9px; font-size:var(--text-caption); }
+
+.layer-actions { align-items:center; }
+
+.layer-actions select.order-menu { flex:0 1 auto; width:auto; }
+
+.layer button.icon { padding:2px 7px; font-size:var(--text-tick); }
+
+/* Properties first, cards scroll independently so Position and size is never pushed off a 900 px window. */
+.selected-name { margin:0 0 4px; font-weight:600; overflow-wrap:anywhere; margin:var(--space-2) 0; }
+
+.layer-list { max-height:calc(24vh / var(--ui-scale)); }
+
+/* The Inspector file is the mount point for the Inspector (Properties) and the library panes (Layers, Data). */
+/* The Properties pane body. Fields reuse the design-system field
+   classes from shell.css; these rules add the Inspector's groups. */
+.inspector-properties { display:flex; flex-direction:column; gap:var(--space-3); padding:var(--space-3); min-width:0; }
+.insp-header { display:flex; flex-direction:column; gap:var(--space-1); }
+.insp-header .selected-name { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+/* Compact inspector fields: always two across, no ± steppers (Option A). */
+.insp-grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2); }
+.insp-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+/* Bold or Italic of a text whose parts differ: neither on nor off. */
+.text-style input[type="checkbox"].mixed { outline:1px dashed var(--action-primary); outline-offset:1px; }
+.insp-field { min-width:0; }
+.insp-number { position:relative; display:flex; align-items:center; gap:2px; min-width:0; padding:0; border:0; background:none; }
+.insp-number input { flex:1 1 auto; min-width:0; width:100%; height:var(--control-h); text-align:right; border:1px solid var(--border-control); border-radius:var(--radius-control); background:var(--surface-panel); color:var(--text-primary); padding:0 36px 0 6px; font:var(--text-control)/20px var(--font-mono); }
+.insp-number .field-unit { position:absolute; right:var(--space-2); pointer-events:none; color:var(--text-secondary); font:var(--text-caption)/16px var(--font-mono); }
+.insp-number .step-button { min-width:var(--control-h-compact); height:var(--control-h); }
+.insp-readonly { display:flex; flex-direction:column; gap:2px; padding:var(--space-2) 0; border-top:1px solid var(--border-subtle); }
+.insp-notice { margin:0; padding:var(--space-2) var(--space-3); border-radius:var(--radius-control); background:var(--surface-quiet); color:var(--text-primary); font:var(--text-meta)/20px var(--font-ui); }
+.insp-note { margin:0; }
+.insp-preset-row { display:flex; flex-wrap:wrap; gap:6px; }
+.insp-preset-row .chip { height:var(--control-h-compact); padding:0 10px; border:1px solid var(--border-control); border-radius:var(--radius-small); background:var(--surface-panel); color:var(--text-primary); font:500 var(--text-caption)/20px var(--font-ui); cursor:pointer; }
+.insp-preset-row .chip:hover { border-color:var(--action-primary); }
+/* Compact Arrange: all actions stay visible, just tighter. */
+.insp-arrange-row { display:flex; flex-wrap:wrap; gap:4px; }
+.insp-arrange-row button { flex:1 1 auto; min-width:0; min-height:var(--control-h-compact); padding:0 8px; font:500 var(--text-caption)/18px var(--font-ui); }
+.insp-arrange-row button.danger { border-color:var(--status-danger); color:var(--status-danger); }
+.check-print { display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3); border:1px solid var(--border-subtle); border-radius:var(--radius-control); background:var(--surface-quiet); }
+.check-print p { margin:0; font:var(--text-meta)/20px var(--font-ui); }
+.check-print button.primary { align-self:flex-start; }
+.canvas-empty { position:absolute; inset:0; display:grid; place-items:center; padding:var(--space-5); pointer-events:none; }
+.canvas-empty .empty-state { pointer-events:auto; margin:0; padding:var(--space-5); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-panel); box-shadow:var(--shadow-popover); }
+/* Utilities used by the Inspector sections (the shell design system has no
+   generic row/muted helpers yet). */
+.row { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
+.row.between { justify-content:space-between; flex-wrap:wrap; }
+.small { font-size:var(--text-caption); }
+.muted { color:var(--text-secondary); }
+.mono { font-family:var(--font-mono); font-variant-numeric:tabular-nums; }
+.check-field input[type=checkbox] { flex:none; width:16px; height:16px; }
+.check-field .check-label { justify-content:flex-start; }
+
+/* Locked fieldset, notices, table cell selection. */
+.insp-fields { border:0; margin:0; padding:0; min-width:0; display:flex; flex-direction:column; gap:var(--space-3); }
+.insp-notice.warn { background:color-mix(in srgb, var(--status-warning) 12%, var(--surface-panel)); border:1px solid color-mix(in srgb, var(--status-warning) 35%, var(--surface-panel)); }
+.insp-notice p { margin:0 0 var(--space-1); }
+.insp-readonly-value { font:400 var(--text-control)/20px var(--font-ui); color:var(--text-secondary); }
+.insp-warnings { display:flex; flex-direction:column; gap:var(--space-1); }
+.table-cell.selected { border-color:var(--action-primary); box-shadow:0 0 0 1px var(--action-primary); }
+.insp-fields[disabled] { opacity:.82; }
+.insp-fields[disabled] input, .insp-fields[disabled] select, .insp-fields[disabled] textarea, .insp-fields[disabled] button { cursor:not-allowed; }
+.field-hint.ok { color:var(--status-success); }
+
+/* P-17: the title row holds the "..." menu. */
+.insp-title { display:flex; align-items:flex-start; justify-content:space-between; gap:var(--space-2); }
+.insp-title .selected-name { flex:1; min-width:0; }
+.insp-title-menu { position:relative; flex:none; }
+.insp-more { min-width:var(--control-h-compact); min-height:var(--control-h-compact); padding:0 8px; letter-spacing:var(--space-1); }
+.insp-title-menu-pop { position:absolute; right:0; top:100%; z-index:20; min-width:200px; }
+.insp-segmented { display:flex; border:1px solid var(--border-control); border-radius:var(--radius-control); overflow:hidden; }
+.insp-segmented button { flex:1 1 0; min-width:0; min-height:var(--control-h-compact); padding:0 6px; border:0; border-right:1px solid var(--border-control); border-radius:0; background:transparent; color:var(--text-secondary); font:500 var(--text-caption)/18px var(--font-ui); }
+.insp-segmented button:last-child { border-right:0; }
+.insp-segmented button.on { background:var(--surface-selected); color:var(--text-primary); font-weight:700; box-shadow:inset 0 -2px 0 var(--action-primary); }
+.insp-gauge { position:relative; height:6px; border-radius:3px; background:var(--border-subtle); margin:var(--space-1) 0; }
+.insp-gauge i { position:absolute; left:0; top:0; bottom:0; border-radius:3px; background:var(--status-success); }
+.insp-gauge b { position:absolute; top:-4px; width:2px; height:14px; background:var(--text-primary); }
+.insp-preview { background:var(--surface-quiet); border:1px dashed var(--border-control); border-radius:var(--radius-control); padding:var(--space-2); text-align:center; color:var(--text-primary); font:600 var(--text-body)/var(--space-5) var(--font-mono); overflow-wrap:anywhere; }
+.insp-chips { display:flex; flex-wrap:wrap; gap:var(--space-1); }
+
+/* Variables panel (Data flyout): the list, the value rows and the create/edit form. */
+.variable-panel { display:flex; flex-direction:column; gap:var(--space-2); margin-top:var(--space-2); }
+.variable-row { display:flex; flex-direction:column; gap:var(--space-1); padding-top:var(--space-2); border-top:1px solid var(--border-subtle); }
+.variable-row-head { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-2); flex-wrap:wrap; }
+.variable-key { font-weight:600; overflow-wrap:anywhere; }
+.variable-kind { color:var(--text-secondary); font-size:var(--text-caption); }
+.variable-row label { color:var(--text-secondary); font-size:var(--text-meta); }
+.variable-row input { width:100%; }
+.variable-actions { display:flex; flex-wrap:wrap; gap:var(--space-1); align-items:center; }
+.variable-actions .text-button { min-height:28px; padding:2px var(--space-2); }
+.variable-actions .danger { color:var(--status-danger); }
+.variable-form { display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-2); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-quiet); }
+.variable-form-title { margin:0; font-size:var(--text-caption); text-transform:uppercase; letter-spacing:.6px; color:var(--text-secondary); }

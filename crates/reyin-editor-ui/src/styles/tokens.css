@@ -1,0 +1,310 @@
+/* Ink & Paper tokens. Approved by G2.
+   Primitive values and semantic roles only; components use semantic roles. */
+:root {
+  --p-paper: #F6F4ED;
+  --p-white: #FFFFFF;
+  --p-ink: #20241F;
+  --p-graphite: #60665C;
+  --p-rule: #D8DCD2;
+  --p-vermilion: #C23B22;
+  --p-sage: #DCE4D5;
+  --p-forest: #285A45;
+  --p-control-border: #7F8779;
+  --p-danger: #A02334;
+  --p-warning: #8A5A00;
+  --p-accent-soft: #F1E2D9;
+  --p-disabled: #8C9487;
+
+  --surface-page: var(--p-paper);
+  --surface-panel: var(--p-white);
+  --surface-raised: var(--p-white);
+  --surface-workspace: #EFEDE4;
+  --surface-selected: var(--p-accent-soft);
+  --surface-quiet: var(--p-sage);
+  --text-primary: var(--p-ink);
+  --text-secondary: var(--p-graphite);
+  --text-on-accent: #FFFFFF;
+  --text-disabled: var(--p-disabled);
+  --border-subtle: var(--p-rule);
+  --border-control: var(--p-control-border);
+  --border-strong: var(--p-ink);
+  --action-primary: var(--p-vermilion);
+  --action-primary-hover: #A8321D;
+  --action-primary-active: #8F2A18;
+  --focus-ring: var(--p-vermilion);
+  --status-success: var(--p-forest);
+  --status-danger: var(--p-danger);
+  --status-warning: var(--p-warning);
+  --canvas-surface: var(--p-white);
+  --canvas-ink: var(--p-ink);
+  --canvas-selection: var(--p-vermilion);
+  --canvas-handle: var(--p-white);
+  --canvas-grid: var(--p-rule);
+  --surface-desk: #C9C6BB;
+
+  /* Space, size, shape, type and motion roles. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --control-h: 36px;
+  --status-h: 32px;
+  --control-h-primary: 44px;
+  --touch-min: 44px;
+  --page-pad: 24px;
+  --gap-region: 16px;
+  --radius-small: 2px;
+  --radius-control: 4px;
+  --radius-panel: 6px;
+  --radius-dialog: 8px;
+  --radius-pill: 999px;
+  --font-ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --text-screen-title: 24px;
+  --text-panel-title: 16px;
+  --text-section: 12px;
+  --text-body: 14px;
+  --text-control: 14px;
+  --text-meta: 13px;
+  --text-caption: 12px;
+  --text-tick: 11px;
+  --motion-control: 120ms;
+  --shadow-canvas: 0 2px 10px rgba(32, 36, 31, 0.12);
+  --shadow-popover: 0 6px 24px rgba(32, 36, 31, 0.18);
+  --shadow-dialog: 0 16px 48px rgba(32, 36, 31, 0.24);
+  --shadow-sheet: -8px 0 30px rgba(32, 36, 31, 0.2);
+  --scrim: #0006;
+  --scrim-strong: rgba(32, 36, 31, 0.6);
+  --scrim-soft: rgba(32, 36, 31, 0.4);
+  --control-h-compact: 32px;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+
+
+}
+
+/* Dark theme. Graphite is the default dark style;
+   the optional styles below override only the colour roles and apply when the
+   effective theme is dark. Values come from the design palette options
+   A (Graphite), B (Midnight), C (Warm charcoal) and the former Ink green. */
+[data-theme="dark"] {
+  --surface-page: #16171A;
+  --surface-panel: #1E1F23;
+  --surface-raised: #26282D;
+  --surface-workspace: #0F1012;
+  --surface-selected: #33231F;
+  --surface-quiet: #24262B;
+  --surface-desk: #3A3D42;
+  --text-primary: #ECEDEF;
+  --text-secondary: #A4A8B0;
+  --text-on-accent: #16171A;
+  --text-disabled: #6A6E76;
+  --border-subtle: #2F3137;
+  --border-control: #7C818B;
+  --border-strong: #B4B8C0;
+  --action-primary: #F2694B;
+  --action-primary-hover: #F57D63;
+  --action-primary-active: #F99079;
+  --focus-ring: #F58468;
+  --status-success: #5FD39B;
+  --status-danger: #FF8E8E;
+  --status-warning: #F0B45A;
+  --scrim: #0006;
+  --scrim-strong: rgba(32, 36, 31, 0.6);
+  --scrim-soft: rgba(32, 36, 31, 0.4);
+  --shadow-canvas: 0 2px 10px #0003;
+  --shadow-popover: 0 6px 24px #0005;
+  --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.4);
+  --shadow-sheet: -8px 0 30px #0004;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface-page: #16171A;
+    --surface-panel: #1E1F23;
+    --surface-raised: #26282D;
+    --surface-workspace: #0F1012;
+    --surface-selected: #33231F;
+    --surface-quiet: #24262B;
+    --surface-desk: #3A3D42;
+    --text-primary: #ECEDEF;
+    --text-secondary: #A4A8B0;
+    --text-on-accent: #16171A;
+    --text-disabled: #6A6E76;
+    --border-subtle: #2F3137;
+    --border-control: #7C818B;
+    --border-strong: #B4B8C0;
+    --action-primary: #F2694B;
+    --action-primary-hover: #F57D63;
+    --action-primary-active: #F99079;
+    --focus-ring: #F58468;
+    --status-success: #5FD39B;
+    --status-danger: #FF8E8E;
+    --status-warning: #F0B45A;
+    --scrim: #0006;
+    --scrim-strong: rgba(32, 36, 31, 0.6);
+    --scrim-soft: rgba(32, 36, 31, 0.4);
+    --shadow-canvas: 0 2px 10px #0003;
+    --shadow-popover: 0 6px 24px #0005;
+    --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.4);
+    --shadow-sheet: -8px 0 30px #0004;
+    color-scheme: dark;
+  }
+}
+
+/* Dark style: Midnight. */
+[data-theme="dark"][data-dark-style="midnight"] {
+  --surface-page: #131722;
+  --surface-panel: #1A1F2C;
+  --surface-raised: #222836;
+  --surface-workspace: #0D1018;
+  --surface-selected: #2F2430;
+  --surface-quiet: #1F2533;
+  --surface-desk: #3A3D42;
+  --text-primary: #EAEEF6;
+  --text-secondary: #9FA9BF;
+  --text-on-accent: #131722;
+  --text-disabled: #646E84;
+  --border-subtle: #2B3243;
+  --border-control: #76819A;
+  --border-strong: #AEB8CE;
+  --action-primary: #F2694B;
+  --action-primary-hover: #F57D63;
+  --action-primary-active: #F99079;
+  --focus-ring: #FF8A70;
+  --status-success: #5ED0A2;
+  --status-danger: #FF93A0;
+  --status-warning: #F2BA62;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-dark-style="midnight"] {
+    --surface-page: #131722;
+    --surface-panel: #1A1F2C;
+    --surface-raised: #222836;
+    --surface-workspace: #0D1018;
+    --surface-selected: #2F2430;
+    --surface-quiet: #1F2533;
+    --surface-desk: #3A3D42;
+    --text-primary: #EAEEF6;
+    --text-secondary: #9FA9BF;
+    --text-on-accent: #131722;
+    --text-disabled: #646E84;
+    --border-subtle: #2B3243;
+    --border-control: #76819A;
+    --border-strong: #AEB8CE;
+    --action-primary: #F2694B;
+    --action-primary-hover: #F57D63;
+    --action-primary-active: #F99079;
+    --focus-ring: #FF8A70;
+    --status-success: #5ED0A2;
+    --status-danger: #FF93A0;
+    --status-warning: #F2BA62;
+  }
+}
+
+/* Dark style: Warm charcoal. */
+[data-theme="dark"][data-dark-style="charcoal"] {
+  --surface-page: #1C1A17;
+  --surface-panel: #252320;
+  --surface-raised: #2E2B27;
+  --surface-workspace: #141210;
+  --surface-selected: #3A2A22;
+  --surface-quiet: #2A2823;
+  --surface-desk: #3A3D42;
+  --text-primary: #F4F0E6;
+  --text-secondary: #B0A99A;
+  --text-on-accent: #1C1A17;
+  --text-disabled: #756F63;
+  --border-subtle: #3A3630;
+  --border-control: #857E70;
+  --border-strong: #B9B2A3;
+  --action-primary: #EE6648;
+  --action-primary-hover: #F27A5E;
+  --action-primary-active: #F68D74;
+  --focus-ring: #F58468;
+  --status-success: #7CCB9A;
+  --status-danger: #FF9A92;
+  --status-warning: #EDB45C;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-dark-style="charcoal"] {
+    --surface-page: #1C1A17;
+    --surface-panel: #252320;
+    --surface-raised: #2E2B27;
+    --surface-workspace: #141210;
+    --surface-selected: #3A2A22;
+    --surface-quiet: #2A2823;
+    --surface-desk: #3A3D42;
+    --text-primary: #F4F0E6;
+    --text-secondary: #B0A99A;
+    --text-on-accent: #1C1A17;
+    --text-disabled: #756F63;
+    --border-subtle: #3A3630;
+    --border-control: #857E70;
+    --border-strong: #B9B2A3;
+    --action-primary: #EE6648;
+    --action-primary-hover: #F27A5E;
+    --action-primary-active: #F68D74;
+    --focus-ring: #F58468;
+    --status-success: #7CCB9A;
+    --status-danger: #FF9A92;
+    --status-warning: #EDB45C;
+  }
+}
+
+/* Dark style: Ink green. */
+[data-theme="dark"][data-dark-style="ink"] {
+  --surface-page: #20241F;
+  --surface-panel: #292C27;
+  --surface-raised: #31352F;
+  --surface-workspace: #1B1F1A;
+  --surface-selected: #392C24;
+  --surface-quiet: #2C332B;
+  --surface-desk: #3A3D42;
+  --text-primary: #F6F4ED;
+  --text-secondary: #A7AEA1;
+  --text-on-accent: #20241F;
+  --text-disabled: #6E7668;
+  --border-subtle: #3C423A;
+  --border-control: #7B8475;
+  --border-strong: #A7AEA1;
+  --action-primary: #ED694B;
+  --action-primary-hover: #F07C61;
+  --action-primary-active: #FF8A72;
+  --focus-ring: #ED694B;
+  --status-success: #7CCB9A;
+  --status-danger: #FF9E9E;
+  --status-warning: #F2B75C;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-dark-style="ink"] {
+    --surface-page: #20241F;
+    --surface-panel: #292C27;
+    --surface-raised: #31352F;
+    --surface-workspace: #1B1F1A;
+    --surface-selected: #392C24;
+    --surface-quiet: #2C332B;
+    --surface-desk: #3A3D42;
+    --text-primary: #F6F4ED;
+    --text-secondary: #A7AEA1;
+    --text-on-accent: #20241F;
+    --text-disabled: #6E7668;
+    --border-subtle: #3C423A;
+    --border-control: #7B8475;
+    --border-strong: #A7AEA1;
+    --action-primary: #ED694B;
+    --action-primary-hover: #F07C61;
+    --action-primary-active: #FF8A72;
+    --focus-ring: #ED694B;
+    --status-success: #7CCB9A;
+    --status-danger: #FF9E9E;
+    --status-warning: #F2B75C;
+  }
+}

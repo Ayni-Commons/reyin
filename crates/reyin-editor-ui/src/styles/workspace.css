@@ -1,0 +1,278 @@
+/* workspace — the responsive shell.
+   The layout mode comes from layout.rs (effective width = window / interface
+   scale, breakpoints 1100, 820 and 560 px) and is written to data-layout on
+   the document root. No rule here reads the real viewport width. */
+
+.app { --toolbar-zoom:1; position:relative; }
+
+/* There is no top row. The wide web build keeps only its menu bar. */
+.topbar { gap:var(--space-3); padding:0 var(--space-4); min-width:0; }
+.topbar .menubar { flex:none; }
+.file-strip { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2) var(--space-3); padding:var(--space-2) var(--space-4); background:var(--surface-panel); border-bottom:1px solid var(--border-subtle); }
+.file-strip .confirm, .file-strip .note, .file-strip .last-path { flex-basis:auto; }
+.file-bar .file-host[hidden] { display:none; }
+
+/* Home at the left, Settings and Print at the right end of the toolbar; neither collapses. */
+.toolbar-end { display:flex; align-items:center; gap:var(--space-2); flex:none; margin-left:auto; }
+.toolbar-end .print-action { margin-left:0; }
+.toolbar-home { flex:none; }
+.screen-toolbar { margin-bottom:var(--space-3); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-panel); }
+.zoom-menu { position:relative; flex:none; margin-left:auto; }
+.zoom-menu > summary { list-style:none; display:inline-flex; align-items:center; min-height:44px; padding:0 var(--space-3); border:1px solid var(--border-control); border-radius:var(--radius-control); cursor:pointer; color:var(--text-primary); }
+.zoom-menu > summary::-webkit-details-marker { display:none; }
+.zoom-menu > summary:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); }
+.zoom-menu-body { position:absolute; z-index:60; top:calc(100% + var(--space-1)); right:0; padding:var(--space-2); background:var(--surface-raised); color:var(--text-primary); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); box-shadow:var(--shadow-popover); }
+.name-state { margin:0; display:inline-flex; align-items:center; gap:var(--space-1); font-size:var(--text-caption); color:var(--text-secondary); }
+.name-state.unsaved { color:var(--status-warning); font-weight:600; }
+
+/* Docked columns: rail | stage | Inspector ----------------------------------- */
+.design-workspace { grid-template-columns:auto minmax(0,1fr); gap:var(--space-3); }
+:root[data-layout="wide"] .design-workspace { grid-template-columns:auto minmax(0,1fr) 340px; }
+/* The Inspector and side panels collapsed: no empty third column, the canvas
+   takes the room until the person shows them from the toolbar. */
+:root[data-layout="wide"] .design-workspace.panels-closed { grid-template-columns:auto minmax(0,1fr); }
+:root[data-layout="narrow"] .design-workspace,
+:root[data-layout="compact"] .design-workspace { grid-template-columns:minmax(0,1fr); }
+.right-stack { width:340px; }
+
+.design-canvas-region { display:flex; min-width:0; min-height:0; }
+/* The canvas keeps its own layers (sticky rulers, handles, quick tools) to itself, so
+   none of them can draw over a toolbar menu or a panel outside the canvas. */
+.canvas-stage > .workspace { isolation:isolate; }
+.design-canvas-region > .canvas-wrap { flex:1 1 auto; }
+.right-dock-toggle { position:absolute; right:0; top:50%; transform:translateY(-50%); z-index:2; min-width:44px; min-height:44px; border-radius:var(--radius-control) 0 0 var(--radius-control); border-color:var(--border-subtle); background:var(--surface-panel); }
+
+/* The tool rail: every tool shows its name (UI-28). */
+.rail { width:92px; padding:var(--space-1); gap:2px; align-items:stretch; overflow-y:auto; overflow-x:hidden; }
+.rail-tool { width:auto; min-height:44px; flex-direction:column; gap:2px; padding:var(--space-1) 0; font:500 var(--text-tick)/14px var(--font-ui); }
+.rail-tool .rail-label { display:block; max-width:100%; text-align:center; white-space:normal; overflow-wrap:anywhere; }
+.rail-sheet .rail { width:92px; max-height:none; overflow:visible; }
+.flyout-stack { width:240px; }
+
+/* The web toolbar may wrap in flow when the stage is tight (UI-05; QA-03). */
+.canvas-toolbar { flex-wrap:wrap; min-height:48px; overflow:visible; }
+.canvas-toolbar .toolbar { flex:0 0 auto; flex-wrap:nowrap; }
+.canvas-toolbar .tool-group { flex-wrap:nowrap; padding-right:0; border-right:0; }
+.canvas-toolbar .tool .tool-label { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
+.canvas-toolbar .tool { min-width:var(--control-h); padding:0; }
+.canvas-toolbar-spacer { flex:1 1 auto; }
+
+/* Narrow and compact: the toolbar may wrap, Print and Settings stay (UI-04, UI-34). */
+:root:is([data-layout="narrow"],[data-layout="compact"]) .canvas-toolbar { flex-wrap:wrap; overflow:visible; }
+
+/* Stage: the label gets the room; the toolbar zoom group sits on the right. */
+.workspace { min-height:0; flex:1 1 0; }
+.zoom-group { display:flex; align-items:center; gap:var(--space-1); flex:none; }
+.zoom-group .tool { min-width:var(--control-h); padding:0 var(--space-2); }
+.zoom-group .zoom-fit { min-width:88px; white-space:nowrap; }
+
+/* The empty-state prompt is a strip below the label, never over it (UI-08). */
+.canvas-empty { position:static; inset:auto; flex:none; display:block; padding:0; border-top:1px solid var(--border-subtle); background:var(--surface-panel); pointer-events:auto; }
+.canvas-empty .empty-state { flex-direction:row; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:var(--space-3); max-width:none; margin:0; padding:var(--space-3) var(--space-4); border:0; border-radius:0; box-shadow:none; background:none; text-align:left; }
+.canvas-empty .empty-icon { display:none; }
+.canvas-empty .empty-heading { font:600 var(--text-control)/20px var(--font-ui); }
+.canvas-empty .empty-body { font:400 var(--text-meta)/18px var(--font-ui); flex:1 1 200px; min-width:0; }
+.canvas-toolbar .mobile-menu-trigger { display:inline-flex; align-items:center; min-height:var(--control-h); flex:none; }
+
+/* Paper picker (P-19): the paper the label is printed on, display only. */
+.paper-menu { position:relative; flex:none; }
+.paper-menu > .paper-button { display:inline-flex; align-items:center; gap:var(--space-2); min-height:44px; padding:0 var(--space-3); border:1px solid var(--border-control); border-radius:var(--radius-control); cursor:pointer; color:var(--text-primary); }
+.paper-menu > .paper-button:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); }
+.paper-dot { width:18px; height:18px; border-radius:var(--radius-small); border:1px solid var(--border-strong); flex:none; }
+.paper-name { white-space:nowrap; }
+.paper-menu-body { position:absolute; z-index:60; top:calc(100% + var(--space-1)); right:0; width:360px; max-width:calc(100vw - 2 * var(--space-4)); padding:var(--space-3); background:var(--surface-raised); color:var(--text-primary); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); box-shadow:var(--shadow-popover); }
+.paper-tabs { display:flex; gap:var(--space-1); margin-bottom:var(--space-2); }
+.paper-tab { flex:1; min-height:32px; border:1px solid var(--border-control); border-radius:var(--radius-control); background:transparent; color:var(--text-primary); cursor:pointer; }
+.paper-tab.on { background:var(--action-primary); border-color:var(--action-primary); color:var(--text-on-accent); }
+.paper-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:var(--space-2); }
+.paper-swatch { display:flex; flex-direction:column; align-items:stretch; gap:var(--space-1); padding:var(--space-1); border:1px solid var(--border-subtle); border-radius:var(--radius-control); background:transparent; color:var(--text-secondary); font-size:var(--text-caption); cursor:pointer; }
+.paper-swatch.on { border-color:var(--action-primary); box-shadow:0 0 0 1px var(--action-primary) inset; color:var(--text-primary); }
+.paper-swatch-face { display:block; height:40px; border-radius:var(--radius-small); border:1px solid var(--border-subtle); }
+.paper-custom { display:flex; flex-direction:column; gap:var(--space-2); }
+.paper-row { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); }
+.paper-hint { margin:var(--space-2) 0 0; color:var(--text-secondary); font-size:var(--text-caption); }
+.paper-error { margin:0; color:var(--status-danger); font-size:var(--text-caption); }
+.paper-note { position:absolute; top:calc(100% + var(--space-2)); left:0; margin:0; padding:var(--space-1) var(--space-2); border:1px solid var(--border-subtle); border-radius:var(--radius-control); background:var(--surface-raised); color:var(--text-secondary); font-size:var(--text-caption); z-index:5; pointer-events:none; max-width:100%; }
+.paper-note.warn { right:0; border-color:var(--status-warning); color:var(--text-primary); }
+
+/* Label size and resolution in the Design toolbar: readable on the button (the
+   reading problem the rail flyout had) and one click to change. */
+.label-menu { position:relative; flex:none; }
+.label-menu > .label-button { display:inline-flex; align-items:center; gap:var(--space-2); min-height:44px; padding:0 var(--space-3); border:1px solid var(--border-control); border-radius:var(--radius-control); cursor:pointer; color:var(--text-primary); white-space:nowrap; }
+.label-menu > .label-button:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); }
+.label-button-caption { font:600 var(--text-caption)/1 var(--font-ui); text-transform:uppercase; letter-spacing:.6px; color:var(--text-secondary); }
+.label-button-text { font:600 var(--text-control)/1 var(--font-ui); color:var(--text-primary); }
+.label-menu-body { position:absolute; z-index:60; top:calc(100% + var(--space-1)); right:0; width:340px; max-width:calc(100vw - 2 * var(--space-4)); padding:var(--space-3); background:var(--surface-raised); color:var(--text-primary); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); box-shadow:var(--shadow-popover); }
+.label-menu-body, .paper-menu-body { max-height:calc(100dvh - 124px); overflow:auto; overscroll-behavior:contain; }
+.label-menu-body h2, .paper-menu-body h2 { margin:0 0 var(--space-3); font-size:var(--text-panel-title); }
+.label-settings-section { display:flex; flex-direction:column; align-items:stretch; gap:var(--space-2); min-width:0; margin:0; padding:var(--space-2) 0 0; border:0; }
+.label-settings-section legend { font-weight:600; }
+.label-menu-foot { display:flex; justify-content:flex-end; margin-top:var(--space-2); }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .label-menu-body { right:auto; left:0; }
+
+/* Docked panels take layout space. Floating panels and drag targets stay inside the workspace. */
+.design-workspace { position: relative; }
+.design-workspace:has(.design-bottom-region) { grid-template-rows: minmax(0, 1fr) auto; }
+.left-details { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; max-height: 100%; overflow: auto; }
+.dock-stack { display: flex; flex-direction: column; min-height: 0; gap: var(--space-2); overflow: auto; }
+.dock-stack > .panel { flex: none; }
+.dock-stack .panel.collapsed { width: auto; }
+.dock-stack .panel.collapsed .panel-head { flex-direction: row; gap: var(--space-2); }
+.dock-stack .panel.collapsed .panel-title { writing-mode: horizontal-tb; }
+.dock-slot-left { width: 240px; flex: none; }
+.design-bottom-region { grid-column: 1 / -1; min-height: 0; max-height: 34vh; overflow: auto; }
+.dock-columns { display: block; margin: 0 0 var(--space-1) auto; }
+.design-bottom-docks {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    min-height: 0;
+}
+.design-bottom-docks.one-column,
+:root:is([data-layout="narrow"], [data-layout="compact"]) .design-bottom-docks {
+    grid-auto-flow: row;
+}
+.dock-slot-floating {
+    position: absolute;
+    z-index: 55;
+    right: var(--space-4);
+    top: 60px;
+    width: min(320px, calc(100% - 2 * var(--space-4)));
+    max-height: calc(100% - 70px);
+    box-shadow: var(--shadow-popover);
+}
+.dock-handle { cursor: grab; padding: 0 var(--space-1); touch-action: none; user-select: none; }
+.dock-options { display:grid; gap:var(--space-2); padding:var(--space-3); border-bottom:1px solid var(--border-subtle); }
+.dock-move { max-width:100%; color: var(--text-primary); background: var(--surface-panel); }
+.dock-targets { position: absolute; inset: 0; z-index: 75; pointer-events: none; }
+.dock-target {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    pointer-events: auto;
+    padding: var(--space-2);
+    border: 2px dashed var(--border-control);
+    border-radius: var(--radius-control);
+    background: var(--surface-panel);
+    color: var(--text-primary);
+}
+.dock-target.hot { border-color: var(--border-strong); background: var(--surface-raised); }
+.dock-target.left { left: 8px; top: 18%; bottom: 20%; }
+.dock-target.right { right: 8px; top: 18%; bottom: 20%; }
+.dock-target.bottom-left { bottom: 8px; left: 8px; right: calc(50% + 4px); }
+.dock-target.bottom-right { bottom: 8px; right: 8px; left: calc(50% + 4px); }
+.dock-target.floating { top: 12%; left: 50%; transform: translateX(-50%); }
+
+/* The rail keeps its icon-over-label tiles in two groups and scrolls as one
+   list, so a short window can never hide a tool for good. */
+.rail.grouped-rail {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden auto;
+    align-self: stretch;
+    flex: none;
+    gap: 2px;
+}
+.rail-sheet .rail.grouped-rail { max-height: calc(100dvh - 78px); }
+.rail-section { display: flex; flex-direction: column; gap: 2px; flex: none; }
+.rail-section + .rail-section { margin-top: auto; padding-top: var(--space-1); border-top: 1px solid var(--border-subtle); }
+.rail-section > .rail-tile { flex: none; }
+.rail-tile > .rail-tool, .rail-tile > select { width: 100%; }
+.rail-tile > select { font-size: var(--text-tick); }
+.rail-customize { width: 100%; min-width: 0; padding-inline: 1px; font-size: var(--text-tick); }
+/* A divider between two toolbar sections: a wide, invisible grip around a thin
+   line. The line thickens on hover and keyboard focus and takes the action
+   colour while it is dragged, so it is clear what moves. */
+.resize-divider { touch-action: none; user-select: none; -webkit-user-select: none; }
+.resize-divider:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.toolbar-divider { position: absolute; inset: 0 0 0 auto; width: 16px; cursor: col-resize; }
+.toolbar-divider::before {
+    content: "";
+    position: absolute;
+    inset: var(--space-1) auto var(--space-1) 50%;
+    width: 1px;
+    border-radius: 1px;
+    background: var(--border-control);
+    transition: background-color 120ms ease, width 120ms ease, margin 120ms ease;
+}
+.toolbar-divider:hover::before,
+.toolbar-divider:focus-visible::before { width: 3px; margin-left: -1px; background: var(--border-strong); }
+.toolbar-divider.dragging::before { width: 3px; margin-left: -1px; background: var(--action-primary); }
+@media (prefers-reduced-motion: reduce) {
+    .toolbar-divider::before { transition: none; }
+}
+.design-toolbar-sections,
+.design-toolbar-controls {
+    display: flex;
+    gap: var(--space-1);
+    flex-wrap: wrap;
+    min-width: 0;
+    align-items: center;
+}
+.design-toolbar-sections { flex: 1 1 100%; align-items: stretch; }
+.design-toolbar-section {
+    flex-basis: auto;
+    min-width: 0;
+    position: relative;
+    max-width: 100%;
+    padding-inline: var(--space-1) calc(16px + var(--toolbar-section-space, 25px));
+    display: grid;
+    align-content: end;
+    gap: 2px;
+}
+.design-toolbar-caption { color: var(--text-secondary); font-size: var(--text-tick); }
+.design-toolbar-controls > .toolbar-end { margin-left: 0; }
+.design-toolbar-controls .label-button { align-items: center; }
+
+/* The desktop toolbar spans the docks so opening a panel cannot squeeze it. */
+.app:not(.web) .design-workspace {
+    grid-template-rows: auto minmax(0, 1fr);
+    row-gap: 0;
+}
+.app:not(.web) .design-workspace:has(.design-bottom-region) {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.app:not(.web) .design-workspace > .canvas-toolbar {
+    grid-column: 1 / -1;
+    zoom: var(--toolbar-zoom);
+    position: relative;
+    /* Above the canvas, its rulers and a floating panel: the toolbar's menus
+       (Label, Paper, Zoom, Panels) open over them, never under. */
+    z-index: 60;
+    background: var(--surface-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-small);
+}
+.app:not(.web) .design-workspace > .canvas-toolbar,
+.app:not(.web) .design-toolbar-sections,
+.app:not(.web) .design-toolbar-controls {
+    flex-wrap: nowrap;
+}
+.app:not(.web) .design-toolbar-section {
+    min-width: max-content;
+}
+
+.design-toolbar-section.toolbar-output { margin-inline-start: auto; padding-inline-end: 0; }
+.design-panels-menu { position: relative; flex: none; }
+.design-panels-choices {
+    position: absolute;
+    z-index: 60;
+    inset: calc(100% + var(--space-1)) 0 auto auto;
+    min-width: max-content;
+    padding: var(--space-1);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-panel);
+    background: var(--surface-panel);
+    box-shadow: var(--shadow-popover);
+}
+.design-panels-choices > button {
+    display: block;
+    width: 100%;
+    text-align: start;
+}
+.dock-handle:active { cursor: grabbing; }
+.dock-target { transition: background-color 120ms ease, border-color 120ms ease; }
+@media (prefers-reduced-motion: reduce) {
+    .dock-target { transition: none; }
+}

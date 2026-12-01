@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin flow put --json output",
+  "type": "object",
+  "required": [
+    "flow_id",
+    "revision",
+    "state"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "flow_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "state": {
+      "enum": [
+        "active_revision",
+        "imported_inactive"
+      ]
+    },
+    "report": {
+      "type": "object"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "reenable_failed": {
+      "type": "boolean"
+    },
+    "idempotent_replay": {
+      "type": "boolean"
+    },
+    "running_revision": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "running_enabled": {
+      "type": "boolean"
+    }
+  }
+}

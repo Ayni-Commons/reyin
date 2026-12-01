@@ -1,0 +1,16 @@
+Pod::Spec.new do |s|
+  s.name             = 'reyin'
+  s.version          = '0.1.0-alpha.1'
+  s.summary          = 'Reyin Flutter plugin'
+  s.description      = 'The full Reyin printing API: host USB/BLE/SPP/NSD backends, renderer, templates, QR, IPP server and sync.'
+  s.homepage         = 'https://github.com/Ayni-Commons/reyin'
+  s.license          = { :type => 'Apache-2.0' }
+  s.author           = { 'reyin' => 'reyin@example.com' }
+  s.source           = { :path => '.' }
+  s.source_files     = 'Classes/**/*'
+  s.vendored_frameworks = 'reyin_dart.framework'
+  s.preserve_paths = 'reyin_dart.framework/**'
+  s.dependency 'Flutter'
+  s.platform = :ios, '15.0'
+  s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
+end

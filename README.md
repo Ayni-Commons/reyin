@@ -1,0 +1,84 @@
+# Reyin
+
+**Design and print dot-perfect thermal labels.**
+
+Reyin (热印, "heat print") is a set of free, open-source tools for creating, editing and printing thermal labels. Use the Reyin label editor to lay out a label and print it, starting from ready-made templates for common uses, or fill a whole batch from a spreadsheet. If you are a developer, use Reyin's libraries to add label design and printing to your own application.
+
+[Português (Brasil)](README.pt-BR.md) · [Italiano](README.it.md)
+
+> **This is an early alpha (`v0.1.0-alpha.1`).** Things work, but they are young: most printer behaviour has been tested on Reyin's built-in printer simulator rather than on real devices, and formats and interfaces may still change. [KNOWN-ISSUES.md](KNOWN-ISSUES.md) lists what we know about. Feedback and printer reports are very welcome.
+
+## What Reyin does
+
+- **Create and edit labels.** The Reyin label editor (`crates/reyin-editor-core`, `crates/reyin-editor-ui`) designs labels with text, barcodes, QR codes, images and shapes, from scratch or from built-in templates, and fills them from tabular data such as CSV files.
+- **Print labels on thermal printers.** Reyin drives label printers that speak ZPL, TSPL, ESC/POS, EPL, CPCL and the Brother QL, Brother P-touch, DYMO LabelWriter and Niimbot protocols, over USB, Bluetooth and the network. The command-line tool `reyin` (`bins/reyin-cli`) and the local service `reyind` (`bins/reyind`) print single labels and batches.
+- **Integrate label printing into other software.** The Rust library `reyin` (`crates/reyin`), the C interface (`crates/reyin-ffi`) and the bindings for Node.js, Python and Dart/Flutter (`bindings/`) give developers the renderer, the printer drivers, templates, QR codes and data merge.
+
+Hardware coverage is uneven. The [supported printers](docs/guides/supported-printers.md) guide says what has been tried on a real device and what has only run against the simulator.
+
+## Download, build and run
+
+Reyin is distributed as source code. A release can also attach prebuilt binaries: an unsigned macOS app (see below), the Linux C library (`.so` with its header) and the Linux desktop editor. There are no installers, no signed binaries and no Windows binaries for this alpha, and nothing is published to package registries yet.
+
+1. **Get the source.** Clone the repository. Once a release is published, its source archive can also be downloaded from the [releases page](https://github.com/Ayni-Commons/reyin/releases).
+
+   ```sh
+   git clone https://github.com/Ayni-Commons/reyin.git
+   cd reyin
+   ```
+
+2. **Install Rust.** Use [rustup](https://rustup.rs/); the toolchain version is pinned in `rust-toolchain.toml` and is selected automatically.
+
+3. **Build the command-line tool and print on the simulator** (no printer needed):
+
+   ```sh
+   cargo build --release --locked -p reyin-cli
+   ./target/release/reyin --version
+   ./target/release/reyin --sim discover
+   ./target/release/reyin --sim print --wait --media 4x6 tests/fixtures/inputs/gradient_400x300.png
+   ```
+
+4. **Build the label editor** (desktop):
+
+   ```sh
+   cargo run --release --locked -p reyin-editor-ui --features desktop
+   ```
+
+   On Linux the editor needs the GTK and WebKitGTK development packages of your distribution.
+
+[Getting started](docs/guides/getting-started.md) continues from here. Hosted continuous integration is not run for this repository at present; the checks are local, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Unsigned macOS build
+
+The macOS app attached to a release is ad-hoc signed and **not notarized** by Apple, so it is labelled unsigned. Gatekeeper blocks its first launch.
+
+1. Before you open it, check the download against the SHA-256 checksums published with the release: `shasum -a 256 <file>`.
+2. Unzip the download, then move `Reyin.app` to `/Applications` and try to open it once.
+3. Open **System Settings > Privacy & Security** and choose **Open Anyway** next to the message about Reyin. The exact wording and place vary between macOS versions.
+
+This skips Gatekeeper's check, so do it only after the checksum matches. Alternatively, clear the quarantine attribute in Terminal: `xattr -dr com.apple.quarantine /Applications/Reyin.app`.
+
+## Where to go next
+
+| You want to | Read |
+| --- | --- |
+| Use the CLI, the Rust library, the bindings or the daemon | [Guides](docs/guides/README.md) and the [cheatsheet](docs/guides/reyin-cheatsheet.svg) |
+| Understand the system | [Documentation index](docs/README.md) and the [architecture overview](docs/architecture/overview.md) |
+| Understand a protocol or file format | [docs/standards/](docs/standards/README.md) |
+| Find or report a printer model | [Printer index](docs/guides/printer-index.md) |
+| Contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Report a security problem | [SECURITY.md](SECURITY.md) |
+
+## Who makes Reyin
+
+Reyin is created and maintained by **Fernando Sanjar Mazzilli** and published under the [Ayni Commons](https://github.com/Ayni-Commons) organization on GitHub. Say hello, ask a question or ask for permission at contato@mazzilli.io.
+
+## Licence
+
+Reyin's code is free to use, change and share under your choice of the [Apache License 2.0](LICENSE-APACHE) or the [MIT License](LICENSE-MIT). Copyright 2026 Fernando Sanjar Mazzilli. Printer profiles and built-in templates are public domain (CC0-1.0). Bundled fonts, icons and patched dependencies keep their own licences: see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) and [LICENSING.md](LICENSING.md).
+
+Unofficial translations, for information: licensing overview in [Português (Brasil)](LICENSING.pt-BR.md) and [Italiano](LICENSING.it.md); licence texts in [docs/licensing/](docs/licensing/README.md).
+
+## The Reyin name and logo
+
+You are welcome to say that your project works with Reyin, to write about it, and to share unchanged copies under the Reyin name. The name Reyin™, the logo and the app icon belong to Fernando Sanjar Mazzilli and are not covered by the code licences, so that people can always tell the official Reyin apart from other versions. If you publish your own modified version, please give it its own name and icon. Not sure whether your use is fine? Just ask at contato@mazzilli.io. Details: [TRADEMARKS.md](TRADEMARKS.md) ([Português](TRADEMARKS.pt-BR.md), [Italiano](TRADEMARKS.it.md)).

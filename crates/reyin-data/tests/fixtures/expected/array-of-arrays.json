@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "E-JSON-SHAPE",
+    "message": "E-JSON-SHAPE: the top-level array must hold objects (row 1)"
+  }
+}

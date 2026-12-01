@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "E-CSV-UNTERMINATED",
+    "message": "E-CSV-UNTERMINATED: quoted field starting on line 2 is not closed (row 1)"
+  }
+}

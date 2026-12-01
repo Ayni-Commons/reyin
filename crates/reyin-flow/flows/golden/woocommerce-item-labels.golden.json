@@ -1,0 +1,39 @@
+{
+  "deliveries": [
+    "Accepted",
+    "Duplicate",
+    "Stale"
+  ],
+  "flow": "example-woo-poll-item-labels",
+  "print": [
+    {
+      "batch_key": "flow:<run>:items",
+      "copies": 1,
+      "labels": 3,
+      "printer": "item-printer",
+      "rows": [
+        {
+          "n": 0,
+          "order": "SYN-5001",
+          "sku": "SYN-A",
+          "title": "Sample widget"
+        },
+        {
+          "n": 1,
+          "order": "SYN-5001",
+          "sku": "SYN-B",
+          "title": "Sample gadget"
+        },
+        {
+          "n": 2,
+          "order": "SYN-5001",
+          "sku": "SYN-C",
+          "title": "Sample gizmo"
+        }
+      ],
+      "template": "item-label"
+    }
+  ],
+  "run_state": "Succeeded",
+  "synthetic": true
+}

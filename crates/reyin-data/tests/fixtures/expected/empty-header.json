@@ -1,0 +1,53 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name",
+      "column_3",
+      "date"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "text",
+            "text": "Ana Example"
+          },
+          {
+            "kind": "text",
+            "text": "12.50"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-05"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 50,
+      "encoding": "utf-8",
+      "format": "csv",
+      "name": null,
+      "sha256": "3038451294fd6570efd58cb655067c3132b97296cc35a4b2f1306aed40f25fae",
+      "sheet": null
+    }
+  }
+}

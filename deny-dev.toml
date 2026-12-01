@@ -1,0 +1,21 @@
+# cargo-deny configuration for the DEV graph (second advisories run).
+# `deny.toml` excludes development dependencies so that the calamine ban can be expressed (F1-172);
+# this file checks advisories and sources over the whole graph, development dependencies included.
+# Run by `scripts/check-deny-dev.sh`. Dated 2026-11-18.
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "informational unmaintained status of the font parser, reviewed 2026-11-02; see deny.toml" },
+    # Dated 2026-11-18: informational "unmaintained" (no vulnerability), via the dev-only crate `trycmd` of
+    # reyin-cli's tests; unrelated to the XLSX reader. Revisit at the next dependency audit.
+    { id = "RUSTSEC-2026-0542", reason = "humantime unmaintained, dev-only through trycmd; unrelated to the XLSX reader crate" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

@@ -1,0 +1,66 @@
+[package]
+name = "reyin-hooks"
+description = "Reyin hooks: connection-owned secret stores, the zeroizing secret cache and the redaction types."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Test seams for hosts that test against their own servers: trust roots given in code.
+# Never enabled by a preset or a release build.
+test-support = []
+
+[dependencies]
+reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.1" }
+reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.1" }
+reyin-model = { workspace = true }
+thiserror = "2"
+# Signature verification: maintained RustCrypto MAC and digest, strict base64 and
+# the constant-time comparison. No crypto is written here.
+base64 = "0.22"
+hmac = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
+# `rt` for `spawn_blocking` (file reads), `sync` for locks and semaphores, `net` and `time` for the
+# listener and the outbound client, `macros` for `select!`.
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "net", "time", "macros"] }
+zeroize = "1"
+# The outbound client: one HTTP/1.1 exchange per connection, no proxy, no pool.
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
+httpdate = "1"
+# The inbound listener uses the same maintained HTTP/1 stack, server side.
+hyper = { version = "1", default-features = false, features = ["client", "server", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+ipnet = "2"
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+url = "2"
+# The inbound listener: random delivery ids and path tokens, and the log events.
+getrandom = "0.3"
+tracing = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+# Safe wrappers for the effective user id and for opening files without following symlinks.
+rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
+
+[dev-dependencies]
+# Versionless dev-dependency on the flow fakes, as in `reyin-flow` itself.
+reyin-flow = { path = "../reyin-flow", features = ["testing"] }
+tempfile = "3"
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "sync", "macros", "net", "time", "io-util", "test-util"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+rcgen = "0.13"
+# TLS 1.2 is compiled in only so tests can build a TLS 1.2-only server and prove the client refuses it.
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+reyin-hooks = { path = ".", features = ["test-support"] }

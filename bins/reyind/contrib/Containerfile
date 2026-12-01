@@ -1,0 +1,13 @@
+# Local build only; publishing is an owner action.
+FROM rust:1.99-slim AS build
+WORKDIR /src
+COPY . .
+RUN cargo build --release -p reyind
+
+FROM debian:trixie-slim
+RUN useradd --system --uid 10001 reyin
+RUN mkdir -p /var/lib/reyin && chown reyin:reyin /var/lib/reyin
+COPY --from=build /src/target/release/reyind /usr/local/bin/reyind
+COPY bins/reyind/contrib/reyind.toml.example /etc/reyin/reyind.toml
+USER reyin
+ENTRYPOINT ["/usr/local/bin/reyind", "--config", "/etc/reyin/reyind.toml"]

@@ -1,0 +1,51 @@
+{
+  "table": {
+    "diagnostics": [
+      {
+        "code": "W-CHAR-BIDI",
+        "count": 2,
+        "location": "first at line 2",
+        "severity": "warning",
+        "text": null
+      }
+    ],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-1"
+          },
+          {
+            "kind": "text",
+            "text": "a‮b⁦c"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 23,
+      "encoding": "utf-8",
+      "format": "csv",
+      "name": null,
+      "sha256": "d8fd5090ab3d5fa21573c0246321cf1516d7a4a20177fd368d33f2aecd8140b0",
+      "sheet": null
+    }
+  }
+}

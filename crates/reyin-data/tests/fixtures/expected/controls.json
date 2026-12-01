@@ -1,0 +1,51 @@
+{
+  "table": {
+    "diagnostics": [
+      {
+        "code": "W-CHAR-CONTROL",
+        "count": 2,
+        "location": "first at line 2",
+        "severity": "warning",
+        "text": null
+      }
+    ],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-1"
+          },
+          {
+            "kind": "text",
+            "text": "a\u0001b\u001bc"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 19,
+      "encoding": "utf-8",
+      "format": "csv",
+      "name": null,
+      "sha256": "aca45a8e22128dac6cc8a0000d618538e2c81172e7b379b954c87eac0dc03af6",
+      "sheet": null
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name",
+      "price",
+      "date"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "=1+1"
+          },
+          {
+            "kind": "text",
+            "text": "+49 30 1234"
+          },
+          {
+            "kind": "text",
+            "text": "-5"
+          },
+          {
+            "kind": "text",
+            "text": "@x"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 43,
+      "encoding": "utf-8",
+      "format": "csv",
+      "name": null,
+      "sha256": "b982af797f4202214b6bfbbbebd5171b1c11b888e61ba45b072802b661491773",
+      "sheet": null
+    }
+  }
+}

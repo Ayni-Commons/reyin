@@ -1,0 +1,722 @@
+{
+ "_comment": "Machine-readable F2 conformance vectors for mapping presets and match scores: normalize, templateRanking, parse, migrate and store.",
+ "tableVersion": "1",
+ "normalize": [
+  {
+   "id": "N-01",
+   "input": "Unit_Price",
+   "spaced": "unit price",
+   "compact": "unitprice"
+  },
+  {
+   "id": "N-02",
+   "input": "unitPrice",
+   "spaced": "unit price",
+   "compact": "unitprice"
+  },
+  {
+   "id": "N-03",
+   "input": "UnitPrice",
+   "spaced": "unit price",
+   "compact": "unitprice"
+  },
+  {
+   "id": "N-04",
+   "input": "PREÇO",
+   "spaced": "preco",
+   "compact": "preco"
+  },
+  {
+   "id": "N-05",
+   "input": "Preço Unitário",
+   "spaced": "preco unitario",
+   "compact": "precounitario"
+  },
+  {
+   "id": "N-06",
+   "input": "Nº Pedido",
+   "spaced": "no pedido",
+   "compact": "nopedido"
+  },
+  {
+   "id": "N-07",
+   "input": "Größe",
+   "spaced": "grosse",
+   "compact": "grosse"
+  },
+  {
+   "id": "N-08",
+   "input": "Code (SKU)",
+   "spaced": "code sku",
+   "compact": "codesku"
+  },
+  {
+   "id": "N-09",
+   "input": "address1",
+   "spaced": "address 1",
+   "compact": "address1"
+  },
+  {
+   "id": "N-10",
+   "input": "  A--B  ",
+   "spaced": "a b",
+   "compact": "ab"
+  },
+  {
+   "id": "N-11",
+   "input": "Ａｄｄｒｅｓｓ",
+   "spaced": "address",
+   "compact": "address"
+  },
+  {
+   "id": "N-12",
+   "input": "",
+   "spaced": "",
+   "compact": ""
+  },
+  {
+   "id": "N-13",
+   "input": "Endereço1",
+   "spaced": "endereco 1",
+   "compact": "endereco1"
+  },
+  {
+   "id": "N-14",
+   "input": "m²",
+   "spaced": "m 2",
+   "compact": "m2"
+  },
+  {
+   "id": "N-15",
+   "input": "CO₂",
+   "spaced": "co 2",
+   "compact": "co2"
+  }
+ ],
+ "nameScores": [
+  {
+   "id": "S-01",
+   "header": "price",
+   "key": "price",
+   "label": "Price",
+   "aliases": [],
+   "score": 1000,
+   "reasons": [
+    "exact-key"
+   ]
+  },
+  {
+   "id": "S-02",
+   "header": "Price",
+   "key": "price",
+   "label": "Price",
+   "aliases": [],
+   "score": 1000,
+   "reasons": [
+    "exact-label"
+   ]
+  },
+  {
+   "id": "S-03",
+   "header": "PRICE",
+   "key": "price",
+   "label": "Price",
+   "aliases": [],
+   "score": 950,
+   "reasons": [
+    "normalized"
+   ]
+  },
+  {
+   "id": "S-04",
+   "header": "Unit-Price",
+   "key": "unit_price",
+   "label": "Unit price",
+   "aliases": [],
+   "score": 950,
+   "reasons": [
+    "normalized"
+   ]
+  },
+  {
+   "id": "S-05",
+   "header": "Preço",
+   "key": "price",
+   "label": "Price",
+   "aliases": [],
+   "score": 900,
+   "reasons": [
+    "synonym:price"
+   ]
+  },
+  {
+   "id": "S-06",
+   "header": "Nome do Produto",
+   "key": "product_name",
+   "label": "Product name",
+   "aliases": [],
+   "score": 900,
+   "reasons": [
+    "synonym:product_name"
+   ]
+  },
+  {
+   "id": "S-07",
+   "header": "Qtde",
+   "key": "quantity",
+   "label": "Quantity",
+   "aliases": [],
+   "score": 900,
+   "reasons": [
+    "synonym:quantity"
+   ]
+  },
+  {
+   "id": "S-09",
+   "header": "Address 1",
+   "key": "address_2",
+   "label": "Address 2",
+   "aliases": [],
+   "score": 0,
+   "reasons": []
+  },
+  {
+   "id": "S-10",
+   "header": "Título",
+   "key": "name",
+   "label": "Name",
+   "aliases": [
+    "Titulo"
+   ],
+   "score": 960,
+   "reasons": [
+    "alias"
+   ]
+  },
+  {
+   "id": "S-12",
+   "header": "CEP",
+   "key": "postal_code",
+   "label": "Postal code",
+   "aliases": [],
+   "score": 900,
+   "reasons": [
+    "synonym:postal_code"
+   ]
+  },
+  {
+   "id": "S-13",
+   "header": "Nº Pedido",
+   "key": "order_number",
+   "label": "Order number",
+   "aliases": [],
+   "score": 900,
+   "reasons": [
+    "synonym:order_number"
+   ]
+  },
+  {
+   "id": "S-16",
+   "header": "Nome",
+   "key": "name",
+   "label": "Name",
+   "aliases": [],
+   "score": 900,
+   "reasons": [
+    "synonym:name"
+   ]
+  },
+  {
+   "id": "S-17",
+   "header": "",
+   "key": "name",
+   "label": "Name",
+   "aliases": [],
+   "score": 0,
+   "reasons": [
+    "empty-header"
+   ]
+  },
+  {
+   "id": "S-18",
+   "header": "zip code",
+   "key": "zipcode",
+   "label": "Zip",
+   "aliases": [],
+   "score": 940,
+   "reasons": [
+    "compact"
+   ]
+  },
+  {
+   "id": "S-19",
+   "header": "Telefone",
+   "key": "phone",
+   "label": "Phone",
+   "aliases": [],
+   "score": 900,
+   "reasons": [
+    "synonym:phone"
+   ]
+  },
+  {
+   "id": "S-20",
+   "header": "Título",
+   "key": "name",
+   "label": "Name",
+   "aliases": [],
+   "score": 0,
+   "reasons": []
+  },
+  {
+   "id": "S-21",
+   "header": "qty",
+   "key": "quantity",
+   "label": "Quantity",
+   "aliases": [],
+   "score": 900,
+   "reasons": [
+    "synonym:quantity"
+   ]
+  }
+ ],
+ "typeMultiplier": [
+  {
+   "id": "T-01",
+   "name": 1000,
+   "conformance": 1000,
+   "final": 1000
+  },
+  {
+   "id": "T-02",
+   "name": 1000,
+   "conformance": 600,
+   "final": 800
+  },
+  {
+   "id": "T-03",
+   "name": 1000,
+   "conformance": 0,
+   "final": 500
+  },
+  {
+   "id": "T-04",
+   "name": 900,
+   "conformance": 1000,
+   "final": 900
+  },
+  {
+   "id": "T-05",
+   "name": 900,
+   "conformance": 0,
+   "final": 450
+  },
+  {
+   "id": "T-06",
+   "name": 950,
+   "conformance": 999,
+   "final": 949
+  }
+ ],
+ "fingerprints": [
+  {
+   "id": "FP-01",
+   "headers": [
+    "sku",
+    "name",
+    "price"
+   ],
+   "fingerprint": "sha256:862492eb9bd1614730b43bc3ec33cfa064d0ae97b08c01222ff7507810f36856"
+  },
+  {
+   "id": "FP-02",
+   "headers": [
+    "sku",
+    "nome",
+    "preco"
+   ],
+   "fingerprint": "sha256:f7cb0a6a449acf92130a82cb8c36ad4f468bd21b73def2a1eeb29ee0968d7255"
+  },
+  {
+   "id": "FP-03",
+   "headers": [
+    "sku",
+    "name",
+    "price",
+    "copies"
+   ],
+   "fingerprint": "sha256:f26735f6abffd96e344bcd8421fbb687e437a43a184e051b8ce4729d8287b2ff"
+  },
+  {
+   "id": "FP-04",
+   "headers": [],
+   "fingerprint": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ ],
+ "ranking": [
+  {
+   "id": "R-01",
+   "source": "new",
+   "headers": [
+    "SKU",
+    "Name",
+    "Price"
+   ],
+   "expect": {
+    "score": 1000,
+    "band": "strong"
+   }
+  },
+  {
+   "id": "R-02",
+   "source": "new",
+   "headers": [
+    "sku",
+    "nome",
+    "preco"
+   ],
+   "expect": {
+    "score": 942,
+    "band": "strong"
+   }
+  },
+  {
+   "id": "R-03",
+   "source": "new",
+   "headers": [
+    "Name",
+    "Price"
+   ],
+   "expect": {
+    "score": 571,
+    "band": "weak",
+    "missingRequired": [
+     "sku"
+    ]
+   }
+  },
+  {
+   "id": "R-04",
+   "source": "new",
+   "headers": [
+    "SKU",
+    "Name",
+    "Cost"
+   ],
+   "expect": {
+    "score": 857,
+    "band": "likely"
+   }
+  },
+  {
+   "id": "R-05",
+   "source": "new",
+   "headers": [
+    "SKU",
+    "Name",
+    "Price"
+   ],
+   "expect": {
+    "score": 971,
+    "band": "strong"
+   },
+   "priceMode": "conf600"
+  },
+  {
+   "id": "R-06",
+   "source": "new",
+   "headers": [
+    "Name",
+    "Price"
+   ],
+   "expect": {
+    "score": 800,
+    "band": "likely",
+    "missingRequired": []
+   },
+   "template": "T2"
+  },
+  {
+   "id": "R-10",
+   "source": "PR1",
+   "headers": [
+    "SKU",
+    "Name",
+    "Price"
+   ],
+   "expect": {
+    "score": 1000,
+    "band": "strong",
+    "reasons": [
+     "signature-exact"
+    ]
+   }
+  },
+  {
+   "id": "R-11",
+   "source": "PR1",
+   "headers": [
+    "Price",
+    "SKU",
+    "Name"
+   ],
+   "expect": {
+    "score": 1000,
+    "band": "strong",
+    "reasons": [
+     "signature-set"
+    ]
+   }
+  },
+  {
+   "id": "R-12",
+   "source": "PR1",
+   "headers": [
+    "sku",
+    "name",
+    "price"
+   ],
+   "expect": {
+    "score": 950,
+    "band": "strong",
+    "reasons": [
+     "signature-exact"
+    ]
+   }
+  },
+  {
+   "id": "R-13",
+   "source": "PR1",
+   "headers": [
+    "SKU",
+    "Name",
+    "Price",
+    "Notes"
+   ],
+   "expect": {
+    "score": 1000,
+    "band": "strong",
+    "reasons": [],
+    "unmapped": [
+     "Notes"
+    ]
+   }
+  },
+  {
+   "id": "R-14",
+   "source": "PR1",
+   "headers": [
+    "SKU",
+    "Name",
+    "Price",
+    "Notes"
+   ],
+   "expect": {
+    "score": 600,
+    "band": "weak",
+    "reasons": [
+     "other-template"
+    ]
+   },
+   "templateId": "other-template"
+  },
+  {
+   "id": "R-15",
+   "source": "PR1",
+   "headers": [
+    "SKU",
+    "Name"
+   ],
+   "expect": {
+    "score": 857,
+    "band": "likely",
+    "unresolved": [
+     "price:header-missing"
+    ]
+   }
+  },
+  {
+   "id": "R-16",
+   "source": "PR1",
+   "headers": [
+    "Sku",
+    "Title"
+   ],
+   "expect": {
+    "listed": false
+   }
+  },
+  {
+   "id": "R-17",
+   "source": "PR1",
+   "headers": [
+    "SKU",
+    "Name",
+    "Price"
+   ],
+   "expect": {
+    "score": 850,
+    "band": "likely",
+    "reasons": [
+     "signature-exact",
+     "template-changed"
+    ]
+   },
+   "digest": "other"
+  },
+  {
+   "id": "R-18",
+   "source": "new",
+   "headers": [
+    "SKU",
+    "Name",
+    "Price"
+   ],
+   "expect": {
+    "score": 857,
+    "band": "likely",
+    "unmapped": [
+     "Price"
+    ],
+    "blocked": "price"
+   },
+   "priceMode": "text"
+  }
+ ],
+ "templateRanking": [
+  {
+   "id": "R-07",
+   "headers": [
+    "sku",
+    "nome",
+    "preco"
+   ],
+   "numeric": [
+    "preco"
+   ],
+   "templates": [
+    {
+     "id": "product-price",
+     "vars": [
+      {
+       "key": "sku",
+       "label": "SKU",
+       "kind": "text",
+       "required": true
+      },
+      {
+       "key": "name",
+       "label": "Name",
+       "kind": "text",
+       "required": true
+      },
+      {
+       "key": "price",
+       "label": "Price",
+       "kind": "number",
+       "required": false
+      }
+     ]
+    },
+    {
+     "id": "t-920",
+     "vars": [
+      {
+       "key": "name",
+       "label": "Name",
+       "kind": "text",
+       "required": true
+      },
+      {
+       "key": "code",
+       "label": "Sku",
+       "kind": "text",
+       "required": false
+      },
+      {
+       "key": "cost",
+       "label": "Preco",
+       "kind": "text",
+       "required": false
+      }
+     ]
+    }
+   ],
+   "expect": [
+    {
+     "id": "product-price",
+     "score": 942,
+     "ambiguous": true
+    },
+    {
+     "id": "t-920",
+     "score": 920,
+     "ambiguous": true
+    }
+   ]
+  }
+ ],
+ "parse": [
+  {
+   "id": "P-01",
+   "input": "{\n  \"format\": \"reyin-mapping\",\n  \"version\": 1,\n  \"id\": \"order-export\",\n  \"name\": \"Order export\",\n  \"created\": \"2026-11-16T10:00:00Z\",\n  \"updated\": \"2026-11-16T10:00:00Z\",\n  \"source\": {\n    \"format\": \"csv\",\n    \"header\": \"present\",\n    \"skipRows\": 0,\n    \"ragged\": \"error\",\n    \"hiddenRows\": \"keep\"\n  },\n  \"columns\": [\n    { \"key\": \"sku\", \"column\": { \"by-header\": \"SKU\" }, \"trim\": false },\n    { \"key\": \"name\", \"column\": { \"by-header\": \"Name\" }, \"trim\": false }\n  ]\n}\n",
+   "expectBytes": "{\n  \"format\": \"reyin-mapping\",\n  \"version\": 1,\n  \"id\": \"order-export\",\n  \"name\": \"Order export\",\n  \"created\": \"2026-11-16T10:00:00Z\",\n  \"updated\": \"2026-11-16T10:00:00Z\",\n  \"source\": {\n    \"format\": \"csv\",\n    \"header\": \"present\",\n    \"skipRows\": 0,\n    \"ragged\": \"error\",\n    \"hiddenRows\": \"keep\"\n  },\n  \"columns\": [\n    { \"key\": \"sku\", \"column\": { \"by-header\": \"SKU\" }, \"trim\": false },\n    { \"key\": \"name\", \"column\": { \"by-header\": \"Name\" }, \"trim\": false }\n  ]\n}\n"
+  },
+  {
+   "id": "P-04",
+   "input": "{\n  \"x-note\": \"kept by hand\",\n  \"format\": \"reyin-mapping\",\n  \"version\": 1,\n  \"id\": \"order-export\",\n  \"name\": \"Order export\",\n  \"created\": \"2026-11-16T10:00:00Z\",\n  \"updated\": \"2026-11-16T10:00:00Z\",\n  \"source\": {\n    \"format\": \"csv\",\n    \"header\": \"present\",\n    \"skipRows\": 0,\n    \"ragged\": \"error\",\n    \"hiddenRows\": \"keep\"\n  },\n  \"columns\": [\n    { \"key\": \"sku\", \"column\": { \"by-header\": \"SKU\" }, \"trim\": false },\n    { \"key\": \"name\", \"column\": { \"by-header\": \"Name\" }, \"trim\": false }\n  ]\n}\n",
+   "expectBytes": "{\n  \"format\": \"reyin-mapping\",\n  \"version\": 1,\n  \"id\": \"order-export\",\n  \"name\": \"Order export\",\n  \"created\": \"2026-11-16T10:00:00Z\",\n  \"updated\": \"2026-11-16T10:00:00Z\",\n  \"source\": {\n    \"format\": \"csv\",\n    \"header\": \"present\",\n    \"skipRows\": 0,\n    \"ragged\": \"error\",\n    \"hiddenRows\": \"keep\"\n  },\n  \"columns\": [\n    { \"key\": \"sku\", \"column\": { \"by-header\": \"SKU\" }, \"trim\": false },\n    { \"key\": \"name\", \"column\": { \"by-header\": \"Name\" }, \"trim\": false }\n  ]\n}\n"
+  },
+  {
+   "id": "P-05",
+   "input": "{\n  \"format\": \"reyin-mapping\",\n  \"version\": 2,\n  \"id\": \"order-export\",\n  \"name\": \"Order export\",\n  \"created\": \"2026-11-16T10:00:00Z\",\n  \"updated\": \"2026-11-16T10:00:00Z\",\n  \"source\": {\n    \"format\": \"csv\",\n    \"header\": \"present\",\n    \"skipRows\": 0,\n    \"ragged\": \"error\",\n    \"hiddenRows\": \"keep\"\n  },\n  \"columns\": [\n    { \"key\": \"sku\", \"column\": { \"by-header\": \"SKU\" }, \"trim\": false },\n    { \"key\": \"name\", \"column\": { \"by-header\": \"Name\" }, \"trim\": false }\n  ]\n}\n",
+   "expectCode": "E-PRESET-VERSION-NEWER"
+  }
+ ],
+ "migrate": [
+  {
+   "id": "M-01",
+   "input": "[{\"key\":\"sku\",\"column\":{\"by-header\":\"SKU\"},\"kind\":\"text\"},{\"key\":\"price\",\"column\":{\"by-header\":\"Price\"},\"kind\":\"number\"}]",
+   "ctx": {
+    "id": "legacy-1",
+    "name": "Imported mapping",
+    "now": "2026-11-16T10:00:00Z"
+   },
+   "expectBytes": "{\n  \"format\": \"reyin-mapping\",\n  \"version\": 1,\n  \"id\": \"legacy-1\",\n  \"name\": \"Imported mapping\",\n  \"created\": \"2026-11-16T10:00:00Z\",\n  \"updated\": \"2026-11-16T10:00:00Z\",\n  \"source\": {\n    \"format\": \"any\",\n    \"header\": \"present\",\n    \"skipRows\": 0,\n    \"ragged\": \"error\",\n    \"hiddenRows\": \"keep\"\n  },\n  \"columns\": [\n    { \"key\": \"sku\", \"column\": { \"by-header\": \"SKU\" }, \"kind\": \"text\", \"trim\": false },\n    { \"key\": \"price\", \"column\": { \"by-header\": \"Price\" }, \"kind\": \"number\", \"trim\": false }\n  ]\n}\n"
+  },
+  {
+   "id": "M-02",
+   "input": "[]",
+   "ctx": {
+    "id": "legacy-1",
+    "name": "Imported mapping",
+    "now": "2026-11-16T10:00:00Z"
+   },
+   "expectBytes": "{\n  \"format\": \"reyin-mapping\",\n  \"version\": 1,\n  \"id\": \"legacy-1\",\n  \"name\": \"Imported mapping\",\n  \"created\": \"2026-11-16T10:00:00Z\",\n  \"updated\": \"2026-11-16T10:00:00Z\",\n  \"source\": {\n    \"format\": \"any\",\n    \"header\": \"present\",\n    \"skipRows\": 0,\n    \"ragged\": \"error\",\n    \"hiddenRows\": \"keep\"\n  },\n  \"columns\": []\n}\n"
+  },
+  {
+   "id": "M-03",
+   "input": "[{\"key\":\"sku\",\"column\":{\"index\":0}}]",
+   "ctx": {
+    "id": "legacy-1",
+    "name": "Imported mapping",
+    "now": "2026-11-16T10:00:00Z"
+   },
+   "expectBytes": "{\n  \"format\": \"reyin-mapping\",\n  \"version\": 1,\n  \"id\": \"legacy-1\",\n  \"name\": \"Imported mapping\",\n  \"created\": \"2026-11-16T10:00:00Z\",\n  \"updated\": \"2026-11-16T10:00:00Z\",\n  \"source\": {\n    \"format\": \"any\",\n    \"header\": \"absent\",\n    \"skipRows\": 0,\n    \"ragged\": \"error\",\n    \"hiddenRows\": \"keep\"\n  },\n  \"columns\": [\n    { \"key\": \"sku\", \"column\": { \"index\": 0 }, \"trim\": false }\n  ]\n}\n"
+  }
+ ],
+ "store": [
+  {
+   "id": "ST-01",
+   "vector": "Save, crash between temp file write and rename (simulated)",
+   "expect": "old file intact; list unaffected",
+   "test": "fs_store::tests::crash_between_temp_write_and_rename_keeps_the_old_file"
+  },
+  {
+   "id": "ST-02",
+   "vector": "A symbolic link named x.reyin-mapping.json in the directory",
+   "expect": "list reports E-PRESET-IO; not loaded",
+   "test": "store::fs_store::store_rejects_symlink"
+  }
+ ]
+}

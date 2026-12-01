@@ -1,0 +1,5 @@
+{
+  "network": "GuestNet-2.4",
+  "security": "wpa",
+  "wifi_key": "demo-guest-key-2026"
+}

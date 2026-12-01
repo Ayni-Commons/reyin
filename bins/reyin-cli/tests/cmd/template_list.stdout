@@ -1,0 +1,14 @@
+builtin:shipping-4x6	Shipping label (4×6 in)	101.6x152.4 mm
+builtin:shipping-100x150	Shipping label (100×150 mm)	100.0x150.0 mm
+builtin:return-address	Return address	50.0x25.0 mm
+builtin:password	Password / credential	70.0x35.0 mm
+builtin:wifi	Wi-Fi access	50.0x30.0 mm
+builtin:qr-only	QR code only	40.0x40.0 mm
+builtin:food-prep	Food prep	50.0x25.0 mm
+builtin:food-retail-us	Food retail (US FDA)	100.0x50.0 mm
+builtin:food-retail-eu	Food retail (EU 1169/2011)	100.0x50.0 mm
+builtin:food-retail-br	Food retail (Brazil ANVISA)	100.0x50.0 mm
+builtin:asset-tag	Asset tag	50.0x25.0 mm
+builtin:product-price	Product / price	50.0x35.0 mm
+builtin:file-folder	File folder	30.0x90.0 mm
+builtin:name-badge	Name badge	62.0x100.0 mm

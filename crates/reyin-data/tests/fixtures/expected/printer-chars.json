@@ -1,0 +1,115 @@
+{
+  "table": {
+    "diagnostics": [
+      {
+        "code": "W-ROW-EMPTY-DROPPED",
+        "count": 1,
+        "location": "first at line 5",
+        "severity": "warning",
+        "text": null
+      },
+      {
+        "code": "W-CHAR-CONTROL",
+        "count": 2,
+        "location": "first at line 4",
+        "severity": "warning",
+        "text": null
+      }
+    ],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-1"
+          },
+          {
+            "kind": "text",
+            "text": "^FDhello^FS"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-2"
+          },
+          {
+            "kind": "text",
+            "text": "~JA"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 1,
+          "line": 3,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-3"
+          },
+          {
+            "kind": "text",
+            "text": "\u001b\u001d!"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 2,
+          "line": 4,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-4"
+          },
+          {
+            "kind": "text",
+            "text": "say \"hi\" \\"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 4,
+          "line": 6,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 61,
+      "encoding": "utf-8",
+      "format": "csv",
+      "name": null,
+      "sha256": "8d6fb868b6069b79fe8550573190a4bbf089093ae766062541dea42956861531",
+      "sheet": null
+    }
+  }
+}

@@ -1,0 +1,115 @@
+{
+  "table": {
+    "diagnostics": [
+      {
+        "code": "W-ROW-EMPTY-DROPPED",
+        "count": 3,
+        "location": "first at line 3",
+        "severity": "warning",
+        "text": null
+      }
+    ],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name",
+      "price",
+      "date"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "text",
+            "text": "Ana Example"
+          },
+          {
+            "kind": "text",
+            "text": "12.50"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-05"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "B-200"
+          },
+          {
+            "kind": "text",
+            "text": "ACME Test"
+          },
+          {
+            "kind": "text",
+            "text": "3.00"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-06"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 2,
+          "line": 4,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "C-300"
+          },
+          {
+            "kind": "text",
+            "text": "Cafe Example"
+          },
+          {
+            "kind": "text",
+            "text": "0.99"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-07"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 4,
+          "line": 6,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 128,
+      "encoding": "utf-8",
+      "format": "csv",
+      "name": null,
+      "sha256": "a59b97603773919ceca678abb093120e5edf5b4ba3c1c2df98128fd1f6b32419",
+      "sheet": null
+    }
+  }
+}

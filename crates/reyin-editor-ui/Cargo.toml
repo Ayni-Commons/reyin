@@ -1,0 +1,88 @@
+[package]
+name = "reyin-editor-ui"
+version = "0.1.0-alpha.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+# An application crate whose public/ and assets/ folders hold brand assets that are not under this licence
+# (LICENSES/LicenseRef-Reyin-Brand.txt); it is not published to a package registry.
+publish = false
+description = "Dioxus editor UI — label canvas and panels."
+
+[dependencies]
+dioxus = "0.7"
+reyin-editor-core = { path = "../reyin-editor-core", version = "0.1.0-alpha.1" }
+base64 = "0.22"
+# The print queue contract's `PictureJob` carries `Bytes` (already in the lockfile).
+bytes = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+reyin-model = { workspace = true }
+reyin-target = { path = "../reyin-target", version = "0.1.0-alpha.1" }
+serde_json = "1"
+# SHA-256 of what a confirmation is bound to (already in the lockfile).
+sha2 = "0.10"
+# The pure parts of the print pipeline, shared by the browser (no reyin-core there) and the tests.
+reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.1" }
+reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.1" }
+reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.1", default-features = false }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.1" }
+reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.1" }
+time = "0.3"
+url = "2"
+reyin-fake = { path = "../reyin-fake", version = "0.1.0-alpha.1", optional = true }
+# `data`, `batch` and `control-client` are the facade parts of the batch and automation screens
+# (feature `native-api`); `desktop` implies them.
+reyin = { path = "../reyin", version = "0.1.0-alpha.1", optional = true, features = ["blocking", "sim", "data", "batch", "control-client"] }
+# `LocalUserStart` for the one place that builds a person's start of a batch (`src/host/origin.rs`).
+reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.1", optional = true, default-features = false }
+# Only `reyin-core`, `reyin-cli` and this crate may name it (deny.toml wrappers, the `mint` and `build` tests).
+reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.1", optional = true }
+# Wipes the text of a table built from the entry form.
+zeroize = { version = "1", optional = true }
+tokio = { version = "1", optional = true, default-features = false, features = ["rt", "sync", "time"] }
+# The host adapters implement the `BatchApi`, `AutomationApi` and (on the web) `QueueApi`
+# traits of reyin-editor-core.
+async-trait = "0.1"
+# Desktop: where the user library and saved labels live (already in the lockfile).
+dirs = { version = "6", optional = true }
+# Desktop: the framework opens links with it, and a page script can send the `browser_open` message
+# (the webview's IPC). `hardened` limits it to `http` and `https` (no `file:`, no OS protocol
+# handlers); it is a direct dependency so feature unification turns it on for the framework's copy.
+webbrowser = { version = "1.2", optional = true, features = ["hardened"] }
+# Desktop: the system "open file" dialog for File > Open (already in the lockfile via dioxus-desktop).
+rfd = { version = "0.17", optional = true, default-features = false }
+
+# The open flags of a pack file the person chose (no link followed, no wait on a pipe) and the
+# temporary files of an export (already in the lockfile through `reyin-data`).
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.3", features = ["wasm_js"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlInputElement", "Request", "RequestInit", "Response", "Headers", "Storage"] }
+
+[dev-dependencies]
+# Tests record what the desktop pipeline sends to a simulated printer.
+async-trait = "0.1"
+futures-core = "0.3"
+# Golden HTML of each screen state; test-only.
+dioxus-ssr = "0.7"
+# The fake daemon of the control adapter tests (a socket in a temporary directory).
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "sync", "net", "io-util", "time", "macros", "test-util"] }
+# The canary tests of the key packs capture what the engine logs (a subscriber of their own, no
+# subscriber crate); already in the lockfile through `reyin`.
+tracing = "0.1"
+
+[lints]
+workspace = true
+
+[features]
+default = ["web"]
+web = ["dioxus/web", "reyin-target/web"]
+wasm-public = ["web"]
+# The batch and automation screens and their host adapters (no webview, builds on a headless host).
+native-api = ["dep:reyin", "dep:reyin-core", "dep:reyin-local-origin", "dep:tokio", "dep:dirs", "dep:zeroize", "dep:libc"]
+desktop = ["native-api", "dioxus/desktop", "reyin-target/desktop", "dep:reyin-fake", "dep:rfd", "dep:webbrowser"]

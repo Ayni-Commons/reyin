@@ -1,0 +1,8 @@
+# USB Printer Class devices, including composite devices. Install in
+# /etc/udev/rules.d/, then run `udevadm control --reload-rules` and reconnect.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", PROGRAM="/bin/sh -c 'grep -qs ^07 /sys%p/*:*/bInterfaceClass && grep -qs ^01 /sys%p/*:*/bInterfaceSubClass'", TAG+="uaccess", MODE="0660", GROUP="lp"
+
+# Catalog vendor-specific bulk printers.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="04f9", TAG+="uaccess", MODE="0660", GROUP="lp"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0922", TAG+="uaccess", MODE="0660", GROUP="lp"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0a5f", TAG+="uaccess", MODE="0660", GROUP="lp"

@@ -1,0 +1,6 @@
+# discover --json against the simulator.
+bin.name = "reyin"
+args = ["--sim", "--data-dir", "./data", "--json", "discover"]
+
+[fs]
+sandbox = true

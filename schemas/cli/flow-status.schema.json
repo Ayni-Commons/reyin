@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin flow status --json output",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "changed",
+        "seq"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "changed": {
+          "const": false
+        },
+        "seq": {
+          "type": "integer"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "state",
+        "steps",
+        "batches",
+        "seq"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "minLength": 1
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "step",
+              "state",
+              "attempts"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1
+              },
+              "state": {
+                "type": "string"
+              },
+              "attempts": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "error_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "batches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "batch_id",
+              "state"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "batch_id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "seq": {
+          "type": "integer"
+        }
+      }
+    }
+  ]
+}

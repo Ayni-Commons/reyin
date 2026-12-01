@@ -1,0 +1,8973 @@
+{
+ "format": "reyin-condition-vectors",
+ "version": 1,
+ "description": "Shared vectors of the include-condition grammar and its typed evaluation (label packs LP-700; the flow evaluator consumes the same file). Value encoding: a JSON string is text, an integer is a number, a boolean is a boolean, null or a missing key is an empty or missing cell, and {\"decimal\": \"1.50\"} is an exact decimal number. expect is true, false, \"error\" (an evaluation error: pack-include-error) or \"parse-error\" (the condition is rejected before evaluation). Cases with packOnly use the raw-cell leaves nonEmpty and empty, which only the pack evaluator has; cells maps a header to the raw cell text. Decisions: numbers compare as exact decimals, text byte for byte without case folding; an empty or missing value makes every comparison false whatever the operand; an operand of the wrong kind is an error; not negates its child; all and any evaluate every child and an error in any child is the result.",
+ "cases": [
+  {
+   "id": "cmp-001-text-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-002-text-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-003-text-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-004-text-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-005-text-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-006-text-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-007-text-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-008-text-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-009-text-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-010-text-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-011-text-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-012-text-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-013-text-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-014-text-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-015-text-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-016-text-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-017-text-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-018-text-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-019-text-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-020-text-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-021-text-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-022-text-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-023-text-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-024-text-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-025-text-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-026-text-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-027-text-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-028-text-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-029-text-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-030-text-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-031-text-empty-string-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-032-text-empty-string-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-033-text-empty-string-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-034-text-empty-string-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-035-text-empty-string-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-036-text-empty-string-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-037-text-empty-string-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-038-text-empty-string-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-039-text-empty-string-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-040-text-empty-string-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-041-text-empty-string-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-042-text-empty-string-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-043-text-empty-string-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-044-text-empty-string-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-045-text-empty-string-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-046-text-empty-string-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-047-text-empty-string-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-048-text-empty-string-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-049-text-empty-string-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-050-text-empty-string-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-051-text-empty-string-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-052-text-empty-string-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-053-text-empty-string-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-054-text-empty-string-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-055-text-empty-string-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-056-text-empty-string-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-057-text-empty-string-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-058-text-empty-string-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-059-text-empty-string-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-060-text-empty-string-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-061-text-ci-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-062-text-ci-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-063-text-ci-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-064-text-ci-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-065-text-ci-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-066-text-ci-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-067-text-ci-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-068-text-ci-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-069-text-ci-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-070-text-ci-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-071-text-ci-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-072-text-ci-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-073-text-ci-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-074-text-ci-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-075-text-ci-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-076-text-ci-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-077-text-ci-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-078-text-ci-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-079-text-ci-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-080-text-ci-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-081-text-ci-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-082-text-ci-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-083-text-ci-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-084-text-ci-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-085-text-ci-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-086-text-ci-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-087-text-ci-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-088-text-ci-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-089-text-ci-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-090-text-ci-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-091-int-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-092-int-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-093-int-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-094-int-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-095-int-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-096-int-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-097-int-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-098-int-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-099-int-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-100-int-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-101-int-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-102-int-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-103-int-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-104-int-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-105-int-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-106-int-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-107-int-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-108-int-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-109-int-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-110-int-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-111-int-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-112-int-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-113-int-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-114-int-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-115-int-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-116-int-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-117-int-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-118-int-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-119-int-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-120-int-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-121-int-zero-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-122-int-zero-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-123-int-zero-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-124-int-zero-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-125-int-zero-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-126-int-zero-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-127-int-zero-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-128-int-zero-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-129-int-zero-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-130-int-zero-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-131-int-zero-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-132-int-zero-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-133-int-zero-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-134-int-zero-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-135-int-zero-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-136-int-zero-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-137-int-zero-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-138-int-zero-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-139-int-zero-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-140-int-zero-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-141-int-zero-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-142-int-zero-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-143-int-zero-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-144-int-zero-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-145-int-zero-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-146-int-zero-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-147-int-zero-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-148-int-zero-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-149-int-zero-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-150-int-zero-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-151-neg-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-152-neg-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-153-neg-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-154-neg-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-155-neg-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-156-neg-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-157-neg-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-158-neg-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-159-neg-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-160-neg-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-161-neg-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-162-neg-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-163-neg-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-164-neg-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-165-neg-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-166-neg-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-167-neg-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-168-neg-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-169-neg-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-170-neg-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-171-neg-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-172-neg-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-173-neg-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-174-neg-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-175-neg-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-176-neg-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-177-neg-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-178-neg-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-179-neg-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-180-neg-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-181-dec-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-182-dec-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-183-dec-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-184-dec-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-185-dec-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-186-dec-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-187-dec-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-188-dec-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-189-dec-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-190-dec-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-191-dec-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-192-dec-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-193-dec-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-194-dec-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-195-dec-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-196-dec-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-197-dec-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-198-dec-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-199-dec-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-200-dec-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-201-dec-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-202-dec-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-203-dec-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-204-dec-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-205-dec-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-206-dec-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-207-dec-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-208-dec-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-209-dec-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-210-dec-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-211-dec-int-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-212-dec-int-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-213-dec-int-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-214-dec-int-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-215-dec-int-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-216-dec-int-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-217-dec-int-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-218-dec-int-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-219-dec-int-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-220-dec-int-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-221-dec-int-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-222-dec-int-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-223-dec-int-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-224-dec-int-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-225-dec-int-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-226-dec-int-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-227-dec-int-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-228-dec-int-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-229-dec-int-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-230-dec-int-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-231-dec-int-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-232-dec-int-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-233-dec-int-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-234-dec-int-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-235-dec-int-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-236-dec-int-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-237-dec-int-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-238-dec-int-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-239-dec-int-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-240-dec-int-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-241-dec-exp-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-242-dec-exp-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-243-dec-exp-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-244-dec-exp-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-245-dec-exp-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-246-dec-exp-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-247-dec-exp-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-248-dec-exp-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-249-dec-exp-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-250-dec-exp-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-251-dec-exp-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-252-dec-exp-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-253-dec-exp-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-254-dec-exp-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-255-dec-exp-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-256-dec-exp-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-257-dec-exp-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-258-dec-exp-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-259-dec-exp-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-260-dec-exp-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-261-dec-exp-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-262-dec-exp-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-263-dec-exp-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-264-dec-exp-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-265-dec-exp-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-266-dec-exp-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-267-dec-exp-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-268-dec-exp-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-269-dec-exp-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-270-dec-exp-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-271-dec-neg-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-272-dec-neg-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-273-dec-neg-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-274-dec-neg-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-275-dec-neg-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-276-dec-neg-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-277-dec-neg-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-278-dec-neg-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-279-dec-neg-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-280-dec-neg-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-281-dec-neg-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-282-dec-neg-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-283-dec-neg-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-284-dec-neg-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-285-dec-neg-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-286-dec-neg-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-287-dec-neg-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-288-dec-neg-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-289-dec-neg-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-290-dec-neg-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-291-dec-neg-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-292-dec-neg-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-293-dec-neg-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-294-dec-neg-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-295-dec-neg-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-296-dec-neg-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-297-dec-neg-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-298-dec-neg-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-299-dec-neg-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-300-dec-neg-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-301-dec-near-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-302-dec-near-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-303-dec-near-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-304-dec-near-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-305-dec-near-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-306-dec-near-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-307-dec-near-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-308-dec-near-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-309-dec-near-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-310-dec-near-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-311-dec-near-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-312-dec-near-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-313-dec-near-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-314-dec-near-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-315-dec-near-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-316-dec-near-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-317-dec-near-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-318-dec-near-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-319-dec-near-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-320-dec-near-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-321-dec-near-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-322-dec-near-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-323-dec-near-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-324-dec-near-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-325-dec-near-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-326-dec-near-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-327-dec-near-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-328-dec-near-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-329-dec-near-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-330-dec-near-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-331-big-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-332-big-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-333-big-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-334-big-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-335-big-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-336-big-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-337-big-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-338-big-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-339-big-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-340-big-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-341-big-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-342-big-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-343-big-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-344-big-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-345-big-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-346-big-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-347-big-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-348-big-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-349-big-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-350-big-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-351-big-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-352-big-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-353-big-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-354-big-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-355-big-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-356-big-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-357-big-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-358-big-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-359-big-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-360-big-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-361-bool-true-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-362-bool-true-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-363-bool-true-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": true
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-364-bool-true-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-365-bool-true-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-366-bool-true-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-367-bool-true-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": true
+   },
+   "expect": true
+  },
+  {
+   "id": "cmp-368-bool-true-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-369-bool-true-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-370-bool-true-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-371-bool-true-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-372-bool-true-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-373-bool-true-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-374-bool-true-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-375-bool-true-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-376-bool-true-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-377-bool-true-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-378-bool-true-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-379-bool-true-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-380-bool-true-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-381-bool-true-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-382-bool-true-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-383-bool-true-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-384-bool-true-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-385-bool-true-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-386-bool-true-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-387-bool-true-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-388-bool-true-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-389-bool-true-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-390-bool-true-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-391-bool-false-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-392-bool-false-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-393-bool-false-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": false
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-394-bool-false-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-395-bool-false-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-396-bool-false-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-397-bool-false-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": false
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-398-bool-false-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-399-bool-false-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-400-bool-false-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-401-bool-false-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-402-bool-false-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-403-bool-false-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-404-bool-false-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-405-bool-false-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-406-bool-false-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-407-bool-false-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-408-bool-false-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-409-bool-false-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-410-bool-false-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-411-bool-false-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-412-bool-false-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-413-bool-false-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-414-bool-false-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-415-bool-false-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-416-bool-false-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-417-bool-false-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-418-bool-false-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-419-bool-false-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-420-bool-false-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "cmp-421-empty-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-422-empty-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-423-empty-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-424-empty-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "ABC"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-425-empty-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "abc"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-426-empty-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-427-empty-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-428-empty-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-429-empty-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-430-empty-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": "1"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-431-empty-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-432-empty-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-433-empty-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-434-empty-ge",
+   "condition": {
+    "op": "ge",
+    "path": "value.k",
+    "value": "2"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-435-empty-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 3
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-436-empty-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-437-empty-lt",
+   "condition": {
+    "op": "lt",
+    "path": "value.k",
+    "value": 0
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-438-empty-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-439-empty-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-440-empty-le",
+   "condition": {
+    "op": "le",
+    "path": "value.k",
+    "value": true
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-441-empty-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "b"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-442-empty-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": ""
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-443-empty-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "B"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-444-empty-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": 2
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-445-empty-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-446-empty-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-447-empty-starts_with",
+   "condition": {
+    "op": "starts_with",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-448-empty-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "bc"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-449-empty-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": "ab"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "cmp-450-empty-ends_with",
+   "condition": {
+    "op": "ends_with",
+    "path": "value.k",
+    "value": false
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "in-451-text",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": true
+  },
+  {
+   "id": "in-452-text",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-453-text",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-454-text",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-455-text",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": false
+  },
+  {
+   "id": "in-456-text",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-457-text",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-458-text-empty-string",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "in-459-text-empty-string",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "in-460-text-empty-string",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "in-461-text-empty-string",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "in-462-text-empty-string",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "in-463-text-empty-string",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "in-464-text-empty-string",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "in-465-text-ci",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": false
+  },
+  {
+   "id": "in-466-text-ci",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-467-text-ci",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-468-text-ci",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-469-text-ci",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": false
+  },
+  {
+   "id": "in-470-text-ci",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-471-text-ci",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-472-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-473-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": true
+  },
+  {
+   "id": "in-474-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-475-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-476-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": false
+  },
+  {
+   "id": "in-477-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": false
+  },
+  {
+   "id": "in-478-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-479-int-zero",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-480-int-zero",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": false
+  },
+  {
+   "id": "in-481-int-zero",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-482-int-zero",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-483-int-zero",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": false
+  },
+  {
+   "id": "in-484-int-zero",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": true
+  },
+  {
+   "id": "in-485-int-zero",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-486-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-487-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": false
+  },
+  {
+   "id": "in-488-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-489-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-490-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": false
+  },
+  {
+   "id": "in-491-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": true
+  },
+  {
+   "id": "in-492-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-493-dec",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-494-dec",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-495-dec",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-496-dec",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-497-dec",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-498-dec",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-499-dec",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-500-dec-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-501-dec-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "in-502-dec-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-503-dec-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-504-dec-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-505-dec-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-506-dec-int",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-507-dec-exp",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-508-dec-exp",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-509-dec-exp",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-510-dec-exp",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-511-dec-exp",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-512-dec-exp",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-513-dec-exp",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-514-dec-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-515-dec-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-516-dec-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-517-dec-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-518-dec-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-519-dec-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-520-dec-neg",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-521-dec-near",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-522-dec-near",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-523-dec-near",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-524-dec-near",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-525-dec-near",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-526-dec-near",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-527-dec-near",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-528-big",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-529-big",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-530-big",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-531-big",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-532-big",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-533-big",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": false
+  },
+  {
+   "id": "in-534-big",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-535-bool-true",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-536-bool-true",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-537-bool-true",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-538-bool-true",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-539-bool-true",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-540-bool-true",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-541-bool-true",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": true
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-542-bool-false",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-543-bool-false",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-544-bool-false",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-545-bool-false",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-546-bool-false",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-547-bool-false",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-548-bool-false",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": false
+   },
+   "expect": "error"
+  },
+  {
+   "id": "in-549-empty",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "abc",
+     "x"
+    ]
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "in-550-empty",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     5
+    ]
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "in-551-empty",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     true
+    ]
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "in-552-empty",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     "a",
+     1
+    ]
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "in-553-empty",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": []
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "in-554-empty",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     -3,
+     0
+    ]
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "in-555-empty",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     2,
+     "2"
+    ]
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "missing-556-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "a"
+   },
+   "value": {},
+   "expect": false
+  },
+  {
+   "id": "missing-557-ne",
+   "condition": {
+    "op": "ne",
+    "path": "value.k",
+    "value": "a"
+   },
+   "value": {},
+   "expect": false
+  },
+  {
+   "id": "missing-558-gt",
+   "condition": {
+    "op": "gt",
+    "path": "value.k",
+    "value": 1
+   },
+   "value": {},
+   "expect": false
+  },
+  {
+   "id": "missing-559-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "a"
+   },
+   "value": {},
+   "expect": false
+  },
+  {
+   "id": "exists-560-text",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": "abc"
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-561-text-empty-string",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": ""
+   },
+   "expect": false
+  },
+  {
+   "id": "exists-562-text-ci",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": "ABC"
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-563-int",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": 2
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-564-int-zero",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": 0
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-565-neg",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": -3
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-566-dec",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-567-dec-int",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": {
+     "decimal": "2.0"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-568-dec-exp",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.5e3"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-569-dec-neg",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": {
+     "decimal": "-0.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-570-dec-near",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": {
+     "decimal": "1.9999999999999999999999"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-571-big",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": {
+     "decimal": "9223372036854775807.5"
+    }
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-572-bool-true",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": true
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-573-bool-false",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": false
+   },
+   "expect": true
+  },
+  {
+   "id": "exists-574-empty",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {
+    "k": null
+   },
+   "expect": false
+  },
+  {
+   "id": "exists-missing",
+   "condition": {
+    "exists": "value.k"
+   },
+   "value": {},
+   "expect": false
+  },
+  {
+   "id": "not-empty-eq",
+   "condition": {
+    "not": {
+     "op": "eq",
+     "path": "value.k",
+     "value": "a"
+    }
+   },
+   "value": {
+    "k": null
+   },
+   "expect": true
+  },
+  {
+   "id": "not-filled-eq",
+   "condition": {
+    "not": {
+     "op": "eq",
+     "path": "value.k",
+     "value": "a"
+    }
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": false
+  },
+  {
+   "id": "not-error",
+   "condition": {
+    "not": {
+     "op": "gt",
+     "path": "value.k",
+     "value": 1
+    }
+   },
+   "value": {
+    "k": "text"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "not-exists",
+   "condition": {
+    "not": {
+     "exists": "value.k"
+    }
+   },
+   "value": {
+    "k": null
+   },
+   "expect": true
+  },
+  {
+   "id": "all-tt",
+   "condition": {
+    "all": [
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "a"
+     },
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "a"
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": true
+  },
+  {
+   "id": "all-tf",
+   "condition": {
+    "all": [
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "a"
+     },
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "b"
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": false
+  },
+  {
+   "id": "all-ft",
+   "condition": {
+    "all": [
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "b"
+     },
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "a"
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": false
+  },
+  {
+   "id": "any-ff",
+   "condition": {
+    "any": [
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "b"
+     },
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "b"
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": false
+  },
+  {
+   "id": "any-ft",
+   "condition": {
+    "any": [
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "b"
+     },
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "a"
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": true
+  },
+  {
+   "id": "any-tf",
+   "condition": {
+    "any": [
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "a"
+     },
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "b"
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": true
+  },
+  {
+   "id": "all-false-then-error",
+   "condition": {
+    "all": [
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "b"
+     },
+     {
+      "op": "gt",
+      "path": "value.k",
+      "value": 1
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": "error",
+   "note": "an error in any child dominates; no short circuit hides it"
+  },
+  {
+   "id": "all-error-then-false",
+   "condition": {
+    "all": [
+     {
+      "op": "gt",
+      "path": "value.k",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "b"
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "any-true-then-error",
+   "condition": {
+    "any": [
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "a"
+     },
+     {
+      "op": "gt",
+      "path": "value.k",
+      "value": 1
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "any-error-then-true",
+   "condition": {
+    "any": [
+     {
+      "op": "gt",
+      "path": "value.k",
+      "value": 1
+     },
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "a"
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": "error"
+  },
+  {
+   "id": "single-entry-all",
+   "condition": {
+    "all": [
+     {
+      "op": "eq",
+      "path": "value.k",
+      "value": "a"
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": true
+  },
+  {
+   "id": "nested",
+   "condition": {
+    "all": [
+     {
+      "any": [
+       {
+        "op": "eq",
+        "path": "value.k",
+        "value": "b"
+       },
+       {
+        "op": "eq",
+        "path": "value.k",
+        "value": "a"
+       }
+      ]
+     },
+     {
+      "not": {
+       "op": "eq",
+       "path": "value.k",
+       "value": "b"
+      }
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": true
+  },
+  {
+   "id": "two-keys",
+   "condition": {
+    "all": [
+     {
+      "op": "gt",
+      "path": "value.qty",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "value.sku",
+      "value": "S1"
+     }
+    ]
+   },
+   "value": {
+    "qty": 3,
+    "sku": "S1"
+   },
+   "expect": true
+  },
+  {
+   "id": "two-keys-one-empty",
+   "condition": {
+    "all": [
+     {
+      "op": "gt",
+      "path": "value.qty",
+      "value": 0
+     },
+     {
+      "op": "eq",
+      "path": "value.sku",
+      "value": "S1"
+     }
+    ]
+   },
+   "value": {
+    "qty": 3,
+    "sku": null
+   },
+   "expect": false
+  },
+  {
+   "id": "order-pack-qty",
+   "condition": {
+    "op": "gt",
+    "path": "value.qty",
+    "value": 0
+   },
+   "value": {
+    "qty": null
+   },
+   "expect": false
+  },
+  {
+   "id": "order-pack-qty-zero",
+   "condition": {
+    "op": "gt",
+    "path": "value.qty",
+    "value": 0
+   },
+   "value": {
+    "qty": 0
+   },
+   "expect": false
+  },
+  {
+   "id": "order-pack-qty-two",
+   "condition": {
+    "op": "gt",
+    "path": "value.qty",
+    "value": 0
+   },
+   "value": {
+    "qty": 2
+   },
+   "expect": true
+  },
+  {
+   "id": "cell-nonempty",
+   "condition": {
+    "nonEmpty": {
+     "by-header": "postcode"
+    }
+   },
+   "value": {},
+   "expect": true,
+   "cells": {
+    "postcode": "01000-000"
+   },
+   "packOnly": true
+  },
+  {
+   "id": "cell-nonempty-blank",
+   "condition": {
+    "nonEmpty": {
+     "by-header": "postcode"
+    }
+   },
+   "value": {},
+   "expect": false,
+   "cells": {
+    "postcode": ""
+   },
+   "packOnly": true
+  },
+  {
+   "id": "cell-nonempty-spaces",
+   "condition": {
+    "nonEmpty": {
+     "by-header": "postcode"
+    }
+   },
+   "value": {},
+   "expect": true,
+   "cells": {
+    "postcode": " "
+   },
+   "packOnly": true,
+   "note": "raw cell: whitespace is not empty"
+  },
+  {
+   "id": "cell-empty",
+   "condition": {
+    "empty": {
+     "by-header": "postcode"
+    }
+   },
+   "value": {},
+   "expect": true,
+   "cells": {
+    "postcode": ""
+   },
+   "packOnly": true
+  },
+  {
+   "id": "cell-empty-filled",
+   "condition": {
+    "empty": {
+     "by-header": "postcode"
+    }
+   },
+   "value": {},
+   "expect": false,
+   "cells": {
+    "postcode": "x"
+   },
+   "packOnly": true
+  },
+  {
+   "id": "cell-with-not",
+   "condition": {
+    "not": {
+     "nonEmpty": {
+      "by-header": "postcode"
+     }
+    }
+   },
+   "value": {},
+   "expect": true,
+   "cells": {
+    "postcode": ""
+   },
+   "packOnly": true
+  },
+  {
+   "id": "reject-matches",
+   "condition": {
+    "op": "matches",
+    "path": "value.k",
+    "value": "a"
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-regex-key",
+   "condition": {
+    "regex": "a.*"
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-eval",
+   "condition": {
+    "eval": "1+1"
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-expr",
+   "condition": {
+    "expr": "k == 1"
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-two-forms",
+   "condition": {
+    "exists": "value.k",
+    "not": {
+     "exists": "value.k"
+    }
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-empty-all",
+   "condition": {
+    "all": []
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-empty-any",
+   "condition": {
+    "any": []
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-17-entries",
+   "condition": {
+    "any": [
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     }
+    ]
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-op-missing-value",
+   "condition": {
+    "op": "eq",
+    "path": "value.k"
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-extra-key",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "a",
+    "x": 1
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-array-for-eq",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": [
+     "a"
+    ]
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-scalar-for-in",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": "a"
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-float-operand",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": 1.5
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-null-operand",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": null
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-object-operand",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": {
+     "a": 1
+    }
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-65-in",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     24,
+     25,
+     26,
+     27,
+     28,
+     29,
+     30,
+     31,
+     32,
+     33,
+     34,
+     35,
+     36,
+     37,
+     38,
+     39,
+     40,
+     41,
+     42,
+     43,
+     44,
+     45,
+     46,
+     47,
+     48,
+     49,
+     50,
+     51,
+     52,
+     53,
+     54,
+     55,
+     56,
+     57,
+     58,
+     59,
+     60,
+     61,
+     62,
+     63,
+     64
+    ]
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-nested-in-array",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     [
+      1
+     ]
+    ]
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-depth-9",
+   "condition": {
+    "not": {
+     "not": {
+      "not": {
+       "not": {
+        "not": {
+         "not": {
+          "not": {
+           "not": {
+            "exists": "value.k"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "reject-65-nodes",
+   "condition": {
+    "all": [
+     {
+      "all": [
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       }
+      ]
+     },
+     {
+      "all": [
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       }
+      ]
+     },
+     {
+      "all": [
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       }
+      ]
+     },
+     {
+      "all": [
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       }
+      ]
+     },
+     {
+      "exists": "value.k"
+     }
+    ]
+   },
+   "value": {},
+   "expect": "parse-error"
+  },
+  {
+   "id": "accept-depth-8",
+   "condition": {
+    "not": {
+     "not": {
+      "not": {
+       "not": {
+        "not": {
+         "not": {
+          "not": {
+           "exists": "value.k"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": false
+  },
+  {
+   "id": "accept-16-entries",
+   "condition": {
+    "all": [
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     },
+     {
+      "exists": "value.k"
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": true
+  },
+  {
+   "id": "accept-64-in",
+   "condition": {
+    "op": "in",
+    "path": "value.k",
+    "value": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     24,
+     25,
+     26,
+     27,
+     28,
+     29,
+     30,
+     31,
+     32,
+     33,
+     34,
+     35,
+     36,
+     37,
+     38,
+     39,
+     40,
+     41,
+     42,
+     43,
+     44,
+     45,
+     46,
+     47,
+     48,
+     49,
+     50,
+     51,
+     52,
+     53,
+     54,
+     55,
+     56,
+     57,
+     58,
+     59,
+     60,
+     61,
+     62,
+     63
+    ]
+   },
+   "value": {
+    "k": 63
+   },
+   "expect": true
+  },
+  {
+   "id": "accept-64-nodes",
+   "condition": {
+    "all": [
+     {
+      "all": [
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       }
+      ]
+     },
+     {
+      "all": [
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       }
+      ]
+     },
+     {
+      "all": [
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       }
+      ]
+     },
+     {
+      "all": [
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       },
+       {
+        "exists": "value.k"
+       }
+      ]
+     }
+    ]
+   },
+   "value": {
+    "k": "a"
+   },
+   "expect": true
+  },
+  {
+   "id": "exact-bytes-no-case-folding",
+   "condition": {
+    "op": "eq",
+    "path": "value.k",
+    "value": "straße"
+   },
+   "value": {
+    "k": "STRASSE"
+   },
+   "expect": false
+  },
+  {
+   "id": "utf8-contains",
+   "condition": {
+    "op": "contains",
+    "path": "value.k",
+    "value": "é"
+   },
+   "value": {
+    "k": "café"
+   },
+   "expect": true
+  }
+ ]
+}

@@ -1,0 +1,257 @@
+# SPDX-License-Identifier: CC0-1.0
+# Selection hints only: no automatic matching or generated brand/model pairs.
+schema_version = 1
+
+[[families]]
+id = "f1-receipt-usb-58"
+usb_vid = 1046
+usb_pid = 20497
+models = ["POS-5890K", "ZJ-5890K", "NT-5890K"]
+brand_hints = ["Zjiang", "Symcode", "Netum", "Superwin", "Rongta"]
+profile_id = "generic-escpos-58mm"
+claimed_specs = "ESC/POS; 203 dpi; paper 57.5 +/- 0.5 mm; 90 mm/s; USB."
+source = "Unverified third-party compatibility table, 2026-11-09; family leads only, no vendor evidence; chip revision unknown."
+verification = "claimed"
+
+[[families]]
+id = "f2-receipt-bluetooth-58"
+usb_vid = 1046
+usb_pid = 20497
+models = ["ZJ-5802", "POS-5802DD", "POS-5802LD"]
+brand_hints = ["Zjiang", "Xprinter", "Cashino", "Hoin", "Milestone"]
+profile_id = "generic-escpos-58mm"
+claimed_specs = "ESC/POS; 203 dpi; paper 58 mm; roll up to 40 mm; 70-90 mm/s; USB and Bluetooth SPP claimed."
+source = "Unverified third-party compatibility table, 2026-11-09; family leads only, no vendor evidence; chip revision unknown."
+verification = "claimed"
+
+[[families]]
+id = "f3-label-110"
+usb_vid = 1046
+usb_pid = 20497
+models = ["ZJ-9200", "POS-9200"]
+brand_hints = ["Zjiang", "Officom", "DKB24"]
+profile_id = "generic-tspl-203-usb-0416-5011"
+claimed_specs = "TSPL selected; CPCL and ESC/POS also claimed; 203 dpi; paper 110 +/- 0.5 mm (not printable width); 160 mm/s; USB, Bluetooth and Ethernet claimed."
+source = "Unverified third-party compatibility table, 2026-11-09; family leads only, no vendor evidence; chip revision unknown."
+verification = "claimed"
+
+[[families]]
+id = "f4-receipt-80"
+usb_vid = 1046
+usb_pid = 20497
+models = ["POS-80", "ZJ-8001", "ZJ-8330"]
+brand_hints = ["Zjiang", "Hoin", "Xprinter", "CARAV POS"]
+profile_id = "generic-escpos-80mm"
+claimed_specs = "ESC/POS; 203 dpi; paper 80 mm; 200-250 mm/s; USB, LAN and Bluetooth claimed. XP-80 series is a separate Xprinter hint, not an alias for every model."
+source = "Unverified third-party compatibility table, 2026-11-09; family leads only, no vendor evidence; chip revision unknown."
+verification = "claimed"
+
+[[families]]
+id = "f5-receipt-xprinter-58"
+usb_vid = 1046
+usb_pid = 20497
+models = ["XP-58IIH"]
+brand_hints = ["Xprinter", "DEKETE"]
+profile_id = "generic-escpos-58mm"
+claimed_specs = "ESC/POS; 203 dpi; paper 58 mm; 90 mm/s; USB."
+source = "Unverified third-party compatibility table, 2026-11-09; family leads only, no vendor evidence; chip revision unknown."
+verification = "claimed"
+
+
+[[families]]
+id = "f6-xprinter-shipping"
+usb_vid = 1046
+usb_pid = 20497
+models = ["XP-365B", "XP-410B", "XP-420B", "XP-460B", "XP-470B"]
+brand_hints = ["Xprinter"]
+profile_id = "generic-tspl-203-usb-0416-5011"
+claimed_specs = "TSPL claimed; 203 dpi; 4 in shipping class; USB and Bluetooth claimed."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f7-rollo-shipping"
+usb_vid = 1046
+usb_pid = 20497
+models = ["X1040", "X1038", "Wireless"]
+brand_hints = ["Rollo"]
+profile_id = "generic-tspl-203"
+claimed_specs = "TSPL claimed; 203 dpi; 4x6 shipping; USB and Wi-Fi/Bluetooth models."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f8-munbyn-shipping"
+usb_vid = 1046
+usb_pid = 20497
+models = ["ITPP941", "ITPP129", "ITPP952"]
+brand_hints = ["Munbyn"]
+profile_id = "generic-tspl-203"
+claimed_specs = "TSPL claimed; 203 dpi; 4x6 shipping; USB."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f9-idprt-shipping"
+usb_vid = 1046
+usb_pid = 20497
+models = ["SP410", "SP420", "SP520"]
+brand_hints = ["iDPRT"]
+profile_id = "generic-tspl-203"
+claimed_specs = "TSPL claimed; 203 dpi; 4x6 shipping; USB and Bluetooth claimed."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f10-phomemo-m110"
+usb_vid = 1046
+usb_pid = 20497
+models = ["M110"]
+brand_hints = ["Phomemo"]
+profile_id = "phomemo-m110"
+claimed_specs = "ESC/POS-like claimed; 203 dpi; 58 mm label stock; Bluetooth. The profile is specific to M110."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f11-niimbot"
+usb_vid = 1046
+usb_pid = 20497
+models = ["B1", "B18", "B21", "B3S", "D11"]
+brand_hints = ["Niimbot"]
+profile_id = "niimbot-b1"
+claimed_specs = "Niimbot protocol claimed; 203 dpi; label stock; Bluetooth. Profile currently maps to the B1 family."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f12-brother-ql"
+usb_vid = 1046
+usb_pid = 20497
+models = ["QL-800", "QL-810W", "QL-820NWB"]
+brand_hints = ["Brother"]
+profile_id = "brother-ql-820nwb"
+claimed_specs = "Brother QL claimed; 300 dpi; DK media; USB and Bluetooth/Wi-Fi variants."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f13-dymo-labelwriter"
+usb_vid = 1046
+usb_pid = 20497
+models = ["LabelWriter 450", "LabelWriter 450 Turbo", "LabelWriter 550"]
+brand_hints = ["DYMO"]
+profile_id = "dymo-lw450"
+claimed_specs = "DYMO LabelWriter claimed; 300 dpi; LW media; USB. 4XL is a different width and is not listed."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f14-zebra-gk420d"
+usb_vid = 1046
+usb_pid = 20497
+models = ["GK420d"]
+brand_hints = ["Zebra"]
+profile_id = "zebra-gk420d-203"
+claimed_specs = "ZPL claimed; 203 dpi; 4 in desktop label printer."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f15-zebra-zd421"
+usb_vid = 1046
+usb_pid = 20497
+models = ["ZD421"]
+brand_hints = ["Zebra"]
+profile_id = "zebra-zd421-203"
+claimed_specs = "ZPL claimed; 203 dpi; desktop label printer; 300 dpi variant exists and needs a separate profile."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f16-tsc-te210"
+usb_vid = 1046
+usb_pid = 20497
+models = ["TE210"]
+brand_hints = ["TSC"]
+profile_id = "tsc-te210-203"
+claimed_specs = "TSPL claimed; 203 dpi; desktop label printer; 300 dpi variant exists and needs a separate profile."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f17-epson-receipt"
+usb_vid = 1046
+usb_pid = 20497
+models = ["TM-T20III", "TM-T88VI"]
+brand_hints = ["Epson"]
+profile_id = "generic-escpos-80mm"
+claimed_specs = "ESC/POS claimed; 80 mm receipt; USB, Ethernet and Bluetooth variants."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f18-star-receipt"
+usb_vid = 1046
+usb_pid = 20497
+models = ["TSP143III", "TSP654II"]
+brand_hints = ["Star Micronics"]
+profile_id = "generic-escpos-80mm"
+claimed_specs = "ESC/POS claimed; 80 mm receipt; USB, Ethernet and Bluetooth variants."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f19-beeprt-label"
+usb_vid = 1046
+usb_pid = 20497
+models = ["BY-245BT", "BY-426BT"]
+brand_hints = ["Beeprt"]
+profile_id = "generic-tspl-203"
+claimed_specs = "TSPL claimed; 203 dpi; label printers; Bluetooth claimed."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f20-polono-label"
+usb_vid = 1046
+usb_pid = 20497
+models = ["P31", "P32"]
+brand_hints = ["Polono"]
+profile_id = "generic-tspl-203"
+claimed_specs = "TSPL claimed; 203 dpi; label printers; Bluetooth claimed."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f21-jadens-label"
+usb_vid = 1046
+usb_pid = 20497
+models = ["JD-468BT"]
+brand_hints = ["JADENS"]
+profile_id = "generic-tspl-203"
+claimed_specs = "TSPL claimed; 203 dpi; 4x6 label printer; Bluetooth claimed."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f22-asprink-label"
+usb_vid = 1046
+usb_pid = 20497
+models = ["PM-241-BT"]
+brand_hints = ["Asprink"]
+profile_id = "generic-tspl-203"
+claimed_specs = "TSPL claimed; 203 dpi; label printer; Bluetooth claimed."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"
+
+[[families]]
+id = "f23-zebra-epl"
+usb_vid = 1046
+usb_pid = 20497
+models = ["LP 2844", "TLP 2844"]
+brand_hints = ["Zebra"]
+profile_id = "generic-epl-203"
+claimed_specs = "EPL claimed; 203 dpi; older desktop label printers; EPL firmware only."
+source = "Vendor and retail listings, 2026-11-13; family lead only, no firmware verification. USB ids are the shared generic family, not a vendor id claim."
+verification = "claimed"

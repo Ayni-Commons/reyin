@@ -1,0 +1,134 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -52,9 +52,6 @@
+ [dependencies.proc-macro-crate]
+ version = "1.0"
+ 
+-[dependencies.proc-macro-error]
+-version = "1.0"
+-
+ [dependencies.proc-macro2]
+ version = "1.0"
+ 
+--- a/src/composite_template_derive.rs
++++ b/src/composite_template_derive.rs
+@@ -1,7 +1,7 @@
+ // Take a look at the license at the top of the repository in the LICENSE file.
+ 
+ use proc_macro2::TokenStream;
+-use proc_macro_error::{abort, abort_call_site};
++
+ use quote::quote;
+ use syn::Data;
+ 
+@@ -25,12 +25,9 @@
+     }
+ }
+ 
+-fn gen_template_child_bindings(fields: &syn::Fields) -> TokenStream {
++fn gen_template_child_bindings(fields: &syn::Fields) -> syn::Result<TokenStream> {
++    let attributed_fields = parse_fields(fields)?;
+     let crate_ident = crate_ident_new();
+-    let attributed_fields = match parse_fields(fields) {
+-        Ok(fields) => fields,
+-        Err(err) => abort!(err.span(), err.to_string()),
+-    };
+ 
+     let recurse = attributed_fields.iter().map(|field| match field.attr.ty {
+         FieldAttributeType::TemplateChild => {
+@@ -51,32 +48,36 @@
+         }
+     });
+ 
+-    quote! {
+-        #(#recurse)*
+-    }
++    Ok(quote! { #(#recurse)* })
+ }
+ 
+ pub fn impl_composite_template(input: &syn::DeriveInput) -> TokenStream {
+     let name = &input.ident;
+-    let crate_ident = crate_ident_new();
+ 
+     let source = match parse_template_source(input) {
+         Ok(v) => v,
+-        Err(e) => abort_call_site!(
+-            "{}: derive(CompositeTemplate) requires #[template(...)] to specify 'file', 'resource', or 'string'",
+-            e
+-        ),
++        Err(e) => return syn::Error::new(proc_macro2::Span::call_site(), format!("{}: derive(CompositeTemplate) requires #[template(...)] to specify 'file', 'resource', or 'string'", e)).into_compile_error(),
+     };
+ 
+     let set_template = gen_set_template(source);
+ 
+     let fields = match input.data {
+         Data::Struct(ref s) => &s.fields,
+-        _ => abort_call_site!("derive(CompositeTemplate) only supports structs"),
++        _ => {
++            return syn::Error::new_spanned(
++                input,
++                "derive(CompositeTemplate) only supports structs",
++            )
++            .into_compile_error()
++        }
+     };
+ 
+-    let template_children = gen_template_child_bindings(fields);
++    let template_children = match gen_template_child_bindings(fields) {
++        Ok(tokens) => tokens,
++        Err(error) => return error.into_compile_error(),
++    };
+ 
++    let crate_ident = crate_ident_new();
+     quote! {
+         impl #crate_ident::subclass::widget::CompositeTemplate for #name {
+             fn bind_template(klass: &mut Self::Class) {
+@@ -89,3 +90,29 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod diagnostic_tests {
++    use super::*;
++    #[test]
++    fn invalid_template_targets_and_children_return_compile_errors() {
++        let missing: syn::DeriveInput = syn::parse_quote!(
++            struct Example {}
++        );
++        assert!(impl_composite_template(&missing)
++            .to_string()
++            .contains("compile_error"));
++        let wrong: syn::DeriveInput = syn::parse_quote!(
++            #[template(string = "<interface/>")]
++            enum Example {
++                Value,
++            }
++        );
++        assert!(impl_composite_template(&wrong)
++            .to_string()
++            .contains("only supports structs"));
++        let fields: syn::FieldsNamed =
++            syn::parse_quote!({ #[template_child(unknown = "bad")] child: String });
++        assert!(gen_template_child_bindings(&syn::Fields::Named(fields)).is_err());
++    }
++}
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -5,7 +5,7 @@
+ mod util;
+ 
+ use proc_macro::TokenStream;
+-use proc_macro_error::proc_macro_error;
++
+ use syn::{parse_macro_input, DeriveInput};
+ 
+ /// Derive macro for using a composite template in a widget.
+@@ -81,7 +81,6 @@
+ /// # fn main() {}
+ /// ```
+ #[proc_macro_derive(CompositeTemplate, attributes(template, template_child))]
+-#[proc_macro_error]
+ pub fn composite_template_derive(input: TokenStream) -> TokenStream {
+     let input = parse_macro_input!(input as DeriveInput);
+     let gen = composite_template_derive::impl_composite_template(&input);

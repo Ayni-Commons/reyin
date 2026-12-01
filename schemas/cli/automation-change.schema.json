@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin automation pause|resume --json output",
+  "type": "object",
+  "required": [
+    "paused"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "paused": {
+      "type": "boolean"
+    },
+    "idempotent_replay": {
+      "type": "boolean"
+    }
+  }
+}

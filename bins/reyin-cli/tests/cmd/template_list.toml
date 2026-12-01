@@ -1,0 +1,6 @@
+# The built-in template catalog.
+bin.name = "reyin"
+args = ["--sim", "--data-dir", "./data", "template", "list"]
+
+[fs]
+sandbox = true

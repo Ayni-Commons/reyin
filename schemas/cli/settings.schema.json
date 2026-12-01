@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin settings --json output",
+  "type": "object",
+  "required": [
+    "printer",
+    "capabilities",
+    "applied"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "printer": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "profile",
+        "state",
+        "needs_setup"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "profile": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "processing",
+            "stopped"
+          ]
+        },
+        "needs_setup": {
+          "type": "boolean"
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "max_width_dots",
+        "min_length_um",
+        "max_length_um",
+        "label_modes",
+        "media_tracking",
+        "darkness_pct",
+        "speed_ips_x10"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "max_width_dots": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "min_length_um": {
+          "type": "integer"
+        },
+        "max_length_um": {
+          "type": "integer"
+        },
+        "label_modes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "media_tracking": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "darkness_pct": {
+          "type": "object",
+          "required": [
+            "min",
+            "max",
+            "default"
+          ],
+          "properties": {
+            "min": {
+              "type": "integer"
+            },
+            "max": {
+              "type": "integer"
+            },
+            "default": {
+              "type": "integer"
+            }
+          }
+        },
+        "speed_ips_x10": {
+          "type": "object",
+          "required": [
+            "min",
+            "max",
+            "default"
+          ],
+          "properties": {
+            "min": {
+              "type": "integer"
+            },
+            "max": {
+              "type": "integer"
+            },
+            "default": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    "applied": {
+      "type": "object",
+      "required": [
+        "darkness_pct",
+        "speed_ips_x10",
+        "tear_offset_um",
+        "media_tracking",
+        "media"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "darkness_pct": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "speed_ips_x10": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tear_offset_um": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "media_tracking": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "width_um",
+                "length_um"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "width_um": {
+                  "type": "integer"
+                },
+                "length_um": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

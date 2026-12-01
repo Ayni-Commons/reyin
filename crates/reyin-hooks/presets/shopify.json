@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "id": "shopify",
+  "display_name": "Shopify",
+  "scheme": { "scheme": "shopify" },
+  "topic_header": "X-Shopify-Topic",
+  "delivery_id_header": "X-Shopify-Webhook-Id",
+  "source_header": "X-Shopify-Shop-Domain",
+  "source_host_pattern": "{shop}.myshopify.com",
+  "known_topics": [
+    "orders/create", "orders/paid", "orders/updated", "orders/edited", "orders/cancelled",
+    "orders/fulfilled", "orders/partially_fulfilled", "fulfillments/create",
+    "fulfillments/update", "inventory_levels/update"
+  ],
+  "scopes": ["read_orders", "read_fulfillments"],
+  "auth": { "type": "header", "name": "X-Shopify-Access-Token", "template": "{secret}" },
+  "rate": { "requests_per_second": 2, "burst": 10 },
+  "poll": {
+    "method": "GET",
+    "list_path": "/admin/api/{api_version}/orders.json",
+    "since_param": "updated_at_min",
+    "page_size_param": "limit",
+    "page_size": { "default": 50, "max": 250 },
+    "pagination": "link_header",
+    "items_pointer": "/orders",
+    "id_pointer": "/id",
+    "version_pointer": "/updated_at"
+  },
+  "field_map": {
+    "order_id": "/id",
+    "order_name": "/name",
+    "updated_at": "/updated_at",
+    "email": "/email"
+  },
+  "verify_status": {
+    "signature": "verified",
+    "topic": "verified",
+    "delivery_id": "verified",
+    "source_host": "unverified",
+    "known_topics": "verified",
+    "scopes": "unverified",
+    "auth": "unverified",
+    "rate": "unverified",
+    "poll": "unverified",
+    "field_map": "unverified"
+  }
+}

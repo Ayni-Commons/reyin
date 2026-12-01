@@ -1,0 +1,234 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "food-retail-us",
+  "media": {
+    "size": {
+      "width": 100000,
+      "length": 50000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "product",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Product",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "net_weight",
+      "kind": {
+        "type": "text",
+        "maxLen": 20
+      },
+      "label": "Net weight",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "ingredients",
+      "kind": {
+        "type": "multiline",
+        "maxLen": 300
+      },
+      "label": "Ingredients",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "allergens",
+      "kind": {
+        "type": "text",
+        "maxLen": 120
+      },
+      "label": "Allergens",
+      "required": false,
+      "default": null
+    },
+    {
+      "key": "lot",
+      "kind": {
+        "type": "text",
+        "maxLen": 20
+      },
+      "label": "Lot",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "best_by",
+      "kind": {
+        "type": "date",
+        "rule": null
+      },
+      "label": "Best by",
+      "required": true,
+      "default": null
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "product-line",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 95000,
+        "h": 8000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Artisan Granola",
+      "font": null,
+      "sizePt": 12.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "weight-line",
+      "frame": {
+        "x": 2540,
+        "y": 11000,
+        "w": 95000,
+        "h": 6000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Net Wt 12 oz (340 g)",
+      "font": null,
+      "sizePt": 9.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "ingredients-block",
+      "frame": {
+        "x": 2540,
+        "y": 18000,
+        "w": 95000,
+        "h": 20000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Ingredients: Rolled oats, almonds, honey, dried cranberries, sea salt.",
+      "font": null,
+      "sizePt": 7.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "allergen-line",
+      "frame": {
+        "x": 2540,
+        "y": 38500,
+        "w": 95000,
+        "h": 5000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": "allergens",
+      "text": "Contains: Tree nuts",
+      "font": null,
+      "sizePt": 8.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "lot-line",
+      "frame": {
+        "x": 2540,
+        "y": 44000,
+        "w": 60000,
+        "h": 4000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Lot L-88123 — best by 12/01/2026",
+      "font": null,
+      "sizePt": 7.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    }
+  ],
+  "printDefaults": {
+    "labelMode": null,
+    "tearOffset": null,
+    "mediaTracking": null,
+    "mediaTopOffset": null,
+    "mediaLeftOffset": null,
+    "darknessPct": null,
+    "resolution": null,
+    "roll": null,
+    "speedIpsX10": null,
+    "mediaSize": null,
+    "printMethod": null,
+    "copies": null,
+    "cutEvery": null,
+    "dither": null,
+    "scaling": null,
+    "orientation": null
+  },
+  "lengthMode": {
+    "mode": "fixed"
+  },
+  "repeat": null,
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

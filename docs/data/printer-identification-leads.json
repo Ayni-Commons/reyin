@@ -1,0 +1,785 @@
+{
+  "schema_version": 1,
+  "research_date": "2026-11-14",
+  "purpose": "Research-only identifier leads for the Reyin printer catalogue. These are not runtime match rules and do not claim hardware compatibility.",
+  "limitations": [
+    "A shared VID:PID or Bluetooth name is not a model identity.",
+    "USB serial numbers and IEEE-1284 SN identify units, not models; most generic printers omit them.",
+    "Bluetooth names are user-editable and repeat across clones.",
+    "Pairing PINs are conventions, not identifiers, and are never stored as credentials.",
+    "Open-source protocol support is evidence of a family, not of every branded model."
+  ],
+  "leads": [
+    {
+      "lead_id": "generic-usb-0416-5011-label",
+      "brand_hints": [
+        "Zjiang",
+        "Xprinter",
+        "Rongta",
+        "OEM"
+      ],
+      "models": [
+        "ZJ-9200",
+        "POS-9200"
+      ],
+      "profile_hint": "generic-tspl-203-usb-0416-5011",
+      "confidence": "shared-family",
+      "usb": [
+        {
+          "vid": "0x0416",
+          "pid": "0x5011",
+          "product_regex": "(?i)label",
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": false,
+          "evidence": "The product string 'POS Label Printer' is the strong label-family signal in the existing profile; the same VID:PID is a Nuvoton virtual COM port and is shared with receipt printers.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/0416/5011"
+          ],
+          "source_paths": [
+            "crates/reyin-profiles/profiles/devices/generic/generic-tspl-203-usb-0416-5011.toml"
+          ]
+        }
+      ],
+      "ieee1284": {
+        "mfg": null,
+        "mdl": null,
+        "cmd": [
+          "TSPL"
+        ],
+        "cls": null,
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [],
+        "ble_services": [],
+        "classic_spp": null,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": []
+      },
+      "serial": {
+        "usb_descriptor": "not relied on; many clones omit iSerialNumber",
+        "ieee1284_sn": "optional",
+        "model_prefix": null,
+        "notes": "Use serial only as a stable device key after discovery."
+      }
+    },
+    {
+      "lead_id": "generic-usb-0416-5011-receipt",
+      "brand_hints": [
+        "Zjiang",
+        "Xprinter",
+        "Cashino",
+        "Hoin",
+        "Milestone",
+        "OEM"
+      ],
+      "models": [
+        "POS-5890K",
+        "ZJ-5890K",
+        "NT-5890K",
+        "ZJ-5802",
+        "POS-5802DD",
+        "POS-5802LD",
+        "POS-80"
+      ],
+      "profile_hint": "generic-escpos-58mm",
+      "confidence": "shared-family",
+      "usb": [
+        {
+          "vid": "0x0416",
+          "pid": "0x5011",
+          "product_regex": "(?i)POS Printer|Receipt",
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": false,
+          "evidence": "Shared 0416:5011 family; the product string must not be treated as label-family identity. Receipt models share the ID.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/0416/5011"
+          ],
+          "source_paths": [
+            "crates/reyin-profiles/profiles/model-picker.toml"
+          ]
+        }
+      ],
+      "ieee1284": {
+        "mfg": null,
+        "mdl": null,
+        "cmd": [
+          "ESC/POS"
+        ],
+        "cls": null,
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [
+          "BlueTooth Printer"
+        ],
+        "ble_services": [],
+        "classic_spp": true,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": []
+      },
+      "serial": {
+        "usb_descriptor": "often absent",
+        "ieee1284_sn": "optional",
+        "model_prefix": null,
+        "notes": "The 80 mm variant needs its own profile hint; do not infer width from the shared VID:PID."
+      }
+    },
+    {
+      "lead_id": "xprinter-1fc9-2016-shipping",
+      "brand_hints": [
+        "Xprinter",
+        "Vretti"
+      ],
+      "models": [
+        "XP-235B",
+        "XP-360B",
+        "XP-365B",
+        "XP-370B",
+        "Vretti 420B"
+      ],
+      "profile_hint": "generic-tspl-203",
+      "confidence": "community-observation",
+      "usb": [
+        {
+          "vid": "0x1FC9",
+          "pid": "0x2016",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": "0x0100",
+          "serial_present": false,
+          "evidence": "One Linux observation for an XP-360B reports idVendor=1fc9 idProduct=2016 bcdDevice=1.00, Mfr=0 Product=0 SerialNumber=0. The article treats the named models as likely the same clockwork; this is not a model claim.",
+          "source_urls": [
+            "https://vanderworp.org/notes/printing-labels-xprinter-xp-360b-with-drivers-for-linux/"
+          ]
+        }
+      ],
+      "ieee1284": {
+        "mfg": null,
+        "mdl": null,
+        "cmd": [
+          "TSPL"
+        ],
+        "cls": null,
+        "serial_present": false,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [],
+        "ble_services": [],
+        "classic_spp": null,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": []
+      },
+      "serial": {
+        "usb_descriptor": "reported as 0 in the observed XP-360B",
+        "ieee1284_sn": "unknown",
+        "model_prefix": null,
+        "notes": "Shared chipset family; only a weak candidate. No string evidence."
+      }
+    },
+    {
+      "lead_id": "cat-printer-ble-ae30",
+      "brand_hints": [
+        "cat printer",
+        "OEM"
+      ],
+      "models": [
+        "GB0X",
+        "GT01",
+        "YT01",
+        "MX10",
+        "MX06",
+        "MXW01"
+      ],
+      "profile_hint": null,
+      "confidence": "open-source-supported",
+      "usb": [],
+      "ieee1284": {
+        "mfg": null,
+        "mdl": null,
+        "cmd": null,
+        "cls": null,
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [
+          "GB0",
+          "GB01",
+          "GT01",
+          "YT01",
+          "MX10",
+          "MX06",
+          "MXW01"
+        ],
+        "ble_services": [
+          "0000ae30-0000-1000-8000-00805f9b34fb"
+        ],
+        "classic_spp": false,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": [
+          "https://github.com/NaitLee/Cat-Printer",
+          "https://github.com/JJJollyjim/catprinter"
+        ]
+      },
+      "serial": {
+        "usb_descriptor": "not applicable",
+        "ieee1284_sn": "not applicable",
+        "model_prefix": null,
+        "notes": "BLE-only family; advertised names overlap and are model hints at best."
+      }
+    },
+    {
+      "lead_id": "phomemo-ff00-ble",
+      "brand_hints": [
+        "Phomemo",
+        "Marklife",
+        "Vretti",
+        "OEM"
+      ],
+      "models": [
+        "M110",
+        "M120",
+        "M220",
+        "P12",
+        "P50"
+      ],
+      "profile_hint": "phomemo-m110",
+      "confidence": "open-source-supported",
+      "usb": [],
+      "ieee1284": {
+        "mfg": null,
+        "mdl": null,
+        "cmd": null,
+        "cls": null,
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [
+          "M110",
+          "M120",
+          "M220",
+          "P12",
+          "P50"
+        ],
+        "ble_services": [
+          "0000ff00-0000-1000-8000-00805f9b34fb"
+        ],
+        "classic_spp": false,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": [
+          "https://pub.dev/documentation/print_master_ble/0.2.0/print_master_ble/PrinterBleProtocol/serviceUuid-constant.html",
+          "https://pub.dev/documentation/flutter_esc_pos_bluetooth_universal/latest/flutter_esc_pos_bluetooth_universal/defaultBlePrinterServices-constant.html"
+        ]
+      },
+      "serial": {
+        "usb_descriptor": "not applicable",
+        "ieee1284_sn": "not applicable",
+        "model_prefix": null,
+        "notes": "FF00 is a family service used by several brands; the existing M110 profile must not be selected for every FF00 device."
+      }
+    },
+    {
+      "lead_id": "niimbot-ble-e781",
+      "brand_hints": [
+        "Niimbot"
+      ],
+      "models": [
+        "B1",
+        "B18",
+        "B21",
+        "D11"
+      ],
+      "profile_hint": "niimbot-b1",
+      "confidence": "open-source-supported",
+      "usb": [],
+      "ieee1284": {
+        "mfg": null,
+        "mdl": null,
+        "cmd": null,
+        "cls": null,
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [
+          "B1",
+          "B18",
+          "B21",
+          "D11"
+        ],
+        "ble_services": [
+          "e7810a71-73ae-499d-8c15-faa9aef0c3f2"
+        ],
+        "classic_spp": false,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": [
+          "https://github.com/multimote/niimbot-wiki/blob/main/docs/interfacing/connecting.md",
+          "https://github.com/MultiMote/niimblue/issues/36"
+        ]
+      },
+      "serial": {
+        "usb_descriptor": "not applicable",
+        "ieee1284_sn": "not applicable",
+        "model_prefix": null,
+        "notes": "The B1 profile is model-specific; other Niimbot variants may not share its protocol details."
+      }
+    },
+    {
+      "lead_id": "escpos-ble-18f0",
+      "brand_hints": [
+        "Epson",
+        "Star",
+        "Bixolon",
+        "Xprinter",
+        "OEM"
+      ],
+      "models": [
+        "ESC/POS-compatible mini and POS printers"
+      ],
+      "profile_hint": "generic-escpos-58mm",
+      "confidence": "open-source-supported",
+      "usb": [],
+      "ieee1284": {
+        "mfg": null,
+        "mdl": null,
+        "cmd": [
+          "ESC/POS"
+        ],
+        "cls": null,
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [
+          "BlueTooth Printer",
+          "Thermal Printer",
+          "Printer"
+        ],
+        "ble_services": [
+          "000018f0-0000-1000-8000-00805f9b34fb"
+        ],
+        "classic_spp": true,
+        "pairing_pin_observed": "0000 or 1234 commonly reported; not a rule",
+        "cod": null,
+        "source_urls": [
+          "https://pub.dev/documentation/flutter_esc_pos_bluetooth_universal/latest/flutter_esc_pos_bluetooth_universal/defaultBlePrinterServices-constant.html"
+        ]
+      },
+      "serial": {
+        "usb_descriptor": "varies",
+        "ieee1284_sn": "optional",
+        "model_prefix": null,
+        "notes": "18F0 is a family service; select a generic ESC/POS profile, never a model."
+      }
+    },
+    {
+      "lead_id": "zebra-gk420d",
+      "brand_hints": [
+        "Zebra"
+      ],
+      "models": [
+        "GK420d"
+      ],
+      "profile_hint": "zebra-gk420d-203",
+      "confidence": "documented-usb-id",
+      "usb": [
+        {
+          "vid": "0x0A5F",
+          "pid": "0x0062",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": null,
+          "evidence": "USB ID Repository and rxtx both name 0a5f:0062 as GK420d Label Printer.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/0a5f?sort=id",
+            "https://rxtx.org/device/0a5f-0062-gk420d-label-printer"
+          ]
+        },
+        {
+          "vid": "0x0A5F",
+          "pid": "0x0080",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": null,
+          "evidence": "USB ID Repository also names 0a5f:0080 as GK420d Label Printer; verify the 203 dpi variant before adding a second profile rule.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/0a5f?sort=id"
+          ]
+        }
+      ],
+      "ieee1284": {
+        "mfg": "Zebra Technologies",
+        "mdl": "ZTC GK420",
+        "cmd": [
+          "ZPL"
+        ],
+        "cls": "PRINTER",
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [],
+        "ble_services": [],
+        "classic_spp": null,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": []
+      },
+      "serial": {
+        "usb_descriptor": "varies",
+        "ieee1284_sn": "optional",
+        "model_prefix": null,
+        "notes": "Existing profile uses only 0062; 0080 is a candidate addition, not yet runtime."
+      }
+    },
+    {
+      "lead_id": "brother-ql-820nwb",
+      "brand_hints": [
+        "Brother"
+      ],
+      "models": [
+        "QL-820NWB",
+        "QL-820NWBc"
+      ],
+      "profile_hint": "brother-ql-820nwb",
+      "confidence": "documented-usb-id",
+      "usb": [
+        {
+          "vid": "0x04F9",
+          "pid": "0x209D",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": null,
+          "evidence": "USB ID Repository/rxtx name 04f9:209d as QL-820NWB Label Printer.",
+          "source_urls": [
+            "https://rxtx.org/device/04f9-209d-ql-820nwb-label-printer",
+            "https://usb-ids.gowdy.us/read/UD/04f9?sort=name"
+          ]
+        }
+      ],
+      "ieee1284": {
+        "mfg": "Brother",
+        "mdl": null,
+        "cmd": null,
+        "cls": null,
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [],
+        "ble_services": [],
+        "classic_spp": true,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": [
+          "https://support.brother.com/g/b/spec.aspx?c=us&lang=en&prod=lpql820nwbeus"
+        ]
+      },
+      "serial": {
+        "usb_descriptor": "varies",
+        "ieee1284_sn": "optional",
+        "model_prefix": null,
+        "notes": "Bluetooth Classic documented; do not infer BLE service from the USB profile."
+      }
+    },
+    {
+      "lead_id": "dymo-labelwriter-450",
+      "brand_hints": [
+        "DYMO"
+      ],
+      "models": [
+        "LabelWriter 450",
+        "LW450"
+      ],
+      "profile_hint": "dymo-lw450",
+      "confidence": "documented-usb-id",
+      "usb": [
+        {
+          "vid": "0x0922",
+          "pid": "0x0020",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": null,
+          "evidence": "USB ID Repository names 0922:0020 LabelWriter 450; DYMO documents VID 0922 and the printer-class USB interface for the SE450 family.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/0922",
+            "https://download.dymo.com/UserManuals/labelwriter%20user%20guides/LWSE450_Tech_Ref/Content/USB%20Specifications.htm"
+          ]
+        }
+      ],
+      "ieee1284": {
+        "mfg": "DYMO",
+        "mdl": null,
+        "cmd": null,
+        "cls": "PRINTER",
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [],
+        "ble_services": [],
+        "classic_spp": false,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": []
+      },
+      "serial": {
+        "usb_descriptor": "varies",
+        "ieee1284_sn": "optional",
+        "model_prefix": null,
+        "notes": "Wired USB model; do not extend the VID to every DYMO device."
+      }
+    },
+    {
+      "lead_id": "bixolon-srp-350ii",
+      "brand_hints": [
+        "Bixolon"
+      ],
+      "models": [
+        "SRP-350II"
+      ],
+      "profile_hint": "generic-escpos-80mm",
+      "confidence": "documented-usb-id",
+      "usb": [
+        {
+          "vid": "0x1504",
+          "pid": "0x001F",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": null,
+          "evidence": "USB ID Repository names 1504:001f as SRP-350II Thermal Receipt Printer.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/1504"
+          ]
+        }
+      ],
+      "ieee1284": {
+        "mfg": "Bixolon",
+        "mdl": null,
+        "cmd": [
+          "ESC/POS"
+        ],
+        "cls": "PRINTER",
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [],
+        "ble_services": [],
+        "classic_spp": null,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": []
+      },
+      "serial": {
+        "usb_descriptor": "varies",
+        "ieee1284_sn": "optional",
+        "model_prefix": null,
+        "notes": "Map to generic ESC/POS until a model profile exists."
+      }
+    },
+    {
+      "lead_id": "epson-tm-t20",
+      "brand_hints": [
+        "Epson"
+      ],
+      "models": [
+        "TM-T20"
+      ],
+      "profile_hint": "generic-escpos-80mm",
+      "confidence": "documented-usb-id",
+      "usb": [
+        {
+          "vid": "0x04B8",
+          "pid": "0x0E03",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": null,
+          "evidence": "USB ID Repository names 04b8:0e03 as TM-T20; TM-T20III may use another PID.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/04b8?sort=name"
+          ]
+        }
+      ],
+      "ieee1284": {
+        "mfg": "Epson",
+        "mdl": null,
+        "cmd": [
+          "ESC/POS"
+        ],
+        "cls": "PRINTER",
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [],
+        "ble_services": [],
+        "classic_spp": null,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": []
+      },
+      "serial": {
+        "usb_descriptor": "varies",
+        "ieee1284_sn": "optional",
+        "model_prefix": null,
+        "notes": "Do not alias TM-T20III without its own PID evidence."
+      }
+    },
+    {
+      "lead_id": "star-tsp100",
+      "brand_hints": [
+        "Star Micronics"
+      ],
+      "models": [
+        "TSP100ECO",
+        "TSP100II"
+      ],
+      "profile_hint": "generic-escpos-80mm",
+      "confidence": "documented-usb-id",
+      "usb": [
+        {
+          "vid": "0x0519",
+          "pid": "0x0003",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": null,
+          "evidence": "USB ID Repository names 0519:0003 as TSP100ECO/TSP100II.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/0519?sort=name"
+          ]
+        }
+      ],
+      "ieee1284": {
+        "mfg": "Star Micronics",
+        "mdl": null,
+        "cmd": [
+          "ESC/POS"
+        ],
+        "cls": "PRINTER",
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [],
+        "ble_services": [],
+        "classic_spp": null,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": []
+      },
+      "serial": {
+        "usb_descriptor": "varies",
+        "ieee1284_sn": "optional",
+        "model_prefix": null,
+        "notes": "Map to generic ESC/POS until a model profile exists."
+      }
+    },
+    {
+      "lead_id": "usb-serial-bridge-transport",
+      "brand_hints": [
+        "CH340",
+        "CP210x",
+        "PL2305",
+        "STM32"
+      ],
+      "models": [
+        "not a printer family"
+      ],
+      "profile_hint": null,
+      "confidence": "transport-only",
+      "usb": [
+        {
+          "vid": "0x1A86",
+          "pid": "0x7523",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": null,
+          "evidence": "CH340 serial converter.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/1a86/7523"
+          ]
+        },
+        {
+          "vid": "0x10C4",
+          "pid": "0xEA60",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": null,
+          "evidence": "CP210x UART bridge.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/10c4/ea60"
+          ]
+        },
+        {
+          "vid": "0x067B",
+          "pid": "0x2305",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": null,
+          "evidence": "PL2305 parallel port.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/067b/2305"
+          ]
+        },
+        {
+          "vid": "0x0483",
+          "pid": "0x5740",
+          "product_regex": null,
+          "manufacturer_regex": null,
+          "bcd_device": null,
+          "serial_present": null,
+          "evidence": "STM32 virtual COM port.",
+          "source_urls": [
+            "https://usb-ids.gowdy.us/read/UD/0483/5740"
+          ]
+        }
+      ],
+      "ieee1284": {
+        "mfg": null,
+        "mdl": null,
+        "cmd": null,
+        "cls": null,
+        "serial_present": null,
+        "source_urls": []
+      },
+      "bluetooth": {
+        "names": [],
+        "ble_services": [],
+        "classic_spp": null,
+        "pairing_pin_observed": null,
+        "cod": null,
+        "source_urls": []
+      },
+      "serial": {
+        "usb_descriptor": "chip-dependent",
+        "ieee1284_sn": "not applicable",
+        "model_prefix": null,
+        "notes": "Transport seeds only; never select a profile or model from these IDs."
+      }
+    }
+  ]
+}

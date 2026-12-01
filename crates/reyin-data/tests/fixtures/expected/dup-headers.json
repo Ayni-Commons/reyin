@@ -1,0 +1,61 @@
+{
+  "table": {
+    "diagnostics": [
+      {
+        "code": "W-HEADER-DUP",
+        "count": 2,
+        "location": null,
+        "severity": "warning",
+        "text": null
+      }
+    ],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "name",
+      "sku",
+      "name_2",
+      "name_3"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "Ana Example"
+          },
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "text",
+            "text": "x"
+          },
+          {
+            "kind": "text",
+            "text": "y"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 41,
+      "encoding": "utf-8",
+      "format": "csv",
+      "name": null,
+      "sha256": "9b05eaead5e8c40700f6a68ac3c8e4b45457f344470bddc2da10e953d2c5b7b3",
+      "sheet": null
+    }
+  }
+}

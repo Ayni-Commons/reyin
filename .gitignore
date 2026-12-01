@@ -1,0 +1,17 @@
+/target
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts
+**/*.rs.bk
+.DS_Store
+.idea/
+.vscode/
+# Dart packages (bindings/dart/**)
+**/.dart_tool/
+**/build/
+.dart_tool/
+# Library packages do not check in pubspec.lock
+/bindings/dart/*/pubspec.lock
+# Generated diagram viewer
+docs/diagrams/viewer.html
+__pycache__/

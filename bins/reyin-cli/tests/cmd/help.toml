@@ -1,0 +1,6 @@
+# Snapshots for the top-level help text.
+bin.name = "reyin"
+args = ["--help"]
+
+[fs]
+sandbox = true

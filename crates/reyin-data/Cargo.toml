@@ -1,0 +1,74 @@
+[package]
+name = "reyin-data"
+description = "Tabular data model, limits, errors and the CSV, TSV, JSON and NDJSON readers for Reyin batch printing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["csv", "json", "fs", "pack"]
+# CSV and TSV reader (F1 section 3): sniffing through the `csv` crate, decoding through `encoding_rs`.
+csv = ["dep:csv", "dep:encoding_rs"]
+# JSON and NDJSON readers (F1 section 9).
+json = ["dep:encoding_rs"]
+# The file preset store (F2-040 to F2-044); excluded on targets without a file system.
+fs = ["dep:libc"]
+# Label packs (LP1): the pack file, grouping, expansion, ranking, stores and the two built-in packs.
+# The file stores (`FsPackStore`, `FsBindingStore`) also need `fs`.
+pack = ["dep:zeroize"]
+# XLSX reader (F1 section 4): our own strict reader on `zip` and `quick-xml`; no spreadsheet
+# library in any shipped build. Off by default everywhere until F1-049 is met.
+xlsx = ["dep:zip", "dep:quick-xml"]
+# Declared now; the ODS reader is not built yet.
+ods = []
+
+[dependencies]
+reyin-model = { workspace = true }
+csv = { version = "1", optional = true }
+encoding_rs = { version = "0.8", optional = true }
+# Pinned exactly: a bump re-runs the XML vectors and needs the advisories checked (F1-110, V-F1-12, V-F1-13).
+quick-xml = { version = "=0.42.0", default-features = false, optional = true }
+serde = { version = "1", features = ["derive"] }
+# Always on: `Record` is a `serde_json::Map` (C1 section 2.6) and the report is JSON (C1-079).
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.10"
+thiserror = "2"
+# `SecretText` (LP-820): zeroizes on drop.
+zeroize = { version = "1", optional = true }
+# Pinned: a bump re-runs the archive vectors and needs the advisories checked (F1-064, F1-165).
+zip = { version = "=9.2.1", default-features = false, features = ["deflate"], optional = true }
+# Name normalisation (F2-020) and the embedded synonym table (F2-031).
+unicode-normalization = "0.1"
+unicode-general-category = "1"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+
+[target.'cfg(unix)'.dependencies]
+# O_NOFOLLOW and O_NONBLOCK for the file store; constants only, no unsafe code.
+libc = { version = "0.2", optional = true }
+
+[dev-dependencies]
+csv = "1"
+# Test oracle only (`map_output_round_trips_through_resolve`); never a normal dependency (C1 header).
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.1" }
+# Test only (LP-700, `pack::conditions_match_flow_vectors`): the flow evaluator must agree with this one.
+reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.1" }
+proptest = "1"
+reyin-alloc-probe = { workspace = true }
+# Test oracle only (F1-150): never a normal or build dependency; the leak gate scripts/check-no-calamine.sh enforces it.
+calamine = { version = "0.38", default-features = false }
+# Builds synthetic workbooks for the tests (writer side only).
+zip = { version = "=9.2.1", default-features = false, features = ["deflate"] }
+serde_json = { version = "1", features = ["raw_value"] }
+toml = "0.9"
+
+# The differential test against the oracle needs its own `main` (it re-invokes itself as the
+# oracle child process, F1-150) and the feature `xlsx`.
+[[test]]
+name = "xlsx_oracle"
+harness = false
+required-features = ["xlsx"]

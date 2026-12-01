@@ -1,0 +1,26 @@
+# Test-only P-touch profile (128-pin head, 180 dpi, 12 mm laminated tape). It is not in the
+# shipped catalogue: no printer of this family has been run, so the tests build it here.
+schema_version = 1
+id = "brother-pt-test"
+vendor = "Brother"
+model = "P-touch test profile"
+driver = "brother-pt"
+driver_options = { head_bytes = 16, invalidate_bytes = 200, supports_compression = true, supports_600dpi = false, two_color = false }
+features = ["continuous", "status_query"]
+label_modes = ["tear-off"]
+print_methods = ["direct-thermal"]
+
+[media]
+resolutions = [{ x = 180, y = 180 }]
+resolution_query = false
+max_width_dots = 128
+min_length_mm = 6.35
+max_length_mm = 500
+print_area_offset_dots = 0
+
+[ranges]
+darkness = { min = 0, max = 0, default = 0, native_min = 0, native_max = 0 }
+speed_ips_x10 = { min = 0, max = 0, default = 0 }
+
+[transport.usb]
+interface = 0

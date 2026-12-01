@@ -1,0 +1,40 @@
+# Example daemon configuration. All keys can be overridden with REYIN_*.
+data_dir = "/var/lib/reyin"
+
+[ipp]
+enabled = true
+bind = ["127.0.0.1:8631"]
+share_new_printers = false
+tls = { mode = "self-signed" }
+
+[sync]
+# hub_url = "wss://hub.example.com"
+
+[hub]
+enabled = false
+bind = "127.0.0.1:8640"
+database = "/var/lib/reyin/hub.sqlite"
+# root_key = "<64 hex chars>"
+
+[control]
+# socket = "/var/lib/reyin/reyind.sock"
+# The token is required. Only this file can turn it off (a warning is logged at
+# start and `status` shows token_required = false); REYIN_CONTROL_REQUIRE_TOKEN is ignored.
+require_token = true
+
+# Linux service-user mode (T142, CA-30). Opt-in; the default mode is "user". These keys are
+# read from this file only, never from the environment. The file must be owned by root, not
+# writable by group or others, in a root-owned directory chain (recommended root:reyin 0640),
+# and the daemon must not run as root. Names are looked up in the local /etc/passwd and
+# /etc/group. Not for the default install: see docs/guides/daemon.md "Service-user mode".
+# mode = "service"
+# socket = "/run/reyin/reyind.sock"
+# token = "/run/reyin/control.token"        # in the same directory as the socket
+# group = "reyin-control"                   # unknown name or group 0 refuses to start
+# allowed_users = ["alice"]                 # empty, unknown or root refuses to start
+# [automation]
+# input_dirs = ["/var/lib/reyin-inbox"]     # service mode: exactly this one entry
+
+[log]
+level = "info"
+format = "text"

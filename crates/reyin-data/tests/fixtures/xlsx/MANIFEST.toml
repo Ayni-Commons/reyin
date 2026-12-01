@@ -1,0 +1,212 @@
+# Golden results of the XLSX fixtures (F1-142). Regenerate with REYIN_BLESS=1 and review the diff.
+# `file` hash is the SHA-256 of the file; `expect` is `ok:<SHA-256 of the serialised table>` or the stable error code.
+
+[[case]]
+file = "basic.xlsx"
+sha256 = "dc47ddfb991203600f99261695ea65fec5b55cd798a714eaae42f13902d3216e"
+expect = "ok:2260a4b6eea36623f6abf6826a93c67d2c05af96cc091a6ee3ceb6fb8ac4ad58"
+
+[[case]]
+file = "dates.xlsx"
+sha256 = "c224ca1cd7145f910d93227dac36fb78c4f565bc624b3f1969cf7c0f9f52e6c3"
+expect = "ok:2d6b9dfd7032b6523a440d460fc045d2cd20145299429e77a4a09454d3849629"
+
+[[case]]
+file = "empty.xlsx"
+sha256 = "df4e16d28af9b84364e03d04e9b6561e1f2f37cb83b39d3534e1db1accfccb5b"
+expect = "ok:e27a4d7e7b0415775820653db7b67fae739df7200e8d5059278ae74faf55bc05"
+
+[[case]]
+file = "error-cell.xlsx"
+sha256 = "31bbf99a2a34d3a75b20de88bfe22ce81931fde3fe077db75e767bbf5ef44d9d"
+expect = "ok:5667d1e6b8fc8d95ded28fac7c432cc480aada586afa272275daed78ba1a8656"
+
+[[case]]
+file = "formula-cached.xlsx"
+sha256 = "64909b9c82a8a60eeb8bd503ea688c2e8f31f79a5b2db84fb9d3e708f4ff6fb5"
+expect = "ok:895d10b79aaf98f1c6d30a3a46f362c571d7d6e21e90763de4a7c0388aed8a66"
+
+[[case]]
+file = "formula-external.xlsx"
+sha256 = "4ca27b82c70112f6ffc1ae1dc557b58fa40d60655d2adb40bf8c69573f1e179e"
+expect = "ok:e2a79ec9a5d79fecc851f7fce8847893b7679cd82b2943868272e85c53298c9b"
+
+[[case]]
+file = "formula-novalue.xlsx"
+sha256 = "e6a6cb77039baff10781f8b9a6d093c9f5f794a61681861a3812a94034602c2e"
+expect = "ok:1521fac0750fbaf65ca727655a9058bfb60a309f788cd07458610935646e577c"
+
+[[case]]
+file = "hidden-columns.xlsx"
+sha256 = "04558b9c8ebbf277443c4f13fda57b89b4c6effa10be830b4af20ff822e96092"
+expect = "ok:bc3ff5bd1454b344f86c580c6229b34a83c03a6d56ba47cd96b2e28826123486"
+
+[[case]]
+file = "hidden-first-sheet.xlsx"
+sha256 = "c2525bd3048da5065aecfdfdd65391b2c6f6c3f25aec5d31f10e79df67603571"
+expect = "ok:c169ffa898494e45a5af17099c550d95832d2aa604de9fe698744da6f12636c0"
+
+[[case]]
+file = "hidden-rows.xlsx"
+sha256 = "133facd70fdeebfabd618a0e0ce1102b9d989285bbf4698809819668000215c3"
+expect = "ok:38e74598636688a31564cbd2d84c6ac45b6db51c4fe531a52642ac8110b681ce"
+
+[[case]]
+file = "hostile-billion-laughs.xlsx"
+sha256 = "d5efa5d2cf401ca27d38ebc0509abecf67dc2cc725f3b6e2be1e05a905925105"
+expect = "E-XML-DTD"
+
+[[case]]
+file = "hostile-dup-entry.xlsx"
+sha256 = "7e80758314ebd796bf6bfb0fe2c062c8b16b4ad287a0f34f23568da03fb43f85"
+expect = "E-ZIP-NAME"
+
+[[case]]
+file = "hostile-encrypted.xlsx"
+sha256 = "e615b0585972a58a261a3df48189945c1ceddd3a2354c523badde2a906f3cd0e"
+expect = "E-ZIP-ENCRYPTED"
+
+[[case]]
+file = "hostile-polyglot.xlsx"
+sha256 = "ced67c07a3ccb3a8765ce3ad7a30ac4d214383c8fa9487619043d9e224ee9d69"
+expect = "E-ZIP-POLYGLOT"
+
+[[case]]
+file = "hostile-ratio-bomb.xlsx"
+sha256 = "3b8f8f34cac974f00aa0a5febed5ada26d4d83ffca4846bcd10beb3253a1708b"
+expect = "E-LIMIT-ZIP-RATIO"
+
+[[case]]
+file = "hostile-xxe.xlsx"
+sha256 = "21edf9218cb676c7e8c168faeae5eb17c8253407e745f63cf5410ffaf507a25c"
+expect = "E-XML-DTD"
+
+[[case]]
+file = "hostile-zip-slip.xlsx"
+sha256 = "57de02401e067810e88ab99c6c3c498712ffa261ac764e29f771d4a798001270"
+expect = "E-ZIP-NAME"
+
+[[case]]
+file = "incident-decoy-folder.xlsx"
+sha256 = "2c1ebdaa361d91f874f14e8e9d0459d016b592d9d9fc14f8c3bc2a0a90edf5ab"
+expect = "E-XLSX-UNSUPPORTED-PART"
+
+[[case]]
+file = "incident-dup-attr.xlsx"
+sha256 = "1f8ce33da8b48c28703f5b08ec17ecdd2dad40d26c558d6f71fc9d9452eea548"
+expect = "E-XML-ATTR-DUP"
+
+[[case]]
+file = "incident-form-feed.xlsx"
+sha256 = "1f7a26486539c3a0544292ff9e927ddcc6d52e1592ee4ff43867f70050641d8d"
+expect = "E-XML-CHAR"
+
+[[case]]
+file = "incident-second-root.xlsx"
+sha256 = "5fd2b75f80a10f026fcc5fe6dcff9d1e9d15b41edae5689c4d2de424b8196382"
+expect = "E-XLSX-UNSUPPORTED-ELEMENT"
+
+[[case]]
+file = "incident-target-lf.xlsx"
+sha256 = "a351faef0f88e20259d06069a79c8220719a9eaf5649761b154fd6d31da97b6c"
+expect = "E-XLSX-TARGET"
+
+[[case]]
+file = "incident-unique-count.xlsx"
+sha256 = "e0fa6f2fb992e1cd1d15c88ad3926998b96a29650885f501b29e45049200129c"
+expect = "ok:1b8096c1b79e0172c6a92341c7f7a1b84ce7cd80e0f62e7f17146aa90607bfe6"
+
+[[case]]
+file = "leading-zeros.xlsx"
+sha256 = "85bd255ff93c23c3bf24eeed754a7fd0ad75f4a69ef22d3d75345577880c6288"
+expect = "ok:1d7f85bbea35521ab4a2456c56847e28e13380a198b6c061af311c071ea597cc"
+
+[[case]]
+file = "merged-data.xlsx"
+sha256 = "07d333932c7f7e99a7bc7ef7662612b952b3f4bc23a03619ddbe9e03825763df"
+expect = "E-MERGED-IN-DATA"
+
+[[case]]
+file = "merged-title.xlsx"
+sha256 = "24a3a88a007a678e01e5ecf7c157baaf5ffd81c23d9430d6162cc78c67ad89ec"
+expect = "ok:6d8a220cbcc4fd297b9be446ce9b7f9eb0be31a3f076bc64d50fd86c33ed261b"
+
+[[case]]
+file = "multi-sheet.xlsx"
+sha256 = "6041e8255c18e1fb570799cb09deca6f1c4f8ab0f95f1d3938e44e95e7d0b964"
+expect = "ok:d0f6d105714a71604ef67baa352f6a9717d69faececa0d99e964f9f028e06fde"
+
+[[case]]
+file = "offset-region.xlsx"
+sha256 = "df484c446a261a8889ca7bc02ff9f85f3498ab8252b9adf368a454682ce73673"
+expect = "ok:a77bf026586f1a0f36f73ce3f157c675f62a248fc97ce139c51e0851c10cd5ea"
+
+[[case]]
+file = "oversized-expanded.xlsx"
+sha256 = "0a94042a0a3ef20e62907a6ca647dc606d434d04550d0a73ee1c21d7567b0640"
+expect = "E-LIMIT-ZIP-EXPANDED"
+
+[[case]]
+file = "producer-excel365.xlsx"
+sha256 = "87d9b41a99f49031a1a544b5a6e7fb60a353a2999517c703dcd5eb9862b2e8da"
+expect = "ok:7ea75be35585387e3ac118125b21d76ddec1db98f339dd23ad95c727ab9f5809"
+
+[[case]]
+file = "producer-googlesheets.xlsx"
+sha256 = "d309c8f9a4227708a5ffa771e0d1ff4f86c31d5f987b0b9731c3e756c669d2cd"
+expect = "ok:8c5cc5d3c5de926accdddb79fdc219331796cf6dceb64207d420342e60689796"
+
+[[case]]
+file = "producer-libreoffice.xlsx"
+sha256 = "8868fb7a56b830902a3266cb382f8d0420661006c8744488d1509818bc7f3fd1"
+expect = "ok:3b50ad3fb14eed845293642413a0b0d1fb5efbe3d48e775ebab9b567c572ab30"
+
+[[case]]
+file = "producer-openpyxl.xlsx"
+sha256 = "dc6f6a05e3b5e1091a07c6dd9c672a0ae4e75bce3719d44da299e369b8007bdc"
+expect = "ok:53708d79fde60467b3a0f927e6bee82ffe5bb927e7e980294ba1ba3ae253a08b"
+
+[[case]]
+file = "producer-xlsxwriter.xlsx"
+sha256 = "cb9c1b47654110ff4b6dcd218b116a99a50f8ca62463c47a8d25797b10937b09"
+expect = "ok:67c7fd141aef859ecd51354d4eb22e67726bace491de3cbf42d5093aa85c23fc"
+
+[[case]]
+file = "rels-external.xlsx"
+sha256 = "8b4a28c2d2b301ae99af581a2bf8ad0f2b3e5ca5dff9d440096d66ad0c8a6363"
+expect = "E-XLSX-EXTERNAL-TARGET"
+
+[[case]]
+file = "rels-percent.xlsx"
+sha256 = "d3b182df67b0a26ca1439af19ce1f93409c7e19541b6c4077ebdd6614e9fba61"
+expect = "E-XLSX-TARGET"
+
+[[case]]
+file = "shared-inline-rich.xlsx"
+sha256 = "d0fe14d7fded399d57cceb9041a83d10be21ec25e6431a0f56d192290681497f"
+expect = "ok:2a332f9eceac20c96b9102bd0e0a30866d713b95b875a5713a8bf250d70f73b8"
+
+[[case]]
+file = "shared-string-amplification.xlsx"
+sha256 = "a5a98cc0d521ed18d6a302be7083f43b0346f57c444a89392d88c430f77090b9"
+expect = "E-XLSX-UNSUPPORTED-PART"
+
+[[case]]
+file = "sparse-distant.xlsx"
+sha256 = "a2be70c156434ecae3c5d218a3a3f945ca62c45ac3594ee0766fdd043ab4f174"
+expect = "E-LIMIT-COLUMNS"
+
+[[case]]
+file = "unsupported-attribute.xlsx"
+sha256 = "b42c93dfdb692c789a8eb42e6762be3bb7a5f18dc93127131e1af2db4b8ea1b1"
+expect = "E-XLSX-UNSUPPORTED-ATTRIBUTE"
+
+[[case]]
+file = "unsupported-element.xlsx"
+sha256 = "a20f88d3bb8fbc720f38b1b6a5ee8c7f7596430eff41a64502aa2739f3f36241"
+expect = "E-XLSX-UNSUPPORTED-ELEMENT"
+
+[[case]]
+file = "unsupported-part.xlsx"
+sha256 = "3dc93366434855e0f4961684fac04df2de8538c2cda75e503be3b9a348299906"
+expect = "E-XLSX-UNSUPPORTED-PART"

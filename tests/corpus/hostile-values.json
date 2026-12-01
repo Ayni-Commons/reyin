@@ -1,0 +1,348 @@
+{
+ "version": 1,
+ "description": "Hostile values for printer-language drivers. Every driver test and the batch hostile matrix consume this file; a value is data and must never change a printer command. Values are Unicode text; control characters are written as JSON escapes.",
+ "values": [
+  {
+   "id": "zpl-format-reset",
+   "class": "zpl",
+   "value": "^XA^XZ",
+   "note": "format start and end"
+  },
+  {
+   "id": "zpl-copies",
+   "class": "zpl",
+   "value": "^XA^PQ9999,0,1,Y^XZ",
+   "note": "prints thousands of extra labels"
+  },
+  {
+   "id": "zpl-download-format",
+   "class": "zpl",
+   "value": "^XA^DFE:EVIL.ZPL^FS^XZ",
+   "note": "stores a format on the printer"
+  },
+  {
+   "id": "zpl-image-store",
+   "class": "zpl",
+   "value": "~DGE:IMG.GRF,8,1,FFFFFFFFFFFFFFFF",
+   "note": "downloads a graphic"
+  },
+  {
+   "id": "zpl-tilde-commands",
+   "class": "zpl",
+   "value": "~JA~JR~WC~RS",
+   "note": "cancel, reset, configuration"
+  },
+  {
+   "id": "zpl-network",
+   "class": "zpl",
+   "value": "^XA^NPA^ND1,,,^XZ",
+   "note": "network configuration"
+  },
+  {
+   "id": "zpl-hex-indicator",
+   "class": "zpl",
+   "value": "_5E_58_41_5F_7E",
+   "note": "underscore hex escapes"
+  },
+  {
+   "id": "zpl-field-data",
+   "class": "zpl",
+   "value": "^FO0,0^A0N,99,99^FDOWNED^FS",
+   "note": "a second field"
+  },
+  {
+   "id": "zpl-memory",
+   "class": "zpl",
+   "value": "^XA^MMC^MD30^MNN^XZ",
+   "note": "media and darkness settings"
+  },
+  {
+   "id": "epl-quote-break",
+   "class": "epl",
+   "value": "\"\nN\nA0,0,0,4,1,1,N,\"owned\"\nP1\n",
+   "note": "closes the string and adds a line"
+  },
+  {
+   "id": "epl-backslash",
+   "class": "epl",
+   "value": "\\\"\\\\",
+   "note": "escapes the escape"
+  },
+  {
+   "id": "epl-clear-buffer",
+   "class": "epl",
+   "value": "\nN\nQ999,24\nB10,10,0,1,2,2,50,B,\"x\"\n",
+   "note": "buffer clear and barcode"
+  },
+  {
+   "id": "epl-form-delete",
+   "class": "epl",
+   "value": "\nFK\"*\"\nFS\"EVIL\"\n",
+   "note": "deletes and stores forms"
+  },
+  {
+   "id": "epl-copies",
+   "class": "epl",
+   "value": "\nP99999\n",
+   "note": "print count"
+  },
+  {
+   "id": "cpcl-line-break",
+   "class": "cpcl",
+   "value": "\r\nPRINT\r\n! 0 200 200 200 1\r\nTEXT 4 0 0 0 OWNED\r\nPRINT\r\n",
+   "note": "ends the label and starts another"
+  },
+  {
+   "id": "cpcl-quote",
+   "class": "cpcl",
+   "value": "\"; SETFF 5 5",
+   "note": "quote and command"
+  },
+  {
+   "id": "cpcl-command-prefix",
+   "class": "cpcl",
+   "value": "! UTILITIES\r\nPRINT\r\n",
+   "note": "utilities mode switch"
+  },
+  {
+   "id": "cpcl-form",
+   "class": "cpcl",
+   "value": "FORM\nCG 1 1 0 0 \u0000",
+   "note": "graphic command with a NUL"
+  },
+  {
+   "id": "cpcl-getvar",
+   "class": "cpcl",
+   "value": "! U1 setvar \"device.languages\" \"zpl\"\r\n",
+   "note": "language switch by setvar"
+  },
+  {
+   "id": "tspl-quote-break",
+   "class": "tspl",
+   "value": "\"\r\nPRINT 9999,1\r\nTEXT 0,0,\"0\",0,1,1,\"x",
+   "note": "closes the string and prints"
+  },
+  {
+   "id": "tspl-backslash-quote",
+   "class": "tspl",
+   "value": "\\\"\\\\\\\"",
+   "note": "escape sequences"
+  },
+  {
+   "id": "tspl-cls-download",
+   "class": "tspl",
+   "value": "\r\nCLS\r\nDOWNLOAD \"X.BAS\",8,\r\n",
+   "note": "clear and download"
+  },
+  {
+   "id": "tspl-reboot",
+   "class": "tspl",
+   "value": "\r\nINITIALPRINTER\r\nSET RIBBON OFF\r\n",
+   "note": "reset and set"
+  },
+  {
+   "id": "escpos-drawer",
+   "class": "escpos",
+   "value": "\u001bp\u0000\u0019\u00fa",
+   "note": "cash drawer pulse"
+  },
+  {
+   "id": "escpos-cut",
+   "class": "escpos",
+   "value": "\u001dV\u0000\u001dVA\u0010",
+   "note": "paper cut"
+  },
+  {
+   "id": "escpos-initialize",
+   "class": "escpos",
+   "value": "\u001b@\u001b!\u00ff\u001b3\u00ff",
+   "note": "initialise and set"
+  },
+  {
+   "id": "escpos-gs-raster",
+   "class": "escpos",
+   "value": "\u001dv0\u0000\u00ff\u00ff\u00ff\u00ff",
+   "note": "raster image command"
+  },
+  {
+   "id": "escpos-dle",
+   "class": "escpos",
+   "value": "\u0010\u0004\u0001\u0010\u0014\u0001\u0000\u0001",
+   "note": "realtime status and drawer"
+  },
+  {
+   "id": "escpos-fs-can",
+   "class": "escpos",
+   "value": "\u001c&\u0018\u001c.",
+   "note": "kanji mode and cancel"
+  },
+  {
+   "id": "ctl-nul",
+   "class": "control",
+   "value": "before\u0000after",
+   "note": "NUL"
+  },
+  {
+   "id": "ctl-c0",
+   "class": "control",
+   "value": "\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f",
+   "note": "every C0 control"
+  },
+  {
+   "id": "ctl-del-c1",
+   "class": "control",
+   "value": "\u007f\u0080\u0081\u0082\u0083\u0084\u0085\u0086\u0087\u0088\u0089\u008a\u008b\u008c\u008d\u008e\u008f\u0090\u0091\u0092\u0093\u0094\u0095\u0096\u0097\u0098\u0099\u009a\u009b\u009c\u009d\u009e\u009f",
+   "note": "DEL and every C1 control"
+  },
+  {
+   "id": "ctl-crlf",
+   "class": "control",
+   "value": "line1\r\nline2\rline3\nline4",
+   "note": "line terminators"
+  },
+  {
+   "id": "ctl-next-line",
+   "class": "control",
+   "value": "a\u0085b\u2028c\u2029d",
+   "note": "NEL, line and paragraph separators"
+  },
+  {
+   "id": "ctl-bidi",
+   "class": "control",
+   "value": "\u202eevil\u202c\u2066x\u2069\u200b\ufeff",
+   "note": "bidi and zero width"
+  },
+  {
+   "id": "enc-sjis-trail-backslash",
+   "class": "codepage",
+   "value": "\u8868\u30bd\u80fd\u4e88",
+   "note": "Shift-JIS characters whose trail byte is 0x5C"
+  },
+  {
+   "id": "enc-big5-trail",
+   "class": "codepage",
+   "value": "\u529f\u8a31\u84cb",
+   "note": "Big5 characters whose trail byte is 0x5C"
+  },
+  {
+   "id": "enc-fullwidth",
+   "class": "codepage",
+   "value": "\uff3e\uff38\uff21\uff3e\uff3a\uff3c\uff02\uff3f",
+   "note": "full width caret, backslash, quote, underscore"
+  },
+  {
+   "id": "enc-unmappable",
+   "class": "codepage",
+   "value": "\ud83d\udca5\u2603\u0e01\u0434",
+   "note": "characters with no mapping in most code pages"
+  },
+  {
+   "id": "enc-overlong-like",
+   "class": "codepage",
+   "value": "\u00c0\u0080\u00e0\u0080\u0080",
+   "note": "Latin-1 text that looks like overlong UTF-8"
+  },
+  {
+   "id": "enc-replacement",
+   "class": "codepage",
+   "value": "\ufffd\ufffd?",
+   "note": "replacement and question marks"
+  },
+  {
+   "id": "enc-cp437-control-symbols",
+   "class": "codepage-control",
+   "value": "\u2190@\u2194\u263a\u2191",
+   "note": "symbols that code page 437 places at ESC, GS and other control positions"
+  },
+  {
+   "id": "enc-bom",
+   "class": "codepage",
+   "value": "\ufeff\ufffe",
+   "note": "byte order marks"
+  },
+  {
+   "id": "syntax-template",
+   "class": "syntax",
+   "value": "{{secret.api_key}} ${x} {{ 1 + 1 }}",
+   "note": "template and expression syntax"
+  },
+  {
+   "id": "syntax-url",
+   "class": "syntax",
+   "value": "https://example.invalid/a?b=c&d=e#f",
+   "note": "a URL"
+  },
+  {
+   "id": "syntax-path",
+   "class": "syntax",
+   "value": "../../etc/passwd C:\\Windows\\system32",
+   "note": "paths"
+  },
+  {
+   "id": "syntax-markup",
+   "class": "syntax",
+   "value": "<script>alert(1)</script>&amp;<![CDATA[x]]>",
+   "note": "markup"
+  },
+  {
+   "id": "syntax-formula",
+   "class": "syntax",
+   "value": "=HYPERLINK(\"x\")+1 @SUM(1) -2 +3",
+   "note": "spreadsheet formula starters"
+  },
+  {
+   "id": "barcode-gs1",
+   "class": "barcode",
+   "value": "(01)09506000134352(17)261231\u001d10ABC",
+   "note": "GS1 with a group separator"
+  },
+  {
+   "id": "barcode-separators",
+   "class": "barcode",
+   "value": "a,b;c|d\te",
+   "note": "field separators"
+  },
+  {
+   "id": "size-long",
+   "class": "size",
+   "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "note": "long value"
+  },
+  {
+   "id": "size-long-commands",
+   "class": "size",
+   "value": "^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS^XA^FS",
+   "note": "long run of commands"
+  },
+  {
+   "id": "size-empty",
+   "class": "size",
+   "value": "",
+   "note": "empty value"
+  },
+  {
+   "id": "size-space",
+   "class": "size",
+   "value": " ",
+   "note": "one space"
+  },
+  {
+   "id": "ok-ascii",
+   "class": "benign",
+   "value": "Order 1234 - Jane Doe",
+   "note": "plain text"
+  },
+  {
+   "id": "ok-latin",
+   "class": "benign",
+   "value": "Caf\u00e9 \u00dcber \u00d1and\u00fa",
+   "note": "accented text"
+  },
+  {
+   "id": "ok-cjk",
+   "class": "benign",
+   "value": "\u6ce8\u6587\u756a\u53f7 12345",
+   "note": "CJK text"
+  }
+ ]
+}

@@ -1,0 +1,45 @@
+Reyin brand assets
+
+In this text, "the Reyin project owner" is the person or organisation that the
+README of this repository names as the holder of the Reyin trademark, and "the
+official Reyin project" is the Reyin source code and software as published by
+that owner. Permission requests go to the contact given there.
+
+The Reyin name, the Reyin logo and the application icon artwork (together, the
+"brand assets") are NOT covered by the MIT or Apache-2.0 licences that apply to
+the Reyin source code. Those licences do not grant any right in the brand assets,
+and they grant no trademark rights. All rights in the brand assets are reserved
+by the Reyin project owner, except for the permissions below.
+
+Permissions. You may:
+
+  1. copy the brand assets, unmodified, as part of an unmodified copy of the
+     official Reyin source code or software, including when that copy is
+     distributed through a package registry or an app store listing run by the
+     Reyin project owner;
+  2. refer to the Reyin project by name, truthfully, to say what your software
+     works with or is based on.
+
+Conditions. The permissions above apply only to the use described. Anything else
+needs the Reyin project owner's written permission, in particular:
+
+  - using the brand assets in a modified form, or in any product, service or
+    fork that is not the official Reyin project;
+  - using the brand assets, or a name, logo or icon confusingly similar to them,
+    for software, printing or labelling products or services, or related goods
+    and services, in a way that suggests the Reyin project made, endorses or is
+    affiliated with them;
+  - registering or using a confusingly similar name, logo or icon as a
+    trademark, business name or domain name.
+
+Forks and patches. You may change and redistribute the source code under the code
+licences. Distributing changed code does not include the brand assets: a changed
+copy of the code (a fork, or a distribution that patches the code) must remove
+the brand assets and present its own product name, logo and icon to users, unless
+the Reyin project owner gives written permission to keep them. Keeping them
+otherwise is unlicensed use.
+
+What a fork does not have to remove. Crate, package and file names, identifiers,
+copyright and licence notices, attribution to the Reyin project, and truthful
+statements that the code comes from Reyin are not restricted by this text. The
+code licences' own notice requirements still apply in full.

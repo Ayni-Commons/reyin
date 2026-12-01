@@ -1,0 +1,81 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "reyin"
+version = "0.1.0a1"
+description = "Reyin Python binding: print labels to thermal printers"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+keywords = ["label", "printer", "thermal", "zpl", "qr"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Rust",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-asyncio>=0.24", "mypy>=1.10"]
+
+[project.scripts]
+reyin = "reyin.cli:main"
+
+[tool.maturin]
+bindings = "pyo3"
+python-source = "python"
+module-name = "reyin._native"
+strip = true
+compatibility = "manylinux2014"
+sdist-include = [
+    "README.md",
+    "examples/**",
+    "tests/**",
+    "scripts/**",
+    "generate_dataclasses.py",
+]
+
+# abi3 wheels: one cp310-abi3 wheel per platform. The matrix is built and
+# verified by scripts/build-wheels.sh and scripts/verify-wheel.sh.
+[tool.maturin.target.x86_64-unknown-linux-gnu]
+compatibility = "manylinux2014"
+
+[tool.maturin.target.aarch64-unknown-linux-gnu]
+compatibility = "manylinux2014"
+
+[tool.maturin.target.armv7-unknown-linux-gnueabihf]
+compatibility = "manylinux2014"
+
+[tool.maturin.target.x86_64-unknown-linux-musl]
+compatibility = "musllinux_1_2"
+
+[tool.maturin.target.aarch64-unknown-linux-musl]
+compatibility = "musllinux_1_2"
+
+[tool.maturin.target.universal2-apple-darwin]
+macos-deployment-target = "10.13"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["error"]
+
+[tool.mypy]
+strict = true
+python_version = "3.10"
+mypy_path = "python"
+files = ["python/reyin", "examples"]
+warn_unused_ignores = true
+warn_redundant_casts = true

@@ -1,0 +1,19 @@
+[package]
+name = "reyin-server"
+description = "Headless server: print a rendered label on the fake."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+reyin-channel = { path = "../../crates/reyin-channel", version = "0.1.0-alpha.1" }
+reyin-fake = { path = "../../crates/reyin-fake", version = "0.1.0-alpha.1" }
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin hooks quarantine|release --json output",
+  "type": "object",
+  "required": [
+    "connection",
+    "quarantined"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "connection": {
+      "type": "string",
+      "minLength": 1
+    },
+    "quarantined": {
+      "type": "boolean"
+    },
+    "idempotent_replay": {
+      "type": "boolean"
+    }
+  }
+}

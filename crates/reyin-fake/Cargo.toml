@@ -1,0 +1,17 @@
+[package]
+name = "reyin-fake"
+description = "Fake print path: submit a rendered label to a simulated printer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+reyin = { path = "../reyin", version = "0.1.0-alpha.1", features = ["blocking", "sim", "drivers-zpl"] }
+
+[dev-dependencies]
+reyin-fixtures = { workspace = true }
+
+[lints]
+workspace = true

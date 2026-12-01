@@ -1,0 +1,30 @@
+{
+  "synthetic": true,
+  "note": "Invented data for tests and the guide. Not a recording of any platform; no conformance with a platform is claimed.",
+  "source": "store",
+  "topic": "orders",
+  "delivery_id": "syn-poll-0001",
+  "business_key": "5001",
+  "version": 1700000000,
+  "payload": {
+    "id": 5001,
+    "number": "SYN-5001",
+    "status": "processing",
+    "date_modified": "2023-11-14T22:13:20",
+    "date_modified_gmt": "2023-11-14T22:13:20",
+    "line_items": [
+      {
+        "sku": "SYN-A",
+        "name": "Sample widget"
+      },
+      {
+        "sku": "SYN-B",
+        "name": "Sample gadget"
+      },
+      {
+        "sku": "SYN-C",
+        "name": "Sample gizmo"
+      }
+    ]
+  }
+}

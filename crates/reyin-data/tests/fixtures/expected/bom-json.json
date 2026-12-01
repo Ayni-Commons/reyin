@@ -1,0 +1,38 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 1,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 21,
+      "encoding": "utf-8",
+      "format": "json",
+      "name": null,
+      "sha256": "289f37c3e2b8f2e0267b6fbdcd5c354a0fc43460cf94ad4ccb62cc3e479a3eea",
+      "sheet": null
+    }
+  }
+}

@@ -1,0 +1,26 @@
+accepted = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "CC0-1.0",
+    "OFL-1.1",
+]
+
+# Match deny.toml's existing, crate-scoped allowance for fuzz-only libFuzzer.
+# This records its notices; it does not allow NCSA for production dependencies.
+[libfuzzer-sys]
+accepted = ["NCSA"]
+
+# The bundled public root list used by the channel
+# policy. Applies to the crate `webpki-roots` in every version and for every dependant, like
+# the deny.toml exception; re-check at every webpki-roots update. The licence text ships in
+# THIRD_PARTY_NOTICES and LICENSES/CDLA-Permissive-2.0.txt.
+[webpki-roots]
+accepted = ["CDLA-Permissive-2.0"]

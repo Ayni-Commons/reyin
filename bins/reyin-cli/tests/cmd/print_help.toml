@@ -1,0 +1,6 @@
+# Snapshots for the print help text (all deferred print options).
+bin.name = "reyin"
+args = ["print", "--help"]
+
+[fs]
+sandbox = true

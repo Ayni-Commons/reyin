@@ -1,0 +1,226 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "shipping-4x6",
+  "media": {
+    "size": {
+      "width": 101600,
+      "length": 152400
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "sender",
+      "kind": {
+        "type": "multiline",
+        "maxLen": null
+      },
+      "label": "From (multiline)",
+      "required": true,
+      "default": "ACME Corp\n1 Example Way\nSpringfield 01101"
+    },
+    {
+      "key": "recipient",
+      "kind": {
+        "type": "multiline",
+        "maxLen": null
+      },
+      "label": "Recipient",
+      "required": true
+    },
+    {
+      "key": "order_no",
+      "kind": {
+        "type": "text",
+        "maxLen": 25
+      },
+      "label": "Order number (at most 25 characters fit the barcode)",
+      "required": true
+    },
+    {
+      "key": "service",
+      "kind": {
+        "type": "choice",
+        "options": [
+          "standard",
+          "express"
+        ]
+      },
+      "label": "Service",
+      "required": false,
+      "default": "standard"
+    },
+    {
+      "key": "fragile",
+      "kind": {
+        "type": "boolean"
+      },
+      "label": "Fragile",
+      "required": false
+    },
+    {
+      "key": "note",
+      "kind": {
+        "type": "text",
+        "maxLen": 100
+      },
+      "label": "Note",
+      "required": false
+    },
+    {
+      "key": "tracking_url",
+      "kind": {
+        "type": "text",
+        "maxLen": 200
+      },
+      "label": "Tracking URL",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "sender-addr",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 50000,
+        "h": 14000
+      },
+      "text": "{{sender}}",
+      "sizePt": 8,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "service-badge",
+      "frame": {
+        "x": 55000,
+        "y": 2540,
+        "w": 43500,
+        "h": 6000
+      },
+      "text": "{{upper service}}",
+      "sizePt": 13,
+      "weight": 700,
+      "align": "right",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "recipient-block",
+      "frame": {
+        "x": 2540,
+        "y": 20000,
+        "w": 96500,
+        "h": 36000
+      },
+      "text": "{{recipient}}",
+      "sizePt": 12,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "text",
+      "id": "fragile-banner",
+      "frame": {
+        "x": 2540,
+        "y": 60000,
+        "w": 96500,
+        "h": 12000
+      },
+      "printIf": "fragile",
+      "text": "{{#if fragile}}FRAGILE{{/if}}",
+      "sizePt": 26,
+      "weight": 700,
+      "align": "center",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "barcode",
+      "id": "order-barcode",
+      "frame": {
+        "x": 2540,
+        "y": 76000,
+        "w": 96500,
+        "h": 12000
+      },
+      "symbology": "code128",
+      "data": "{{order_no}}",
+      "moduleUm": 254,
+      "heightUm": 12000,
+      "humanReadable": "below"
+    },
+    {
+      "type": "qr",
+      "id": "tracking-qr",
+      "frame": {
+        "x": 2540,
+        "y": 92000,
+        "w": 22000,
+        "h": 22000
+      },
+      "payload": {
+        "format": "url",
+        "url": "{{tracking_url}}"
+      },
+      "minModuleUm": 500
+    },
+    {
+      "type": "text",
+      "id": "note-line",
+      "frame": {
+        "x": 28000,
+        "y": 96000,
+        "w": 71000,
+        "h": 8000
+      },
+      "printIf": "note",
+      "text": "Note: {{default note \"-\"}}",
+      "sizePt": 9,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "date",
+      "id": "printed-on",
+      "frame": {
+        "x": 2540,
+        "y": 140000,
+        "w": 45000,
+        "h": 5000
+      },
+      "format": "dd MMM yyyy",
+      "style": {
+        "sizePt": 8,
+        "weight": 400,
+        "align": "left"
+      }
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

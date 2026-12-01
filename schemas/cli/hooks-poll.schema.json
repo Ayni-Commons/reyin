@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin hooks poll --json output",
+  "type": "object",
+  "required": [
+    "started",
+    "connection"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "started": {
+      "type": "boolean"
+    },
+    "poll_id": {},
+    "connection": {
+      "type": "string",
+      "minLength": 1
+    },
+    "idempotent_replay": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin profile show/export output (device object, media object, or media array)",
+  "$defs": {
+    "deviceProfile": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "id",
+        "vendor",
+        "model",
+        "driver",
+        "media"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "driver": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "mediaProfile": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "id",
+        "name",
+        "size"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": "object",
+          "required": [
+            "width"
+          ],
+          "properties": {
+            "width": {
+              "type": "integer"
+            },
+            "length": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/deviceProfile"
+    },
+    {
+      "$ref": "#/$defs/mediaProfile"
+    },
+    {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/mediaProfile"
+      }
+    }
+  ]
+}

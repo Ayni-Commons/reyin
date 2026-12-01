@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "E-NUL",
+    "message": "E-NUL: NUL byte at offset 10"
+  }
+}

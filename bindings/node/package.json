@@ -1,0 +1,83 @@
+{
+  "name": "reyin",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "description": "Reyin Node.js binding: print labels on Linux, macOS and Windows through the bundled Reyin engine and CLI.",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js",
+      "require": "./index.js",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "reyin": "bin/reyin.js"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "bin/",
+    "lib/",
+    "generated/",
+    "examples/",
+    "README.md",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "THIRD_PARTY_NOTICES"
+  ],
+  "engines": {
+    "node": ">=18.20.0"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/Ayni-Commons/reyin",
+  "napi": {
+    "name": "reyin_node"
+  },
+  "optionalDependencies": {
+    "@reyin/darwin-arm64": "0.1.0-alpha.1",
+    "@reyin/linux-x64-gnu": "0.1.0-alpha.1",
+    "@reyin/linux-arm64-gnu": "0.1.0-alpha.1",
+    "@reyin/win32-x64-msvc": "0.1.0-alpha.1",
+    "@reyin/win32-arm64-msvc": "0.1.0-alpha.1"
+  },
+  "scripts": {
+    "build": "node scripts/build-native.js",
+    "build:release": "node scripts/build-native.js --release",
+    "build:types": "node scripts/generate-native-types.js && node scripts/generate-schema-types.js",
+    "check:types": "tsc -p tsconfig.json && tsd",
+    "test": "node scripts/build-native.js && vitest run",
+    "test:unit": "vitest run",
+    "test:types": "tsd",
+    "test:package": "node scripts/pack-test.js",
+    "verify": "node scripts/build-native.js && tsc -p tsconfig.json && tsd && vitest run"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "2.18.4",
+    "@types/node": "^24.0.0",
+    "json-schema-to-typescript": "^16.0.0",
+    "tsd": "^0.33.0",
+    "typescript": "5.9.3",
+    "vitest": "^5.1.0"
+  },
+  "tsd": {
+    "directory": "test-d",
+    "compilerOptions": {
+      "strict": true,
+      "target": "ES2022",
+      "module": "CommonJS",
+      "moduleResolution": "Node",
+      "lib": [
+        "ES2022",
+        "ESNext.Disposable"
+      ],
+      "esModuleInterop": true,
+      "types": [
+        "node"
+      ]
+    }
+  }
+}

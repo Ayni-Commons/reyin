@@ -1,0 +1,61 @@
+{
+  "table": {
+    "diagnostics": [
+      {
+        "code": "W-ENC-FALLBACK",
+        "count": 1,
+        "location": null,
+        "severity": "warning",
+        "text": null
+      }
+    ],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "sku",
+      "name",
+      "price",
+      "date"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "text",
+            "text": "Café A"
+          },
+          {
+            "kind": "text",
+            "text": "12,50"
+          },
+          {
+            "kind": "text",
+            "text": "2026-01-05"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 50,
+      "encoding": "windows-1252",
+      "format": "csv",
+      "name": null,
+      "sha256": "7a2d4047b3aabaa9e371794f5764cf35468fdbc0e31b23d59b781b694582fa6a",
+      "sheet": null
+    }
+  }
+}

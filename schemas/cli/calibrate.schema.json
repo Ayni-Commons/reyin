@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin calibrate --json output",
+  "type": "object",
+  "required": [
+    "printer",
+    "tear_offset_um"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "printer": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tear_offset_um": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  }
+}

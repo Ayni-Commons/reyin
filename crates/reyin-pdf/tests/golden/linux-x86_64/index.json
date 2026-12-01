@@ -1,0 +1,30 @@
+[
+  {
+    "name": "vector_2x1in_203",
+    "width": 406,
+    "height": 203,
+    "black_dots": 13930,
+    "sha256": "509302386315693494d1ca8db9c65a11917f3f5b8385a3db9cb7339cfa903197"
+  },
+  {
+    "name": "vector_2x1in_300",
+    "width": 600,
+    "height": 300,
+    "black_dots": 30774,
+    "sha256": "29eda7a3a5a7f6e0a7c220a9fd6ceb921dc627c7a1719290ba87da7cf0e0b2ff"
+  },
+  {
+    "name": "raster_4x6_203",
+    "width": 812,
+    "height": 1218,
+    "black_dots": 30485,
+    "sha256": "e6884766d46b2d73562cf386c47ee67827579037521a11bf1fb05c5c60dc4403"
+  },
+  {
+    "name": "raster_4x6_300",
+    "width": 1200,
+    "height": 1800,
+    "black_dots": 66036,
+    "sha256": "84962dc5bb3f707845bcdfc8bf031fd0a8f832d70e0cca686c6bf5667ff77b96"
+  }
+]

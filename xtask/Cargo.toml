@@ -1,0 +1,21 @@
+[package]
+name = "xtask"
+description = "Repository automation tasks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Workspace-only tool: never published.
+publish = false
+
+[dependencies]
+reyin-profiles = { path = "../crates/reyin-profiles" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -1,0 +1,23 @@
+# Conforming Create-Job + Send-Document(last-document) flow
+{
+    OPERATION Create-Job
+    GROUP operation-attributes-tag
+    ATTR charset attributes-charset utf-8
+    ATTR naturalLanguage attributes-natural-language en
+    ATTR uri printer-uri $uri
+    STATUS successful-ok
+    EXPECT job-id OF-TYPE integer
+}
+{
+    OPERATION Send-Document
+    GROUP operation-attributes-tag
+    ATTR charset attributes-charset utf-8
+    ATTR naturalLanguage attributes-natural-language en
+    ATTR uri printer-uri $uri
+    ATTR integer job-id $job-id
+    ATTR boolean last-document true
+    ATTR mimeMediaType document-format image/png
+    FILE tests/ipp/label.png
+    STATUS successful-ok
+    EXPECT job-id OF-TYPE integer
+}

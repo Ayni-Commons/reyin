@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin --json output of a command that writes a file (template new --out, profile export --out)",
+  "type": "object",
+  "required": [
+    "out"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "out": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

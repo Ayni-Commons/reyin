@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin automation status --json output (the daemon's automation object)",
+  "type": "object",
+  "required": [
+    "paused",
+    "quarantined",
+    "connections",
+    "listening",
+    "queued_runs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "paused": {
+      "type": "boolean"
+    },
+    "quarantined": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "connections": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "listening": {
+      "type": "boolean"
+    },
+    "queued_runs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "local_notices": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "pollers": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "schedules": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

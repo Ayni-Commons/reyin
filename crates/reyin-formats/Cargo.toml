@@ -1,0 +1,22 @@
+[package]
+name = "reyin-formats"
+description = "Input formats, fitting and dithering for Reyin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+reyin-model = { workspace = true }
+
+png = "0.18"
+zune-jpeg = "0.4"
+fast_image_resize = { version = "5.0", features = ["image"] }
+
+[dev-dependencies]
+reyin-fixtures = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }

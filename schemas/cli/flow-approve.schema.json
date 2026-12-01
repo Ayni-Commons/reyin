@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin flow approve --json output",
+  "type": "object",
+  "required": [
+    "flow_id",
+    "revision",
+    "state",
+    "enabled",
+    "approved",
+    "summary_hash"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "flow_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "state": {
+      "const": "inactive"
+    },
+    "enabled": {
+      "const": false
+    },
+    "approved": {
+      "const": true
+    },
+    "summary_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "renamed_connections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "alias",
+          "host"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "type": "string",
+            "minLength": 1
+          },
+          "host": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "idempotent_replay": {
+      "type": "boolean"
+    }
+  }
+}

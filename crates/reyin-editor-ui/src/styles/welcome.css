@@ -1,0 +1,39 @@
+/* Welcome dialog (P-14, layout V1): tokens only. A dialog over the workspace: the page behind stays visible, dimmed.
+   The panel wears the surface, shadow and scrim of every other dialog (shell.css dialog.dialog). */
+.page { position:relative; isolation:isolate; }
+.welcome { position:absolute; inset:0; z-index:200; display:grid; place-items:center; padding:var(--space-5); background:var(--scrim-strong); overflow:hidden; }
+.welcome-panel { box-sizing:border-box; width:min(920px, 100%); max-height:100%; overflow:hidden; display:flex; flex-direction:column; background:var(--surface-raised); color:var(--text-primary); border:1px solid var(--border-subtle); border-radius:var(--radius-dialog); box-shadow:var(--shadow-dialog); }
+/* The header is the shared .dialog-head (shell.css); the body scrolls under it. */
+.welcome-body { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:var(--space-4); padding:var(--space-4) var(--space-5); }
+.welcome-hello { margin:0; color:var(--text-secondary); font-size:var(--text-body); }
+.welcome-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:var(--space-4); }
+.welcome-card { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-2); min-height:calc(var(--space-7) * 2.5); padding:var(--space-4) var(--space-5) var(--space-4); text-align:left; background:var(--surface-page); color:var(--text-primary); border:1px solid var(--border-subtle); border-radius:var(--radius-dialog); cursor:pointer; font:inherit; transition:background var(--motion-control); }
+.welcome-card:hover { background:var(--surface-quiet); border-color:var(--border-control); }
+.welcome-card.go { border-color:var(--action-primary); }
+.welcome-card.off { opacity:.55; cursor:default; }
+.welcome-card.off:hover { background:var(--surface-page); border-color:var(--border-subtle); }
+.welcome-card:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); }
+.welcome-check:focus-within { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); border-radius:var(--radius-control); }
+.welcome-icon { width:var(--space-7); height:var(--space-7); display:grid; place-items:center; border-radius:var(--radius-dialog); background:var(--surface-raised); color:var(--action-primary); margin-bottom:var(--space-1); }
+.welcome-icon .icon { width:var(--space-5); height:var(--space-5); }
+.welcome-card.off .welcome-icon { color:var(--text-disabled); }
+.welcome-title { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); font-size:var(--text-panel-title); font-weight:600; }
+.welcome-blurb { color:var(--text-secondary); font-size:var(--text-body); }
+.welcome-soon { font-size:var(--text-tick); letter-spacing:.06em; text-transform:uppercase; font-weight:500; color:var(--text-secondary); border:1px solid var(--border-subtle); border-radius:var(--radius-pill); padding:0 var(--space-2); white-space:nowrap; }
+.welcome-key { margin-top:auto; padding-top:var(--space-2); }
+.welcome-key kbd { font-family:var(--font-mono); font-size:var(--text-caption); color:var(--text-secondary); border:1px solid var(--border-subtle); border-radius:var(--radius-control); padding:0 var(--space-2); }
+.welcome-foot { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); padding-top:var(--space-4); border-top:1px solid var(--border-subtle); }
+.welcome-check { display:flex; align-items:center; gap:var(--space-3); color:var(--text-secondary); font-size:var(--text-body); cursor:pointer; }
+.welcome-check input { width:var(--space-4); height:var(--space-4); accent-color:var(--action-primary); }
+.welcome-hint { margin-left:auto; color:var(--text-secondary); font-size:var(--text-meta); }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .welcome { padding:0; place-items:stretch; }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .welcome-panel { width:100%; border:0; border-radius:0; box-shadow:none; }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .welcome-body { padding:var(--space-4); }
+:root[data-layout="narrow"] .welcome-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+:root[data-layout="compact"] .welcome-grid { grid-template-columns:minmax(0, 1fr); }
+:root[data-layout="compact"] .welcome-card { min-height:var(--touch-min); }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .welcome-hint { margin-left:0; flex-basis:100%; order:3; }
+.welcome-settings { min-height:var(--control-h); padding:0 var(--space-4); background:transparent; color:var(--text-primary); border:1px solid var(--border-control); border-radius:var(--radius-control); font:inherit; font-weight:500; cursor:pointer; }
+.welcome-settings:hover { background:var(--surface-quiet); }
+.welcome-settings:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); }
+.welcome-foot .mobile-menu-trigger { display:inline-flex; min-height:var(--touch-min); align-items:center; }

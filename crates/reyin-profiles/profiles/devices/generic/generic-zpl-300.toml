@@ -1,0 +1,24 @@
+schema_version = 1
+id = "generic-zpl-300"
+vendor = "Generic"
+model = "ZPL 300 dpi"
+driver = "zpl"
+driver_options = { compression = "hex", use_native_copies = false, save_settings_command = false }
+features = ["tear_bar", "gap_sensor", "continuous", "status_query"]
+label_modes = ["tear-off"]
+print_methods = ["direct-thermal"]
+
+[match]
+
+[media]
+resolutions = [{ x = 300, y = 300 }]
+resolution_query = true
+max_width_dots = 1248
+min_length_mm = 6.35
+max_length_mm = 990
+print_area_offset_dots = 0
+
+[ranges]
+darkness = { min = 0, max = 100, default = 50, native_min = 0, native_max = 30 }
+speed_ips_x10 = { min = 20, max = 60, default = 40 }
+tear_offset_um = { min = -15000, max = 15000, default = 0 }

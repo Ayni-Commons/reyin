@@ -1,0 +1,22 @@
+/* The answers to waiting runs and the import review. Tokens only; light and dark follow the tokens. */
+.ans { display:flex; flex-direction:column; gap:var(--space-2); min-width:0; }
+.ans-note { margin:0; max-width:72ch; }
+.ans-line { margin:0; max-width:72ch; padding:var(--space-2) var(--space-3); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-quiet); color:var(--text-primary); }
+.ans-rows { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-3); }
+.ans-row { display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-4); border:1px solid var(--status-warning); border-radius:var(--radius-panel); background:var(--surface-panel); min-width:0; }
+.ans-row-head { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1) var(--space-3); }
+.ans-flow { font-weight:600; overflow-wrap:anywhere; }
+.ans-fact { margin:0; max-width:72ch; color:var(--text-primary); }
+.imp { display:flex; flex-direction:column; gap:var(--space-3); min-width:0; }
+.imp-steps { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-4); }
+.imp-step { display:flex; align-items:center; gap:var(--space-2); color:var(--text-secondary); }
+.imp-step.is-current { color:var(--text-primary); font-weight:600; }
+.imp-step-no { display:inline-flex; align-items:center; justify-content:center; min-width:var(--space-5); height:var(--space-5); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); }
+.imp-step.is-current .imp-step-no { border-color:var(--action-primary); }
+.imp-problem-title { margin:0 0 var(--space-1); font-weight:600; color:var(--text-primary); }
+.imp-checks { margin:0; padding-left:var(--space-5); display:flex; flex-direction:column; gap:var(--space-1); color:var(--text-primary); }
+.imp-check-code { font-family:var(--font-mono); }
+.imp-name { display:inline-block; margin-right:var(--space-3); overflow-wrap:anywhere; }
+.imp-places { display:flex; flex-direction:column; gap:var(--space-2); }
+.imp-done { padding:var(--space-3) var(--space-4); border:1px solid var(--status-success); border-radius:var(--radius-panel); }
+.imp select { min-height:var(--control-h); max-width:100%; }

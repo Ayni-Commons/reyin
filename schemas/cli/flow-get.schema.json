@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin flow get --json output",
+  "type": "object",
+  "required": [
+    "flow",
+    "revision",
+    "enabled",
+    "state",
+    "approved",
+    "approval_hash",
+    "summary",
+    "summary_hash"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "flow": {
+      "type": "object"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "approved": {
+      "type": "boolean"
+    },
+    "approval_hash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "state": {
+      "enum": [
+        "active_revision",
+        "imported_inactive"
+      ]
+    },
+    "summary": {
+      "type": "object"
+    },
+    "summary_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "held": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  }
+}

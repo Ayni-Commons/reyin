@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MediaProfile",
+  "description": "A saved label stock with its print settings (.rymedia, JSON). Mirrored by reyin_model::media::MediaProfile; keep in sync with the serde attributes there and with the schemars export of `cargo xtask schemas`. The shared $defs duplicated across the schema files must stay identical in every file that defines them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "kind",
+    "size",
+    "labelsAcross",
+    "columnGap",
+    "cornerRadius",
+    "margins",
+    "dpi",
+    "options"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "id": { "type": "string", "description": "kebab-case id or ULID" },
+    "name": { "type": "string" },
+    "kind": { "$ref": "#/$defs/MediaKind" },
+    "size": { "$ref": "#/$defs/MediaSize" },
+    "gapOrMark": { "anyOf": [{ "type": "integer", "description": "gap or black-mark length, micrometres" }, { "type": "null" }] },
+    "labelsAcross": { "type": "integer", "minimum": 1, "maximum": 255 },
+    "columnGap": { "type": "integer" },
+    "cornerRadius": { "type": "integer", "description": "preview only" },
+    "margins": { "$ref": "#/$defs/Margins" },
+    "dpi": { "$ref": "#/$defs/DpiChoice" },
+    "options": { "$ref": "#/$defs/PrintOptions" },
+    "pinnedPrinter": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+    "vendorCode": { "anyOf": [{ "type": "string", "description": "e.g. DK-22205, 30252" }, { "type": "null" }] }
+  },
+  "$defs": {
+    "Dpi": {
+      "title": "Dpi",
+      "description": "Resolution in dots per inch; x and y differ on some printers. The minimum is validation-only; serde accepts any u16.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "integer", "minimum": 1 },
+        "y": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "MediaSize": {
+      "title": "MediaSize",
+      "description": "Physical stock size in micrometres; a missing length means continuous.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width"],
+      "properties": {
+        "width": { "type": "integer", "description": "micrometres" },
+        "length": { "anyOf": [{ "type": "integer", "description": "micrometres" }, { "type": "null" }] }
+      }
+    },
+    "MediaKind": {
+      "title": "MediaKind",
+      "type": "string",
+      "enum": ["die-cut", "black-mark", "continuous", "receipt", "tag"]
+    },
+    "DpiChoice": {
+      "x-dart-name": "DpiChoice",
+      "description": "Which resolution to render at (serde externally tagged).",
+      "oneOf": [
+        { "title": "DpiChoiceUsePrinter", "const": "use-printer" },
+        {
+          "title": "DpiChoiceFixed",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fixed"],
+          "properties": { "fixed": { "$ref": "#/$defs/Dpi" } }
+        }
+      ]
+    },
+    "Margins": {
+      "title": "Margins",
+      "description": "Safe area in micrometres; serde requires all four keys when the object is present.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["top", "right", "bottom", "left"],
+      "properties": {
+        "top": { "type": "integer", "default": 0 },
+        "right": { "type": "integer", "default": 0 },
+        "bottom": { "type": "integer", "default": 0 },
+        "left": { "type": "integer", "default": 0 }
+      }
+    },
+    "Rotation": {
+      "title": "Rotation",
+      "description": "Clockwise rotation in degrees.",
+      "type": "integer",
+      "enum": [0, 90, 180, 270]
+    },
+    "PrintOptions": {
+      "title": "PrintOptions",
+      "description": "Partial print options; every field is optional and layers merge (printer defaults < media profile < template < job).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "labelMode": { "anyOf": [{ "$ref": "#/$defs/LabelMode" }, { "type": "null" }] },
+        "tearOffset": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "mediaTracking": { "anyOf": [{ "$ref": "#/$defs/MediaTracking" }, { "type": "null" }] },
+        "mediaTopOffset": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "mediaLeftOffset": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "darknessPct": { "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 100, "description": "the maximum is validation-only; serde accepts any u8" }, { "type": "null" }] },
+        "resolution": { "anyOf": [{ "$ref": "#/$defs/Dpi" }, { "type": "null" }] },
+        "roll": { "anyOf": [{ "$ref": "#/$defs/Roll" }, { "type": "null" }] },
+        "speedIpsX10": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "mediaSize": { "anyOf": [{ "$ref": "#/$defs/MediaSize" }, { "type": "null" }] },
+        "printMethod": { "anyOf": [{ "$ref": "#/$defs/PrintMethod" }, { "type": "null" }] },
+        "copies": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "cutEvery": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "dither": { "anyOf": [{ "$ref": "#/$defs/Dither" }, { "type": "null" }] },
+        "scaling": { "anyOf": [{ "$ref": "#/$defs/Scaling" }, { "type": "null" }] },
+        "orientation": { "anyOf": [{ "$ref": "#/$defs/Rotation" }, { "type": "null" }] }
+      }
+    },
+    "LabelMode": {
+      "title": "LabelMode",
+      "type": "string",
+      "enum": ["tear-off", "peel-off", "cutter", "cutter-delayed", "rewind", "applicator", "kiosk"]
+    },
+    "MediaTracking": {
+      "title": "MediaTracking",
+      "type": "string",
+      "enum": ["gap", "mark", "continuous"]
+    },
+    "PrintMethod": {
+      "title": "PrintMethod",
+      "type": "string",
+      "enum": ["direct-thermal", "thermal-transfer"]
+    },
+    "Roll": {
+      "x-dart-name": "Roll",
+      "description": "Which roll to print on (serde externally tagged).",
+      "oneOf": [
+        { "title": "RollMain", "const": "main" },
+        {
+          "title": "RollIndex",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["index"],
+          "properties": { "index": { "type": "integer", "minimum": 0, "maximum": 255 } }
+        },
+        { "title": "RollAuto", "const": "auto" }
+      ]
+    },
+    "Dither": {
+      "x-dart-name": "Dither",
+      "description": "How grey images become 1-bit (serde externally tagged).",
+      "oneOf": [
+        {
+          "title": "DitherThreshold",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["threshold"],
+          "properties": { "threshold": { "$ref": "#/$defs/DitherThresholdParams" } }
+        },
+        { "title": "DitherOrdered", "const": "ordered" },
+        { "title": "DitherFloydSteinberg", "const": "floyd-steinberg" },
+        { "title": "DitherAtkinson", "const": "atkinson" }
+      ]
+    },
+    "DitherThresholdParams": {
+      "title": "DitherThresholdParams",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level"],
+      "properties": {
+        "level": { "type": "integer", "minimum": 0, "maximum": 255 }
+      }
+    },
+    "Scaling": {
+      "title": "Scaling",
+      "type": "string",
+      "enum": ["none", "fit", "fill", "auto"]
+    }
+  }
+}

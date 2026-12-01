@@ -1,0 +1,21 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "t",
+  "name": "T",
+  "revision": 1,
+  "trigger": {
+    "kind": "manual"
+  },
+  "steps": [
+    {
+      "id": "n",
+      "kind": "notify",
+      "idempotent": true,
+      "params": {
+        "connection": "local",
+        "message": "hi"
+      }
+    }
+  ]
+}

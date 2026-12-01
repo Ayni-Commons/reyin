@@ -1,0 +1,22 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "t",
+  "name": "T",
+  "revision": 1,
+  "trigger": {
+    "kind": "schedule",
+    "every_secs": 3600,
+    "cron": "0 18 * * 1-5"
+  },
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "set_variable",
+      "params": {
+        "name": "x",
+        "value": "v"
+      }
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+schema_version = 1
+id = "generic-tspl-203-usb-0416-5011"
+vendor = "Generic"
+model = "TSPL 203 dpi (USB 0416:5011, Coibeu-type)"
+driver = "tspl"
+driver_options = { bitmap_polarity = "zero-is-black", use_native_copies = false, cls_per_page = true }
+features = ["tear_bar", "gap_sensor", "continuous", "status_query"]
+label_modes = ["tear-off"]
+print_methods = ["direct-thermal"]
+
+[match]
+# Source: observed on the reference printer (Reyin editor Print tab, 2026-11-09):
+# USB vendor 0x0416, product 0x5011, product string "POS Label Printer", manufacturer
+# string "Printer", device version 0x0200, and a serial number; the printer is a
+# generic 203 dpi TSPL printer (Coibeu, model id like "92-V C-z04-AA"). This VID:PID
+# is shared by other generic thermal printers, so a non-TSPL device with the same
+# ids would be matched wrongly; a per-model **Verify** (protocol, polarity, direction).
+# A product string containing "label" is a strong match; the same ids with any other (or
+# no) product string only nominate this profile as a candidate (weak), because the id is
+# shared with ESC/POS receipt printers.
+usb = [
+  { vid = 0x0416, pid = 0x5011, product = "(?i)label" },
+  { vid = 0x0416, pid = 0x5011, weak = true },
+]
+# Bluetooth: the reference printer advertises exactly "BlueTooth Printer" (observed
+# 2026-11-09; the same printer as the USB entry above). That name is
+# a factory default shared by other cheap printers, including ESC/POS receipt
+# printers. This is an explicit-choice hint only: no automatic identity or probe
+# permission. Selecting the profile retains its TSPL options and paced BLE writes.
+bt_name_hint = ["(?i)^BlueTooth Printer$"]
+
+[media]
+resolutions = [{ x = 203, y = 203 }]
+resolution_query = false
+max_width_dots = 832
+min_length_mm = 6.35
+max_length_mm = 990
+print_area_offset_dots = 0
+
+[ranges]
+darkness = { min = 0, max = 100, default = 50, native_min = 0, native_max = 15 }
+speed_ips_x10 = { min = 20, max = 40, default = 20 }
+tear_offset_um = { min = -5000, max = 5000, default = 0 }
+# Shift the image sideways (`BITMAP` x) and vertically (`SHIFT`); the reference printer
+# may clip or offset the print area, and the Print screen offers shift fields. **Verify.**
+media_offset_um = { min = -10000, max = 10000, default = 0 }
+
+[transport.usb]
+interface = 0
+
+# Bluetooth LE: generic printers of this kind ask for small, paced writes. The
+# service and characteristic come from profiles/ble-services.toml (the printer's
+# real services are unconfirmed; **Verify** on the reference printer).
+[transport.ble]
+write_without_response = true
+chunk_delay_ms = 20

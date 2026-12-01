@@ -1,0 +1,28 @@
+{
+  "format": "reyin-flow",
+  "format_version": 1,
+  "id": "t",
+  "name": "T",
+  "revision": 1,
+  "trigger": {
+    "kind": "manual"
+  },
+  "steps": [
+    {
+      "id": "first",
+      "kind": "set_variable",
+      "params": {
+        "name": "x",
+        "value": "{{ steps.later.output }}"
+      }
+    },
+    {
+      "id": "later",
+      "kind": "set_variable",
+      "params": {
+        "name": "x",
+        "value": "v"
+      }
+    }
+  ]
+}

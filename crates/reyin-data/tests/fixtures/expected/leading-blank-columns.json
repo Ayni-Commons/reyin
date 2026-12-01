@@ -1,0 +1,80 @@
+{
+  "table": {
+    "diagnostics": [],
+    "headerDecision": {
+      "needsConfirmation": false,
+      "reason": "default",
+      "value": "present"
+    },
+    "headers": [
+      "column_1",
+      "column_2",
+      "sku",
+      "name"
+    ],
+    "rows": [
+      {
+        "cells": [
+          {
+            "kind": "empty",
+            "text": ""
+          },
+          {
+            "kind": "empty",
+            "text": ""
+          },
+          {
+            "kind": "text",
+            "text": "A-100"
+          },
+          {
+            "kind": "text",
+            "text": "Ana Example"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 0,
+          "line": 2,
+          "sheet": null
+        }
+      },
+      {
+        "cells": [
+          {
+            "kind": "empty",
+            "text": ""
+          },
+          {
+            "kind": "text",
+            "text": "x"
+          },
+          {
+            "kind": "text",
+            "text": "B-200"
+          },
+          {
+            "kind": "text",
+            "text": "ACME Test"
+          }
+        ],
+        "hidden": false,
+        "issues": [],
+        "origin": {
+          "index": 1,
+          "line": 3,
+          "sheet": null
+        }
+      }
+    ],
+    "source": {
+      "byteLen": 50,
+      "encoding": "utf-8",
+      "format": "csv",
+      "name": null,
+      "sha256": "48eb340a44445b778d10412fb39f8887fd09b8c6ee205f0bf5bb01b71ff9489b",
+      "sheet": null
+    }
+  }
+}

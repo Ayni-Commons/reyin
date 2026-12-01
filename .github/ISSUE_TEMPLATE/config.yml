@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/Ayni-Commons/reyin/security/advisories/new
+    about: Do not open a public issue for a suspected vulnerability. See SECURITY.md.
+  - name: Other contact
+    url: https://github.com/Ayni-Commons/reyin/blob/main/CODE_OF_CONDUCT.md
+    about: Conduct reports and trademark questions go to the contact address named in the repository.

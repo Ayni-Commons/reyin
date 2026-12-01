@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reyin hooks connections NAME --json output (one connection)",
+  "type": "object",
+  "required": [
+    "connection",
+    "preset",
+    "route",
+    "topics",
+    "secret_present",
+    "quarantined"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "connection": {
+      "type": "string",
+      "minLength": 1
+    },
+    "preset": {
+      "type": "string"
+    },
+    "route": {
+      "type": "string"
+    },
+    "topics": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "secret_present": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "egress_hosts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "quarantined": {
+      "type": "boolean"
+    }
+  }
+}

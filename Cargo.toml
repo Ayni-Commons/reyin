@@ -1,0 +1,93 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/reyin",
+    "crates/reyin-alloc-probe",
+    "crates/reyin-batch",
+    "crates/reyin-channel",
+    "crates/reyin-core",
+    "crates/reyin-data",
+    "crates/reyin-driver-brother-pt",
+    "crates/reyin-driver-brother-ql",
+    "crates/reyin-driver-catprinter",
+    "crates/reyin-driver-cpcl",
+    "crates/reyin-driver-dymo",
+    "crates/reyin-driver-epl",
+    "crates/reyin-driver-escpos",
+    "crates/reyin-driver-niimbot",
+    "crates/reyin-driver-tspl",
+    "crates/reyin-driver-zpl",
+    "crates/reyin-flow",
+    "crates/reyin-ffi",
+    "crates/reyin-fixtures",
+    "crates/reyin-formats",
+    "crates/reyin-hooks",
+    "crates/reyin-ipp",
+    "crates/reyin-local-origin",
+    "crates/reyin-model",
+    "crates/reyin-pdf",
+    "crates/reyin-profiles",
+    "crates/reyin-raster",
+    "crates/reyin-qr",
+    "crates/reyin-queue-conformance",
+    "crates/reyin-render",
+    "crates/reyin-sim",
+    "crates/reyin-connect",
+    "crates/reyin-sync",
+    "crates/reyin-templates",
+    "crates/reyin-editor-ui",
+    "crates/reyin-editor-core",
+    "crates/reyin-fake",
+    "crates/reyin-target",
+    "crates/reyin-transport-ble",
+    "crates/reyin-transport-bt-classic",
+    "crates/reyin-transport-tcp",
+    "crates/reyin-transport-usb",
+    "bins/reyin-cli",
+    "bins/reyind",
+    "bins/reyin-server",
+    "tests/e2e-batch-automation",
+    "bindings/dart/rust",
+    "bindings/node",
+    "bindings/python",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0-alpha.1"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Ayni-Commons/reyin"
+homepage = "https://github.com/Ayni-Commons/reyin"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[workspace.dependencies]
+reyin-model = { path = "crates/reyin-model", version = "0.1.0-alpha.1" }
+# Dev-only fixture crate, workspace-private (publish = false). Intentionally
+# versionless: Cargo strips versionless path dev-dependencies from the packaged
+# manifest, so it never blocks registry publication.
+reyin-fixtures = { path = "crates/reyin-fixtures" }
+# Counting global allocator for the allocation-budget tests; same arrangement (publish = false, dev-only).
+reyin-alloc-probe = { path = "crates/reyin-alloc-probe" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# Narrow upstream consumer patches; origins and changes: vendor/README.md.
+[patch.crates-io]
+selectors = { path = "vendor/selectors-0.24.0" }
+pulp = { path = "vendor/pulp-0.22.3" }
+rav1e = { path = "vendor/rav1e-0.8.1" }
+glib-macros = { path = "vendor/glib-macros-0.18.5" }
+gtk3-macros = { path = "vendor/gtk3-macros-0.18.2" }
