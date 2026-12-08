@@ -1,6 +1,7 @@
 [package]
 name = "reyin-batch"
 description = "Batch printing for Reyin: batch types, row range, copies and the chunk planner."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -25,11 +26,11 @@ tokio = { version = "1", optional = true, default-features = false, features = [
 # The queue's event stream (`PrintQueueContract::events`): a broadcast receiver as a stream.
 tokio-stream = { version = "0.1", optional = true, default-features = false, features = ["sync"] }
 async-trait = { version = "0.1", optional = true }
-reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.1", optional = true, default-features = false, features = ["templates"] }
-reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.1", default-features = false, features = ["pack"] }
-reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.1" }
+reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.2", optional = true, default-features = false, features = ["templates"] }
+reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.2", default-features = false, features = ["pack"] }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.2" }
 reyin-model = { workspace = true }
-reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.1", default-features = false }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.2", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -48,15 +49,15 @@ proptest = "1"
 # The plan tests compare the preview with the local zone the print path uses.
 time-tz = { version = "2", default-features = false, features = ["db"] }
 bytes = "1"
-reyin-driver-brother-ql = { path = "../reyin-driver-brother-ql", version = "0.1.0-alpha.1" }
-reyin-driver-cpcl = { path = "../reyin-driver-cpcl", version = "0.1.0-alpha.1" }
-reyin-driver-dymo = { path = "../reyin-driver-dymo", version = "0.1.0-alpha.1" }
-reyin-driver-epl = { path = "../reyin-driver-epl", version = "0.1.0-alpha.1" }
-reyin-driver-escpos = { path = "../reyin-driver-escpos", version = "0.1.0-alpha.1" }
-reyin-driver-niimbot = { path = "../reyin-driver-niimbot", version = "0.1.0-alpha.1" }
-reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.1" }
-reyin-driver-zpl = { path = "../reyin-driver-zpl", version = "0.1.0-alpha.1" }
-reyin-sim = { path = "../reyin-sim", version = "0.1.0-alpha.1" }
+reyin-driver-brother-ql = { path = "../reyin-driver-brother-ql" }
+reyin-driver-cpcl = { path = "../reyin-driver-cpcl" }
+reyin-driver-dymo = { path = "../reyin-driver-dymo" }
+reyin-driver-epl = { path = "../reyin-driver-epl" }
+reyin-driver-escpos = { path = "../reyin-driver-escpos" }
+reyin-driver-niimbot = { path = "../reyin-driver-niimbot" }
+reyin-driver-tspl = { path = "../reyin-driver-tspl" }
+reyin-driver-zpl = { path = "../reyin-driver-zpl" }
+reyin-sim = { path = "../reyin-sim" }
 tempfile = "3"
 reyin-fixtures = { workspace = true }
 reyin-queue-conformance = { path = "../reyin-queue-conformance" }

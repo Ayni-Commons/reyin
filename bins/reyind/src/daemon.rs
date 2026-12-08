@@ -18,10 +18,10 @@ use tokio::task::JoinHandle;
 use crate::channel::{Listener, ListenerAddress};
 use crate::config::{
     Config, ControlMode, PdfEngine, ServiceEnv, ServicePlan, control_socket, control_token,
-    service_plan,
+    reject_removed_hub_options, service_plan,
 };
 use crate::gate::{Surface, check_listeners};
-use crate::hub_admin::{AdminServer, load_verifier};
+use crate::hub_admin::AdminServer;
 use crate::rpc::{ControlServer, ControlState};
 
 /// Errors surfaced by a daemon mode.
@@ -215,6 +215,9 @@ pub async fn start_with(
     hub_enabled: bool,
     service_env: Option<ServiceEnv>,
 ) -> Result<Daemon, DaemonError> {
+    // Removed hub options (`config::reject_removed_hub_options`) are refused before
+    // anything is created, also for a configuration built without `load_with_env`.
+    reject_removed_hub_options(config).map_err(|e| DaemonError::Config(e.to_string()))?;
     validate_listeners(config)?;
     // Service mode (CA-30): every name, owner and mode is checked before anything is
     // created; the data directory is made by the installer, never by the daemon.
@@ -229,6 +232,9 @@ pub async fn start_with(
         }
         (ControlMode::User, _) => None,
     };
+    if let Some(warning) = startup_ipp_service_warning(config) {
+        tracing::warn!("{warning}");
+    }
     if service.is_none() {
         create_private_dir(&config.data_dir).await?;
     }
@@ -457,6 +463,9 @@ pub async fn start_with(
 
 /// Run a hub-only daemon (no print engine or control socket).
 pub async fn start_hub_only(config: &Config) -> Result<Daemon, DaemonError> {
+    // Removed hub options (`config::reject_removed_hub_options`) are refused before
+    // anything is created, also for a configuration built without `load_with_env`.
+    reject_removed_hub_options(config).map_err(|e| DaemonError::Config(e.to_string()))?;
     validate_listeners(config)?;
     create_private_dir(&config.data_dir).await?;
     let lock = acquire_instance_lock(&config.data_dir)?;
@@ -605,19 +614,6 @@ async fn start_hub(
         .database
         .clone()
         .unwrap_or_else(|| config.data_dir.join("hub.sqlite"));
-    let is_postgres = db_path
-        .to_str()
-        .map(|s| s.starts_with("postgres://") || s.starts_with("postgresql://"))
-        .unwrap_or(false);
-    // Refuse before any file is touched. The URL can carry a password: never echo it.
-    #[cfg(not(feature = "hub-postgres"))]
-    if is_postgres {
-        return Err(DaemonError::Config(
-            "hub.database is a PostgreSQL URL, but this build has no PostgreSQL hub store \
-             (build reyind with the `hub-postgres` feature)"
-                .into(),
-        ));
-    }
     check_listeners(Surface::Hub, &[bind], false).map_err(DaemonError::Config)?;
     let root = config
         .hub
@@ -632,32 +628,16 @@ async fn start_hub(
         counter_block_max: 1024,
         lease_seconds: 300,
     };
-    #[cfg(feature = "hub-postgres")]
-    let postgres_hub = if is_postgres {
-        let store = reyin::sync::postgres_store::PostgresStore::connect(&db_path.to_string_lossy())
-            .map_err(|e| DaemonError::Service(format!("hub store: {e}")))?;
-        Some(
-            Hub::open(store, hub_config.clone())
-                .map_err(|e| DaemonError::Service(format!("hub open: {e}")))?,
-        )
-    } else {
-        None
-    };
-    #[cfg(not(feature = "hub-postgres"))]
-    let postgres_hub: Option<Hub> = None;
-    let mut hub = if let Some(hub) = postgres_hub {
-        hub
-    } else {
-        let store =
-            Store::open(&db_path).map_err(|e| DaemonError::Service(format!("hub store: {e}")))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o600))
-                .map_err(|e| DaemonError::Service(format!("hub db permissions: {e}")))?;
-        }
-        Hub::open(store, hub_config).map_err(|e| DaemonError::Service(format!("hub open: {e}")))?
-    };
+    let store =
+        Store::open_hub(&db_path).map_err(|e| DaemonError::Service(format!("hub store: {e}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| DaemonError::Service(format!("hub db permissions: {e}")))?;
+    }
+    let mut hub =
+        Hub::open(store, hub_config).map_err(|e| DaemonError::Service(format!("hub open: {e}")))?;
     let audit_path = config.data_dir.join("hub-audit.log");
     let audit = AuditLog::open(&audit_path)
         .map_err(|e| DaemonError::Service(format!("hub audit log: {e}")))?;
@@ -668,12 +648,6 @@ async fn start_hub(
     let addr = listener
         .local_addr()
         .map_err(|e| DaemonError::Service(format!("hub addr: {e}")))?;
-    if let Some(source) = &config.hub.auth_jwks {
-        let verifier = load_verifier(source, &addr.to_string())
-            .await
-            .map_err(DaemonError::Config)?;
-        hub = hub.with_ticket_verifier(verifier);
-    }
     let hub = Arc::new(hub);
     let serve_hub_arc = Arc::clone(&hub);
     let task = tokio::spawn(async move {
@@ -853,6 +827,20 @@ pub fn startup_pdfium_warning(engine: PdfEngine) -> Option<&'static str> {
     }
 }
 
+/// The exposure warning, logged once at start when IPP is on in the Linux service mode
+/// (SE-1 M1, T142-S3). The shipped service template turns IPP off.
+pub const IPP_SERVICE_MODE_WARNING: &str = "IPP is enabled in service mode. The IPP \
+listener has no credential and is outside the control group and allowed_users checks: \
+any process of any local account can print on every printer, cancel and hold jobs, read \
+job names and send documents to the decoders that run as the service account. Set \
+[ipp] enabled = false unless every local account on this host is trusted.";
+
+/// The warning a start must log, when IPP is on in the service mode.
+pub fn startup_ipp_service_warning(config: &Config) -> Option<&'static str> {
+    (config.control.mode == ControlMode::Service && config.ipp.enabled)
+        .then_some(IPP_SERVICE_MODE_WARNING)
+}
+
 /// The batch layer's settings from `[batch]`. `auto_resume` is exactly the configured value
 /// (false by default), so a restart never resumes printing without a person.
 #[must_use]
@@ -954,6 +942,31 @@ async fn build_dispatcher(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
+    #[test]
+    fn a_service_mode_start_warns_when_ipp_is_on() {
+        use crate::config::{Config, ControlMode};
+        let mut config = Config::default();
+        for (mode, enabled, warns) in [
+            (ControlMode::User, true, false),
+            (ControlMode::User, false, false),
+            (ControlMode::Service, false, false),
+            (ControlMode::Service, true, true),
+        ] {
+            config.control.mode = mode;
+            config.ipp.enabled = enabled;
+            assert_eq!(
+                super::startup_ipp_service_warning(&config).is_some(),
+                warns,
+                "{mode:?}, ipp {enabled}"
+            );
+        }
+        let warning = super::IPP_SERVICE_MODE_WARNING;
+        // the parts a reader acts on; the wording around them may change
+        for needle in ["service mode", "enabled = false"] {
+            assert!(warning.contains(needle), "warning must mention {needle:?}");
+        }
+    }
+
     #[test]
     fn a_start_warns_only_for_the_pdfium_fallback() {
         assert_eq!(

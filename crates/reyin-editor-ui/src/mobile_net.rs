@@ -1,0 +1,344 @@
+//! The plain HTTP client of the iOS and Android app, for a print server on the person's network.
+//!
+//! App Transport Security does not cover sockets the app opens itself, so Rust sets the limits:
+//!
+//! 1. the address is parsed once, and only plain `http` is accepted;
+//! 2. the name is resolved once, and every address is judged by the workspace's one classifier
+//!    ([`reyin_channel::destination::is_local_destination`]): loopback, private and link-local
+//!    addresses pass, everything else (public, metadata, unspecified, multicast, shared
+//!    carrier-grade space, gateway forms) is refused;
+//! 3. the stream is opened to a checked address and handed to the HTTP client, so nothing
+//!    resolves the name again between the check and the connect;
+//! 4. no redirect, cookie or credential is ever sent or followed, and the reply is bounded.
+//!
+//! A refusal is one fixed sentence, never the address.
+
+use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
+
+use bytes::Bytes;
+use http_body_util::{BodyExt as _, Full};
+use hyper::{Method, Request, header};
+use hyper_util::rt::TokioIo;
+use reyin_channel::destination::is_local_destination;
+
+/// Why an address was not used: a name or number outside the person's network.
+pub(crate) const NOT_LOCAL: &str = "Reyin only prints to a print server on this device or your own network. That address is somewhere else, so nothing was sent.";
+/// Why an https address was not used.
+pub(crate) const PLAIN_ONLY: &str = "Print servers on a phone or tablet are reached over plain http on your own network. Use an address that starts with http://.";
+/// The server did not answer.
+pub(crate) const UNREACHABLE: &str = "Reyin cannot reach the print server. Check that it is running and that this device is on the same network.";
+/// The server took too long.
+pub(crate) const TOO_SLOW: &str = "The print server did not answer in time.";
+/// The reply was longer than the limit.
+pub(crate) const REPLY_TOO_LONG: &str = "The print server sent a reply that is too long.";
+
+/// A checked place to connect.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Destination {
+    /// The address the stream is opened to (already judged local).
+    pub(crate) addr: SocketAddr,
+    /// The `Host` header: the host and port as typed.
+    pub(crate) authority: String,
+    /// The path and query of the request line.
+    pub(crate) path: String,
+}
+
+/// The address to connect to: the first of `found`, only when **every** address of the name is
+/// local. A name that also answers with a public address is refused whole, so a changing answer
+/// cannot send the label somewhere else.
+pub(crate) fn first_local(found: &[SocketAddr]) -> Option<SocketAddr> {
+    if found.iter().all(|addr| is_local_destination(addr.ip())) {
+        found.first().copied()
+    } else {
+        None
+    }
+}
+
+/// Splits an endpoint into where to connect and what to ask; resolves the name once.
+pub(crate) async fn destination(endpoint: &str) -> Result<Destination, String> {
+    let url = url::Url::parse(endpoint).map_err(|_| UNREACHABLE.to_string())?;
+    if url.scheme() != "http" {
+        return Err(PLAIN_ONLY.to_string());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(UNREACHABLE.to_string());
+    }
+    let port = url.port().unwrap_or(80);
+    let host = url.host_str().ok_or_else(|| UNREACHABLE.to_string())?;
+    let found: Vec<SocketAddr> = match url.host() {
+        Some(url::Host::Ipv4(ip)) => vec![SocketAddr::new(IpAddr::V4(ip), port)],
+        Some(url::Host::Ipv6(ip)) => vec![SocketAddr::new(IpAddr::V6(ip), port)],
+        _ => tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|_| UNREACHABLE.to_string())?
+            .collect(),
+    };
+    let addr = first_local(&found).ok_or_else(|| NOT_LOCAL.to_string())?;
+    // `host_str` keeps the brackets of an IPv6 literal, which a Host header needs.
+    let authority = match url.port() {
+        Some(p) => format!("{host}:{p}"),
+        None => host.to_string(),
+    };
+    let mut path = url.path().to_string();
+    if let Some(query) = url.query() {
+        path.push('?');
+        path.push_str(query);
+    }
+    Ok(Destination {
+        addr,
+        authority,
+        path,
+    })
+}
+
+/// The reply of one request.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Reply {
+    pub(crate) status: u16,
+    pub(crate) body: Vec<u8>,
+}
+
+/// One request to `endpoint` on a stream opened to a checked address. It answers within
+/// `timeout` as a whole, reads at most `limit` bytes of reply, and never follows a redirect (the
+/// caller sees the 3xx status).
+pub(crate) async fn http(
+    method: Method,
+    endpoint: &str,
+    content_type: Option<&str>,
+    body: Bytes,
+    limit: usize,
+    timeout: Duration,
+) -> Result<Reply, String> {
+    let run = async {
+        let target = destination(endpoint).await?;
+        let stream = tokio::net::TcpStream::connect(target.addr)
+            .await
+            .map_err(|_| UNREACHABLE.to_string())?;
+        let (mut sender, connection) =
+            hyper::client::conn::http1::handshake::<_, Full<Bytes>>(TokioIo::new(stream))
+                .await
+                .map_err(|_| UNREACHABLE.to_string())?;
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        let mut request = Request::builder()
+            .method(method)
+            .uri(target.path.as_str())
+            .header(header::HOST, target.authority.as_str())
+            .header(header::CONNECTION, "close");
+        if let Some(kind) = content_type {
+            request = request.header(header::CONTENT_TYPE, kind);
+        }
+        let request = request
+            .body(Full::new(body))
+            .map_err(|_| UNREACHABLE.to_string())?;
+        let mut response = sender
+            .send_request(request)
+            .await
+            .map_err(|_| UNREACHABLE.to_string())?;
+        let status = response.status().as_u16();
+        let mut bytes: Vec<u8> = Vec::new();
+        while let Some(frame) = response.frame().await {
+            let frame = frame.map_err(|_| "reply interrupted".to_string())?;
+            if let Some(data) = frame.data_ref() {
+                if bytes.len() + data.len() > limit {
+                    return Err(REPLY_TOO_LONG.to_string());
+                }
+                bytes.extend_from_slice(data);
+            }
+        }
+        Ok(Reply {
+            status,
+            body: bytes,
+        })
+    };
+    match tokio::time::timeout(timeout, run).await {
+        Ok(result) => result,
+        Err(_) => Err(TOO_SLOW.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::TcpListener;
+
+    fn sa(text: &str) -> SocketAddr {
+        text.parse().expect("socket address")
+    }
+
+    #[test]
+    fn only_local_addresses_are_judged_connectable() {
+        assert_eq!(first_local(&[sa("8.8.8.8:80")]), None);
+        assert_eq!(first_local(&[sa("100.64.0.1:80")]), None);
+        assert_eq!(first_local(&[sa("169.254.169.254:80")]), None);
+        assert_eq!(first_local(&[sa("0.0.0.0:80")]), None);
+        assert_eq!(first_local(&[sa("[64:ff9b::a00:1]:80")]), None);
+        // A name that also lists a public address is refused whole, in either order.
+        assert_eq!(first_local(&[sa("8.8.8.8:80"), sa("192.168.1.9:80")]), None);
+        assert_eq!(first_local(&[sa("192.168.1.9:80"), sa("8.8.8.8:80")]), None);
+        assert_eq!(first_local(&[]), None);
+        assert_eq!(
+            first_local(&[sa("192.168.1.9:80"), sa("[::1]:80")]),
+            Some(sa("192.168.1.9:80"))
+        );
+        assert_eq!(first_local(&[sa("[::1]:80")]), Some(sa("[::1]:80")));
+        assert_eq!(first_local(&[sa("10.1.2.3:9")]), Some(sa("10.1.2.3:9")));
+    }
+
+    #[tokio::test]
+    async fn a_public_or_encrypted_address_is_refused_before_any_connection() {
+        let public = destination("http://8.8.8.8:80/print").await;
+        assert_eq!(public, Err(NOT_LOCAL.to_string()));
+        let tls = destination("https://127.0.0.1/print").await;
+        assert_eq!(tls, Err(PLAIN_ONLY.to_string()));
+        let user = destination("http://user:pw@127.0.0.1/print").await;
+        assert!(user.is_err());
+        // The refusal never contains the address.
+        assert!(!NOT_LOCAL.contains("8.8.8.8"));
+    }
+
+    #[tokio::test]
+    async fn the_destination_keeps_host_port_path_and_query() {
+        let d = destination("http://127.0.0.1:8632/print?x=1")
+            .await
+            .expect("local");
+        assert_eq!(d.addr, sa("127.0.0.1:8632"));
+        assert_eq!(d.authority, "127.0.0.1:8632");
+        assert_eq!(d.path, "/print?x=1");
+        let d6 = destination("http://[::1]:9/printers").await.expect("local");
+        assert_eq!(d6.authority, "[::1]:9");
+    }
+
+    /// A one-shot server that records the request it got and answers `reply`.
+    async fn serve(reply: &'static [u8]) -> (u16, tokio::task::JoinHandle<Vec<u8>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let task = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut got = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut chunk).await.expect("read");
+                got.extend_from_slice(&chunk[..n]);
+                if n == 0 || request_complete(&got) {
+                    break;
+                }
+            }
+            let _ = stream.write_all(reply).await;
+            let _ = stream.shutdown().await;
+            got
+        });
+        (port, task)
+    }
+
+    fn request_complete(got: &[u8]) -> bool {
+        let Some(end) = got.windows(4).position(|w| w == b"\r\n\r\n") else {
+            return false;
+        };
+        let head = String::from_utf8_lossy(&got[..end]).to_ascii_lowercase();
+        let length = head
+            .lines()
+            .find_map(|l| l.strip_prefix("content-length: "))
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        got.len() >= end + 4 + length
+    }
+
+    #[tokio::test]
+    async fn a_post_sends_the_png_with_its_type_and_reads_the_reply() {
+        let (port, server) = serve(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nCompleted").await;
+        let png = Bytes::from_static(&[0x89, b'P', b'N', b'G', 1, 2, 3]);
+        let reply = http(
+            Method::POST,
+            &format!("http://127.0.0.1:{port}/print"),
+            Some("image/png"),
+            png.clone(),
+            1024,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("a reply");
+        assert_eq!(
+            reply,
+            Reply {
+                status: 200,
+                body: b"Completed".to_vec()
+            }
+        );
+        let got = server.await.expect("server");
+        let text = String::from_utf8_lossy(&got).to_ascii_lowercase();
+        assert!(text.starts_with("post /print http/1.1"), "{text}");
+        assert!(text.contains(&format!("host: 127.0.0.1:{port}")));
+        assert!(text.contains("content-type: image/png"));
+        assert!(got.ends_with(&png));
+        // No cookie, credential or referrer is ever sent.
+        for header in ["cookie:", "authorization:", "referer:"] {
+            assert!(!text.contains(header), "{header}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_not_followed() {
+        let (port, _server) =
+            serve(b"HTTP/1.1 302 Found\r\nLocation: http://8.8.8.8/\r\nContent-Length: 0\r\n\r\n")
+                .await;
+        let reply = http(
+            Method::GET,
+            &format!("http://127.0.0.1:{port}/printers"),
+            None,
+            Bytes::new(),
+            1024,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("the 302 itself");
+        assert_eq!(reply.status, 302);
+    }
+
+    #[tokio::test]
+    async fn a_reply_over_the_limit_is_an_error() {
+        let (port, _server) =
+            serve(b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n01234567890123456789").await;
+        let error = http(
+            Method::GET,
+            &format!("http://127.0.0.1:{port}/printers"),
+            None,
+            Bytes::new(),
+            10,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect_err("too long");
+        assert_eq!(error, REPLY_TOO_LONG);
+    }
+
+    #[tokio::test]
+    async fn a_silent_server_times_out_and_a_closed_port_is_unreachable() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let silent = http(
+            Method::GET,
+            &format!("http://127.0.0.1:{port}/printers"),
+            None,
+            Bytes::new(),
+            1024,
+            Duration::from_millis(150),
+        )
+        .await;
+        assert_eq!(silent, Err(TOO_SLOW.to_string()));
+        drop(listener);
+        let closed = http(
+            Method::GET,
+            &format!("http://127.0.0.1:{port}/printers"),
+            None,
+            Bytes::new(),
+            1024,
+            Duration::from_secs(2),
+        )
+        .await;
+        assert_eq!(closed, Err(UNREACHABLE.to_string()));
+    }
+}

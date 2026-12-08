@@ -26,13 +26,9 @@ pub mod error;
 pub mod hub;
 pub mod ids;
 pub mod items;
-pub mod jwks;
 pub mod pairing;
-#[cfg(feature = "hub-postgres")]
-pub mod postgres_store;
 pub mod store;
-pub mod tenant;
-pub mod tickets;
 pub mod transport;
+pub mod verify;
 
 pub use error::SyncError;

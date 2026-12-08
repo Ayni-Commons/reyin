@@ -1660,6 +1660,33 @@ fn serve_hub_restricts_data_and_store_permissions() {
         }
     }
 }
+
+#[test]
+fn serve_hub_refuses_a_postgres_url_without_echoing_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("hubdata");
+    let output = reyin()
+        .current_dir(dir.path())
+        .args(["--json", "serve", "--hub", "--hub-root-key"])
+        .arg("ab".repeat(32))
+        .args(["--bind", "127.0.0.1:0", "--hub-bind", "127.0.0.1:0"])
+        .args(["--hub-database", "postgres://u:secret@h/db"])
+        .arg("--data-dir")
+        .arg(&data_dir)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(text.contains("no PostgreSQL hub store"), "{text}");
+    assert!(!text.contains("secret"), "error leaked the URL: {text}");
+    assert!(!dir.path().join("postgres:").exists());
+    assert!(!data_dir.join("hub.sqlite").exists());
+}
+
 #[test]
 fn unrelated_preexisting_duplicates_do_not_block_imports() {
     let dir = tempfile::tempdir().unwrap();
@@ -2209,6 +2236,154 @@ mod batch_cli {
         assert!(v["sample"].is_array() && v["notices"].is_array());
         // Planning writes nothing to the journal.
         assert_eq!(batch_count(dir.path()), 0);
+    }
+
+    /// A file whose every row is refused still gets a plan that names the rows (it used to
+    /// end with the field name `rows` and nothing else).
+    #[test]
+    fn plan_of_unreadable_rows_names_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = data_file(
+            dir.path(),
+            "bad.csv",
+            "asset_id,owner\n\"NB\u{1}1\",Ann\n\"NB\u{1}2\",Bob\n",
+        );
+        let f = file.to_str().unwrap();
+        let args = ["plan", f, "--template", TEMPLATE, "--accept-proposal"];
+        let out = batch(dir.path(), &args);
+        assert_exit(&out, 1);
+        let v = json(&out);
+        assert_eq!(v["ready"], 0, "{v}");
+        assert_eq!(v["invalid"], 2, "{v}");
+        assert_eq!(v["startable"], false, "{v}");
+        let rows: Vec<u64> = v["invalid_rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["row_no"].as_u64().unwrap())
+            .collect();
+        assert_eq!(rows, [1, 2]);
+        // The text form lists each row with its code and reason.
+        let out = run(
+            &dir.path().join("data"),
+            &[
+                "batch",
+                "plan",
+                f,
+                "--template",
+                TEMPLATE,
+                "--accept-proposal",
+            ],
+        );
+        assert_exit(&out, 1);
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(text.contains("row 1: "), "{text}");
+        assert!(text.contains("row 2: "), "{text}");
+        assert!(text.contains("no row can be printed"), "{text}");
+        assert_eq!(batch_count(dir.path()), 0);
+    }
+
+    /// Decimal prices with no locale: each row is listed with the data code and the variable,
+    /// the text says what to add, and a `source.locale` in the mapping file now works.
+    #[test]
+    fn decimal_prices_say_which_locale_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = data_file(
+            dir.path(),
+            "t2.csv",
+            "product,price,sku\nWidget,1.50,SKU1\nGadget,2.00,SKU2\n",
+        );
+        let f = file.to_str().unwrap();
+        let mapping = |locale: &str| {
+            format!(
+                r#"{{"format":"reyin-mapping","version":1,"id":"stock","name":"Stock","created":"2026-12-07T00:00:00Z","updated":"2026-12-07T00:00:00Z","source":{{"format":"csv","header":"present"{locale}}},"columns":[{{"key":"product","column":{{"by-header":"product"}}}},{{"key":"sku","column":{{"by-header":"sku"}}}},{{"key":"price","column":{{"by-header":"price"}}}}]}}"#
+            )
+        };
+        let none = data_file(dir.path(), "none.json", &mapping(""));
+        let args = |m: &Path| {
+            vec![
+                "plan".to_owned(),
+                f.to_owned(),
+                "--template".to_owned(),
+                "builtin:product-price".to_owned(),
+                "--mapping".to_owned(),
+                m.to_str().unwrap().to_owned(),
+            ]
+        };
+        let a = args(&none);
+        let a: Vec<&str> = a.iter().map(String::as_str).collect();
+        let out = batch(dir.path(), &a);
+        assert_exit(&out, 1);
+        let v = json(&out);
+        assert_eq!(v["ready"], 0, "{v}");
+        let first = &v["invalid_rows"][0];
+        assert_eq!(first["row_no"], 1, "{v}");
+        assert_eq!(first["data_code"], "E-LOCALE-REQUIRED", "{v}");
+        assert_eq!(first["variable"], "price", "{v}");
+        let mut all = vec!["batch"];
+        all.extend_from_slice(&a);
+        let out = run(&dir.path().join("data"), &all);
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(text.contains("row 1: E-LOCALE-REQUIRED"), "{text}");
+        assert!(text.contains("\"locale\": \"en\""), "{text}");
+        // The file's default locale, said under `source`, is honoured.
+        let en = data_file(dir.path(), "en.json", &mapping(r#","locale":"en""#));
+        let a = args(&en);
+        let a: Vec<&str> = a.iter().map(String::as_str).collect();
+        let out = batch(dir.path(), &a);
+        assert_exit(&out, 0);
+        assert_eq!(json(&out)["ready"], 2);
+    }
+
+    /// After a paper-out the batch names the paused job and what to do; `batch resume` on its
+    /// own does not continue it.
+    #[test]
+    fn paused_batch_names_the_job_to_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = three_rows(dir.path());
+        let f = file.to_str().unwrap();
+        let data = dir.path().join("data");
+        let out = reyin()
+            .args(["--sim-fault", "paper-out-after-labels=1", "--data-dir"])
+            .arg(&data)
+            .args(["--json", "batch"])
+            .args(run_args(f, &["--yes"]))
+            .output()
+            .unwrap();
+        assert_exit(&out, 4);
+        let v = json(&out);
+        let id = v["batch"].as_str().unwrap().to_owned();
+        let paused = v["paused_jobs"].as_array().unwrap();
+        assert_eq!(paused.len(), 1, "{v}");
+        let job = paused[0]["job"].as_str().unwrap();
+        assert!(paused[0]["why"].as_str().unwrap().contains("out of labels"));
+        let next = paused[0]["next"].as_str().unwrap();
+        assert!(next.contains(&format!("reyin job resume {job}")), "{next}");
+        assert!(next.contains(&format!("reyin batch resume {id}")), "{next}");
+        // The text form says the same.
+        let out = run(&data, &["batch", "resume", &id]);
+        assert_exit(&out, 4);
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(text.contains(&format!("job {job} is paused")), "{text}");
+        assert!(text.contains("only pauses it again"), "{text}");
+        // The step it names does continue the batch: every row ends up printed, none twice.
+        let out = run(&data, &["--json", "job", "resume", job]);
+        assert_exit(&out, 0);
+        let out = batch(dir.path(), &["resume", &id]);
+        assert_exit(&out, 0);
+        let v = json(&out);
+        assert_eq!(v["state"], "completed", "{v}");
+        assert_eq!(v["counts"]["printed"], 3, "{v}");
+        assert_eq!(v["counts"]["failed"], 0, "{v}");
+        // No row twice: the three rows sit at 1..=3 once each in the journal.
+        let rows = batch(dir.path(), &["rows", &id]);
+        let numbers: Vec<u64> = json(&rows)["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["row_no"].as_u64().unwrap())
+            .collect();
+        assert_eq!(numbers, [1, 2, 3]);
     }
 
     #[test]

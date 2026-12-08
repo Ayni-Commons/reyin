@@ -243,3 +243,59 @@ fn every_screen_sheet_names_its_narrow_rule() {
         "/* @media (max-width: 1px) */ .a { x: y }"
     ));
 }
+
+/// iOS Safari zooms the page when a text box under 16 px takes focus. This is a stylesheet lint, not a measured computed size.
+/// On touch devices the shell must size every text box, list and text area at 16 px or more.
+#[test]
+fn touch_inputs_are_at_least_sixteen_pixels() {
+    let tokens = strip_comments(TOKENS);
+    let size = tokens
+        .split([';', '{', '}'])
+        .find_map(|d| {
+            let (name, value) = d.split_once(':')?;
+            (name.trim() == "--text-input-touch").then(|| value.trim().to_string())
+        })
+        .expect("--text-input-touch is defined");
+    let pixels: f32 = size
+        .strip_suffix("px")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("--text-input-touch must be in px, got `{size}`"));
+    assert!(pixels >= 16.0, "--text-input-touch is {pixels} px");
+
+    let shell = strip_comments(include_str!("../src/styles/shell.css"));
+    let at = shell
+        .find("@media (pointer:coarse)")
+        .expect("a coarse-pointer block in shell.css");
+    let block = &shell[at..];
+    let end = block.find("}\n}").expect("the block closes") + 3;
+    let block = &block[..end];
+    for kind in [
+        "input:not(",
+        "select",
+        "textarea",
+        "font-size:var(--text-input-touch)",
+    ] {
+        assert!(block.contains(kind), "coarse block lacks `{kind}`: {block}");
+    }
+    assert!(
+        block.contains("!important"),
+        "the touch size must win over per-screen control sizes"
+    );
+}
+
+/// Pinch zoom stays available: a viewport that forbids it would trade a layout bug for an
+/// accessibility one.
+#[test]
+fn viewport_keeps_pinch_zoom() {
+    let page = include_str!("../index.html");
+    let tag = page
+        .lines()
+        .find(|l| l.contains("name=\"viewport\""))
+        .expect("viewport meta tag");
+    for banned in ["maximum-scale", "user-scalable", "minimum-scale"] {
+        assert!(
+            !tag.contains(banned),
+            "viewport must not set {banned}: {tag}"
+        );
+    }
+}

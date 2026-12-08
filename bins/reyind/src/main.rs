@@ -269,7 +269,10 @@ fn command() -> Command {
             Arg::new("hub-auth-jwks")
                 .long("hub-auth-jwks")
                 .value_name("PATH")
-                .help("JWKS file path used to verify hub access tickets"),
+                // Removed: kept hidden only so that the daemon refuses it with a clear
+                // message (`config::reject_removed_hub_options`).
+                .hide(true)
+                .help("Removed; the daemon refuses to start when it is given"),
         )
         .arg(
             Arg::new("ipp-bind")

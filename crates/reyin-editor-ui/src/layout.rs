@@ -102,6 +102,9 @@ pub(crate) fn use_layout_driver() {
         spawn(async move {
             let mut eval = document::eval(VIEWPORT_SCRIPT);
             while let Ok(width) = eval.recv::<f64>().await {
+                // Capture mode counts the layout pass until its frame is committed.
+                #[cfg(not(feature = "desktop"))]
+                let _pending = crate::capture::pending_through_frame();
                 if (width - *VIEWPORT_PX.peek()).abs() >= 0.5 {
                     *VIEWPORT_PX.write() = width;
                 }
@@ -135,6 +138,11 @@ pub(crate) fn current() -> LayoutMode {
 #[cfg(feature = "desktop")]
 pub(crate) fn toolbar_zoom() -> f64 {
     crate::view_scale::toolbar_zoom(*VIEWPORT_PX.read(), crate::view_scale::UI_SCALE())
+}
+
+/// The effective width now: the window width over the interface scale (reactive).
+pub(crate) fn effective_width_now() -> f64 {
+    effective_width(*VIEWPORT_PX.read(), crate::view_scale::UI_SCALE())
 }
 
 /// Whether the header is roomy now (reactive).

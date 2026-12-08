@@ -249,7 +249,7 @@ pub(crate) fn mark_saved(editor: &Editor) {
 pub(crate) fn save_current(editor: &Editor) -> Result<Option<String>, String> {
     let file_name = file_name_for(&editor.document().name);
     let text = label_to_json(editor.document());
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", kind_mobile))]
     {
         let path = crate::storage::save_label_file(&file_name, &text)?;
         *LAST_SAVED.write() = path.clone();
@@ -257,7 +257,7 @@ pub(crate) fn save_current(editor: &Editor) -> Result<Option<String>, String> {
         mark_saved(editor);
         Ok(Some(path))
     }
-    #[cfg(not(feature = "desktop"))]
+    #[cfg(not(any(feature = "desktop", kind_mobile)))]
     {
         *WEB_DOWNLOAD.write() = Some((
             file_name,
@@ -356,7 +356,9 @@ pub(crate) fn request_save(editor: Signal<Editor>) {
         #[cfg(not(feature = "desktop"))]
         let result = save_current(&editor.peek());
         match result {
-            Ok(Some(path)) => *FILE_NOTE.write() = (format!("Saved to {path}."), false),
+            Ok(Some(path)) => {
+                *FILE_NOTE.write() = (saved_note(&path), false);
+            }
             Ok(None) if !cfg!(feature = "desktop") => {
                 *FILE_NOTE.write() = (
                     "Click the download link to save the label file.".to_string(),
@@ -370,8 +372,21 @@ pub(crate) fn request_save(editor: Signal<Editor>) {
     });
 }
 
+/// What File > Save says: on a phone the folder inside the app is not something a person can
+/// type anywhere, so it names where to look instead.
+fn saved_note(path: &str) -> String {
+    if cfg!(kind_mobile) {
+        let name = std::path::Path::new(path)
+            .file_name()
+            .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+        format!("Saved {name}. Find it in the Files app, in the Reyin folder.")
+    } else {
+        format!("Saved to {path}.")
+    }
+}
+
 /// Open the browser file picker directly from the initiating click or key.
-#[cfg(not(feature = "desktop"))]
+#[cfg(not(any(feature = "desktop", kind_mobile)))]
 pub(crate) fn open_web_picker() {
     invalidate_open_request();
     #[cfg(target_arch = "wasm32")]
@@ -385,6 +400,12 @@ pub(crate) fn open_web_picker() {
             input.click();
         }
     }
+}
+
+/// Whether the notice with its Dismiss button is on screen: not on a capture page, which shows
+/// no interruption.
+fn file_note_shown() -> bool {
+    !crate::capture_mode() && !FILE_NOTE().0.is_empty()
 }
 
 /// The label's file picker and its confirmations, download link and status strip.
@@ -423,13 +444,14 @@ pub fn FileBar(
         crate::print::status::focus_mode_button();
     };
 
-    let visible = OPEN_PENDING().is_some()
-        || NEW_PENDING()
-        || WEB_DOWNLOAD().is_some()
-        || !FILE_NOTE().0.is_empty();
+    let visible =
+        OPEN_PENDING().is_some() || NEW_PENDING() || WEB_DOWNLOAD().is_some() || file_note_shown();
     rsx! {
         div { class: if visible { "file-bar file-strip" } else { "file-bar" },
-            // Reached by the browser menus, keyboard shortcut and Welcome card.
+            // Reached by the browser menus, keyboard shortcut and Welcome card. The phone app
+            // opens a file through the system picker instead (`open_with_native_picker`): the
+            // framework's own file input never answers in its web view.
+            if !cfg!(kind_mobile) {
             div { class: "file-host", hidden: true,
                 input {
                     key: "{open_rev}",
@@ -443,6 +465,9 @@ pub fn FileBar(
                         // Reset even if the next selection names the same file.
                         open_rev += 1;
                         spawn(async move {
+                            // Capture mode counts the document load as pending work.
+                            #[cfg(not(feature = "desktop"))]
+                            let _pending = crate::capture::pending_through_frame();
                             let limit = reyin_editor_core::store::MAX_FILE_BYTES;
                             let read = if file.size() > limit as u64 {
                                 Err("the label file is larger than 8 MiB".to_string())
@@ -453,6 +478,7 @@ pub fn FileBar(
                         });
                     },
                 }
+            }
             }
             if let Some((file_name, _, _)) = OPEN_PENDING() {
                 span { class: "confirm", role: "group", "aria-labelledby": "open-confirm-prompt",
@@ -552,7 +578,7 @@ pub fn FileBar(
             if visible && cfg!(feature = "desktop") && !LAST_SAVED().is_empty() {
                 span { class: "hint last-path", title: "Last saved label", "Last saved: {LAST_SAVED()}" }
             }
-            if !FILE_NOTE().0.is_empty() {
+            if file_note_shown() {
                 span { class: if FILE_NOTE().1 { "note bad" } else { "note" }, role: "status", "{FILE_NOTE().0}" }
                 button {
                     r#type: "button",
@@ -591,6 +617,23 @@ pub(crate) async fn open_with_dialog() {
     .map_err(|_| "Reyin could not read that file.".to_string())
     .and_then(std::convert::identity);
     accept_open_request(ticket, || offer_label_at(name, Some(path), text));
+}
+
+/// The phone app: ask for a label file with the system picker (File > Open). The native side
+/// hands back a copy; it is read with the size bound and deleted whatever happens.
+#[cfg(kind_mobile)]
+pub(crate) async fn open_with_native_picker() {
+    use crate::mobile_native::{PickOutcome, pick_label};
+    let ticket = invalidate_open_request();
+    match pick_label().await {
+        Ok(PickOutcome::Closed) => {}
+        Ok(PickOutcome::File(file)) => {
+            let text =
+                String::from_utf8(file.bytes).map_err(|_| "the file is not text".to_string());
+            accept_open_request(ticket, || offer_label_at(file.name, None, text));
+        }
+        Err(message) => accept_open_request(ticket, || *FILE_NOTE.write() = (message, true)),
+    }
 }
 
 #[cfg(test)]
@@ -666,6 +709,34 @@ mod tests {
             );
             assert_eq!(LAST_SAVED(), "/tmp/opened.reyin.json");
             assert!(FILE_NOTE().0.contains("Opened"), "{}", FILE_NOTE().0);
+            rsx! { span { "ok" } }
+        }
+        run(app);
+    }
+
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn a_save_on_a_capture_page_writes_no_last_saved_name() {
+        fn app() -> Element {
+            let _guard = crate::storage::TEST_SETTINGS_LOCK
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            crate::storage::write_setting(LAST_SAVED_SETTING, "");
+            crate::capture::set_for_test(Some(crate::capture::Capture {
+                demo: None,
+                theme: None,
+            }));
+            let ed = editor();
+            let result = save_current(&ed).expect("offers a download");
+            assert!(result.is_none(), "the web returns no path");
+            assert!(WEB_DOWNLOAD().is_some(), "the download is still offered");
+            assert!(LAST_SAVED().is_empty(), "no name is remembered");
+            assert_eq!(
+                crate::storage::read_setting(LAST_SAVED_SETTING),
+                None,
+                "and none is stored"
+            );
+            crate::capture::set_for_test(None);
             rsx! { span { "ok" } }
         }
         run(app);

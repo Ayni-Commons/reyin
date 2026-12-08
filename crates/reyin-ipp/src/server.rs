@@ -42,6 +42,8 @@ pub enum TlsMode {
 #[derive(Clone)]
 pub enum DnsSdMode {
     /// Advertise through a host-provided registrar (Apple dns_sd, Android NSD).
+    /// Used only when a listener is reachable from another host: a server whose
+    /// every listener is on loopback advertises nothing.
     Host(Arc<dyn DnsSdRegistrar>),
     /// No advertisement.
     Off,
@@ -337,13 +339,17 @@ impl IppServer {
             require_tls: config.require_tls,
             ..ServeConfig::default()
         };
+        // One guard for every listener: the `Host` allow list comes from this
+        // configuration and the connection budget is server-wide.
+        let guard = http::ServerGuard::new(&config.hostname, http::MAX_CONNECTIONS);
         let mut tasks = Vec::new();
         for listener in listeners {
             let tls = tls_config.clone();
             let handler = Arc::clone(&multi);
             let config = serve_config;
+            let guard = guard.clone();
             tasks.push(tokio::spawn(async move {
-                let _ = http::serve(listener, tls, config, handler).await;
+                let _ = http::serve_guarded(listener, tls, config, guard, handler).await;
             }));
         }
         let admin_url = if config.web_ui {
@@ -369,9 +375,11 @@ impl IppServer {
             };
             records.insert(spec.slug.clone(), dnssd::records(&description));
         }
+        // DNS-SD never advertises a listener that only this device can reach: with
+        // every bind on loopback, sharing registers nothing.
         let registrar = match &config.dns_sd {
-            DnsSdMode::Host(registrar) => Some(Arc::clone(registrar)),
-            DnsSdMode::Off => None,
+            DnsSdMode::Host(registrar) if any_remote => Some(Arc::clone(registrar)),
+            DnsSdMode::Host(_) | DnsSdMode::Off => None,
         };
         let queues_info = specs
             .iter()
@@ -398,7 +406,9 @@ impl IppServer {
         self.addrs.clone()
     }
 
-    /// Enable or disable sharing (DNS-SD advertisement) for one queue id.
+    /// Enable or disable sharing (DNS-SD advertisement) for one queue id. On a
+    /// server whose every listener is on loopback this registers nothing: no
+    /// other device could reach the service it would announce.
     pub async fn set_shared(&self, queue_id: &str, shared: bool) -> Result<(), IppServerError> {
         let Some(slug) = self
             .queues
@@ -652,6 +662,7 @@ mod tests {
                 state: JobState::Pending,
                 name: document.name,
                 owner: document.user,
+                reasons: Vec::new(),
             };
             jobs.push(info.clone());
             Ok(info)
@@ -740,7 +751,7 @@ mod tests {
     async fn post(addr: SocketAddr, path: &str) -> Vec<u8> {
         let body = get_printer_request();
         let head = format!(
-            "POST {path} HTTP/1.1\r\nHost: x\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         );
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
@@ -755,7 +766,7 @@ mod tests {
     async fn get_raw(addr: SocketAddr, path: &str) -> Vec<u8> {
         let request = format!(
             "GET {path} HTTP/1.1
-Host: x
+Host: localhost
 Connection: close
 
 "
@@ -771,7 +782,7 @@ Connection: close
         let body = get_printer_request();
         let head = format!(
             "POST {path} HTTP/1.1
-Host: x
+Host: localhost
 Content-Type: application/ipp
 Content-Length: {}
 Connection: close
@@ -792,7 +803,8 @@ Connection: close
     }
 
     async fn get(addr: SocketAddr, path: &str) -> String {
-        let request = format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        let request =
+            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut response = Vec::new();
@@ -841,19 +853,62 @@ Connection: close
 
     #[tokio::test]
     async fn dns_sd_registrations_follow_sharing() {
+        // a listener other hosts can reach (wildcard, so TLS and Basic are required)
+        let dir = crate::tls::private_tempdir();
         let registrar = Arc::new(FakeRegistrar::default());
         let config = IppConfig {
+            bind: vec![SocketAddr::from(([0, 0, 0, 0], 0))],
+            tls: TlsMode::SelfSigned {
+                dir: dir.path().to_path_buf(),
+            },
+            admin_auth: AdminAuth::Basic {
+                users: vec![("admin".into(), "secret".into())],
+            },
             dns_sd: DnsSdMode::Host(registrar.clone()),
-            ..config()
+            ..IppConfig::default()
         };
         let server = IppServer::start(queues(), config).await.unwrap();
         server.set_shared("printer-1", true).await.unwrap();
-        // TLS is disabled in this configuration: only the _ipp record is
-        // advertised.
+        // TLS only off loopback: only the _ipps record is advertised.
         assert_eq!(registrar.records.lock().unwrap().len(), 1);
         server.set_shared("printer-1", false).await.unwrap();
         assert_eq!(registrar.unregistered.lock().unwrap().len(), 1);
         server.stop().await.unwrap();
+    }
+
+    /// A server that only loopback clients can reach announces nothing on
+    /// the LAN, whatever the sharing switch says.
+    #[tokio::test]
+    async fn loopback_only_server_never_advertises() {
+        let registrar = Arc::new(FakeRegistrar::default());
+        let both = IppConfig {
+            bind: vec![
+                SocketAddr::from(([127, 0, 0, 1], 0)),
+                SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+            ],
+            dns_sd: DnsSdMode::Host(registrar.clone()),
+            ..IppConfig::default()
+        };
+        let server = match IppServer::start(queues(), both).await {
+            Ok(server) => server,
+            // a host without IPv6 loopback: the one-address case below still runs
+            Err(IppServerError::Bind(_)) => IppServer::start(
+                queues(),
+                IppConfig {
+                    dns_sd: DnsSdMode::Host(registrar.clone()),
+                    ..config()
+                },
+            )
+            .await
+            .unwrap(),
+            Err(other) => panic!("{other}"),
+        };
+        server.set_shared("printer-1", true).await.unwrap();
+        server.set_shared("printer-2", true).await.unwrap();
+        assert!(registrar.records.lock().unwrap().is_empty());
+        server.set_shared("printer-1", false).await.unwrap();
+        server.stop().await.unwrap();
+        assert!(registrar.unregistered.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1054,7 +1109,7 @@ Connection: close
         let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
         let mut stream = connector.connect(name, tcp).await?;
         stream
-            .write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
             .await?;
         let mut response = Vec::new();
         stream.read_to_end(&mut response).await?;
@@ -1068,8 +1123,8 @@ Connection: close
         let dir = crate::tls::private_tempdir();
         let (server, addr) = wildcard_tls_server(dir.path()).await;
         for request in [
-            "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
-            "POST /ipp/print/lab HTTP/1.1\r\nHost: x\r\nContent-Type: application/ipp\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            "POST /ipp/print/lab HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         ] {
             let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
             stream.write_all(request.as_bytes()).await.unwrap();
@@ -1208,7 +1263,7 @@ Connection: close
         let addr = server.addrs()[0];
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
         stream
-            .write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
             .await
             .unwrap();
         let mut response = Vec::new();
@@ -1290,7 +1345,7 @@ Connection: close
     async fn tls_post(addr: SocketAddr, connector: &tokio_rustls::TlsConnector) -> Vec<u8> {
         let body = get_printer_request();
         let head = format!(
-            "POST /ipp/print/lab HTTP/1.1\r\nHost: x\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "POST /ipp/print/lab HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         );
         let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
@@ -1377,11 +1432,16 @@ Connection: close
                     queue.uris
                 );
             }
-            // DNS-SD: only _ipps._tcp, and no plaintext admin link
+            // DNS-SD: only _ipps._tcp, and no plaintext admin link; the loopback
+            // listener advertises nothing at all
             server.set_shared("printer-1", true).await.unwrap();
             {
                 let records = registrar.records.lock().unwrap();
-                assert!(!records.is_empty(), "{what}");
+                if what == "require_tls" {
+                    assert!(records.is_empty(), "{what}: a loopback listener advertises");
+                } else {
+                    assert!(!records.is_empty(), "{what}: nothing advertised");
+                }
                 for record in records.iter() {
                     assert_eq!(
                         record.service_type,
@@ -1422,9 +1482,10 @@ Connection: close
         }
     }
 
-    /// The loopback default keeps offering both, as before.
+    /// The loopback default keeps offering both schemes, as before, and announces
+    /// nothing on the LAN.
     #[tokio::test]
-    async fn loopback_listener_still_advertises_ipp_and_ipps() {
+    async fn loopback_listener_still_offers_ipp_and_ipps() {
         let dir = crate::tls::private_tempdir();
         let registrar = Arc::new(FakeRegistrar::default());
         let config = IppConfig {
@@ -1436,7 +1497,7 @@ Connection: close
         };
         let server = IppServer::start(queues(), config).await.unwrap();
         server.set_shared("printer-1", true).await.unwrap();
-        assert_eq!(registrar.records.lock().unwrap().len(), 2);
+        assert!(registrar.records.lock().unwrap().is_empty());
         let uris = server.queues()[0].uris.clone();
         assert!(
             uris[0].starts_with("ipp://") && uris[1].starts_with("ipps://"),

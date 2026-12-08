@@ -10,7 +10,7 @@ for simple programs.
 
 Most features are default. The default set is formats, usb, bluetooth, tcp,
 drivers-all, pdf, render, templates, qr and blocking. Opt-in features: ipp-server,
-sync, hub, hub-postgres, sim and pdf-worker (builds the PDF worker; the caller
+sync, hub, sim and pdf-worker (builds the PDF worker; the caller
 still installs `reyin::pdf::worker::WorkerBackend`).
 
 ## Re-exports

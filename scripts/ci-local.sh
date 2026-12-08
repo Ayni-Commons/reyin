@@ -5,7 +5,10 @@
 # REUSE compliance check, so a change can be checked locally without
 # hosted CI. Run a single stage (fast) or "all" (the full gate).
 #
-# Usage: scripts/ci-local.sh [fmt|clippy|test|doc|deny|diagrams|reuse|profiles|release|channels|docs|all]
+# Usage: scripts/ci-local.sh [fmt|clippy|test|doc|deny|diagrams|reuse|profiles|release|channels|docs|vendor|notices|mobile|all]
+#
+# "mobile" is not part of "all": it needs the aarch64-apple-ios-sim target of the pinned
+# toolchain (rustup target add aarch64-apple-ios-sim) and is run by hand until a mobile gate exists.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -20,6 +23,9 @@ run_reuse()    { echo "== reuse ==";    reuse lint; }
 run_profiles() { echo "== profiles =="; cargo xtask check-profiles; }
 run_release()  { echo "== release gates =="; cargo xtask release-check features; }
 run_channels() { echo "== channels =="; python3 -I scripts/check-channels; }
+run_vendor()   { echo "== vendor ==";   python3 -I scripts/check-vendor-diagnostics.py --copies-only; }
+run_notices()  { echo "== notices ==";  cargo about generate --all-features about.hbs | diff -u THIRD_PARTY_NOTICES -; }
+run_mobile()   { echo "== mobile ==";   cargo check -p reyin-editor-ui --no-default-features --features mobile --target aarch64-apple-ios-sim; }
 run_docs()     { echo "== docs ==";     [ -f scripts/check-docs.py ] || { echo "docs check is not part of this source tree; skipped"; return 0; }; python3 -I scripts/check-docs.py --self-test && python3 -I scripts/check-docs.py; }
 
 run_all() {
@@ -34,6 +40,8 @@ run_all() {
   run_release
   run_channels
   run_docs
+  run_vendor
+  run_notices
 }
 
 case "${1:-all}" in
@@ -48,6 +56,9 @@ case "${1:-all}" in
   release)  run_release ;;
   channels) run_channels ;;
   docs)     run_docs ;;
+  vendor)   run_vendor ;;
+  notices)  run_notices ;;
+  mobile)   run_mobile ;;
   all)      run_all ;;
   *) echo "unknown stage: ${1:-all}" >&2; exit 2 ;;
 esac

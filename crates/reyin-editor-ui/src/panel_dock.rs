@@ -17,6 +17,14 @@ impl Panel {
         }
     }
 
+    /// The fixed test name of the panel (`panel-` and [`Self::id`]).
+    pub(crate) fn testid(self) -> &'static str {
+        match self {
+            Self::Element => "panel-element-properties",
+            Self::Layers => "panel-layers-card",
+        }
+    }
+
     pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Element => "Element Properties",
@@ -55,6 +63,17 @@ impl Location {
             Self::BottomLeft => "bottom-left",
             Self::BottomRight => "bottom-right",
             Self::Floating => "floating",
+        }
+    }
+
+    /// The fixed test name of the dock (`dock-` and [`Self::key`]).
+    pub(crate) fn testid(self) -> &'static str {
+        match self {
+            Self::Left => "dock-left",
+            Self::Right => "dock-right",
+            Self::BottomLeft => "dock-bottom-left",
+            Self::BottomRight => "dock-bottom-right",
+            Self::Floating => "dock-floating",
         }
     }
 

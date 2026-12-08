@@ -76,6 +76,10 @@ where the driver supports it.
 
 Runs a foreground IPP server using the current manager. --hub is not available yet.
 
+### batch
+
+`reyin batch plan` lists every refused row with its code (for example `E-LOCALE-REQUIRED`) and, unless the template holds secret variables, the variable; `--json` has `data_code`, `variable` and `message` per row. Numbers such as `1.50` need a locale: add `"locale": "en"` (or `pt-BR`, `de`, `fr`, `es`) to the column's binding in the `--mapping` file, or under `source` to set it for every column. When a batch pauses, the text names each paused chunk job and why; `--json` lists them as `paused_jobs`. Fix the cause, run `reyin job resume JOB`, then `reyin batch resume ID`; the last label sent may print again, so look at the printer first.
+
 ### automation and hooks (a running reyind)
 
     reyin automation pause | resume | status

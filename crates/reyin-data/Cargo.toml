@@ -1,6 +1,7 @@
 [package]
 name = "reyin-data"
 description = "Tabular data model, limits, errors and the CSV, TSV, JSON and NDJSON readers for Reyin batch printing."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -54,13 +55,13 @@ libc = { version = "0.2", optional = true }
 [dev-dependencies]
 csv = "1"
 # Test oracle only (`map_output_round_trips_through_resolve`); never a normal dependency (C1 header).
-reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.1" }
+reyin-templates = { path = "../reyin-templates" }
 # Test only (LP-700, `pack::conditions_match_flow_vectors`): the flow evaluator must agree with this one.
-reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.1" }
+reyin-flow = { path = "../reyin-flow" }
 proptest = "1"
 reyin-alloc-probe = { workspace = true }
 # Test oracle only (F1-150): never a normal or build dependency; the leak gate scripts/check-no-calamine.sh enforces it.
-calamine = { version = "0.38", default-features = false }
+calamine = { version = "0.39", default-features = false }
 # Builds synthetic workbooks for the tests (writer side only).
 zip = { version = "=9.2.1", default-features = false, features = ["deflate"] }
 serde_json = { version = "1", features = ["raw_value"] }

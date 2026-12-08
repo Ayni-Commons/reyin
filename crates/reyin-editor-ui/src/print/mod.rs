@@ -12,6 +12,9 @@ pub(crate) mod queue_drawer;
 pub(crate) mod realsize;
 pub(crate) mod recovery;
 pub(crate) mod send;
+// The browser Print screen only: a print server has no printer list on the desktop.
+#[cfg(not(feature = "desktop"))]
+pub(crate) mod server_printer;
 pub(crate) mod status;
 pub(crate) mod wire;
 

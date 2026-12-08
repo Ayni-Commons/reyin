@@ -89,7 +89,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use reyin_model::event::JobState;
+use reyin_model::event::{JobState, PauseReason};
 use reyin_model::ids::JobId;
 use time::OffsetDateTime;
 
@@ -100,9 +100,10 @@ use crate::limits::{
 use crate::runner_host::job_gone;
 use crate::{
     BatchConfig, BatchError, BatchId, BatchOp, BatchPauseReason, BatchPlan, BatchState,
-    BatchTransition, CancelOrigin, Chunk, ChunkKey, ChunkSubmission, RowCounts, RowOp, RowState,
-    RowUpdate, RunnerHost, RunnerStore, reconcile_chunk_rows,
+    BatchTransition, CancelOrigin, Chunk, ChunkKey, ChunkSubmission, ResumeFrom, RowCounts, RowOp,
+    RowState, RowUpdate, RunnerHost, RunnerStore, reconcile_chunk_rows,
 };
+use reyin_model::ErrorCode;
 
 /// Where a chunk goes: a printer lane and the media (label size) it needs.
 ///
@@ -806,9 +807,30 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
     /// `Batch::resume`: submit unsent chunks again. Resuming a running batch succeeds
     /// without effect (a double click is not an error).
     ///
+    /// A chunk job that core holds after a printer fault (paper out, cover open, offline) is
+    /// resumed too, from its first unconfirmed label, when nothing of it is doubtful: once the
+    /// printer is back, core keeps such a job paused until a person says continue (resume
+    /// policy `Ask`), and without this the batch only paused again beside it. A job with a
+    /// doubtful label is left to [`resolve_interrupted`](Self::resolve_interrupted), which asks
+    /// the person what to do with it.
+    ///
     /// # Errors
-    /// `InvalidState` outside `Running` and `Paused`; store errors.
+    /// `InvalidState` outside `Running` and `Paused`; store errors; core's refusal to resume a
+    /// held job (the printer is not ready yet). Then the batch state is unchanged; a job resumed
+    /// before the refusal stays resumed, and the next round sees it running.
+    ///
+    /// Core checks only that the job is paused and the printer ready, not the doubtful range
+    /// this read saw: under resume policy `Auto` a job that core resumed and that faulted again
+    /// with a label unconfirmed in between could be resumed from that label (the same window as
+    /// `reyin job resume`). Under the default policy `Ask` core never resumes it by itself.
     pub async fn resume(&mut self) -> Result<(), BatchError> {
+        if !matches!(self.state, BatchState::Running | BatchState::Paused) {
+            return Err(BatchError::InvalidState {
+                op: "resume",
+                state: self.state,
+            });
+        }
+        self.resume_printer_waits().await?;
         if self.state == BatchState::Running {
             return Ok(());
         }
@@ -819,6 +841,51 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
         // this a second `resume` left the batch `Running` beside a paused job, and nothing
         // paused it again.
         self.noted.clear();
+        Ok(())
+    }
+
+    /// Resume the live chunk jobs that core holds for a printer fault with nothing doubtful
+    /// (see [`resume`](Self::resume)). A job core no longer knows is skipped (`sync` settles
+    /// it), and so is a job the host cannot resume (`E_UNSUPPORTED_OPTION`: the default host
+    /// cannot resume any): it keeps waiting and pauses the batch again, as before.
+    async fn resume_printer_waits(&mut self) -> Result<(), BatchError> {
+        for i in 0..self.chunks.len() {
+            let Some(job) = self.chunks[i].job else {
+                continue;
+            };
+            if !self.chunks[i].live {
+                continue;
+            }
+            let snap = match self.host.job_snapshot(&job).await {
+                Ok(s) => s,
+                Err(e) if job_gone(&e) => continue,
+                Err(e) => return Err(e.into()),
+            };
+            let printer_fault = matches!(
+                snap.pause_reason,
+                Some(PauseReason::Printer { .. } | PauseReason::Offline)
+            );
+            if snap.state != JobState::Paused
+                || !printer_fault
+                || snap.labels_sent > snap.labels_confirmed
+            {
+                continue;
+            }
+            match self
+                .host
+                .resume_job(&job, ResumeFrom::FirstUnconfirmed)
+                .await
+            {
+                Ok(()) => {
+                    // Seen as new at the next round, so a job that pauses again pauses the
+                    // batch again.
+                    self.noted.remove(&self.chunks[i].chunk.chunk_no);
+                }
+                Err(e) if job_gone(&e) => {}
+                Err(e) if e.code == ErrorCode::EUnsupportedOption => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
         Ok(())
     }
 

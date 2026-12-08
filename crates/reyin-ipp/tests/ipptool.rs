@@ -26,11 +26,27 @@ impl JobSink for MemorySink {
     ) -> Result<JobInfo, SubmitError> {
         let mut jobs = self.jobs.lock().unwrap();
         let job_id = job_id.unwrap_or(jobs.len() as u32 + 1);
+        // Stand-in for the core, for serialization only: it shows the server
+        // hands the default media to the sink and writes the sink's state and
+        // reasons into the response. The real core's behaviour is tested in
+        // `crates/reyin/tests/ipp_server.rs`. A job named `refuse-me` is
+        // refused with a reason.
+        let (state, reasons) = if document.name == "refuse-me" {
+            (JobState::Aborted, vec!["document-format-error".to_string()])
+        } else if document.media.is_none() {
+            (
+                JobState::Aborted,
+                vec!["resources-are-not-ready".to_string()],
+            )
+        } else {
+            (JobState::Completed, Vec::new())
+        };
         let info = JobInfo {
             job_id,
-            state: JobState::Pending,
+            state,
             name: document.name,
             owner: document.user,
+            reasons,
         };
         jobs.push(info.clone());
         Ok(info)
@@ -106,6 +122,10 @@ async fn ipptool_conformance_suite_passes() {
         "get-printer-attributes.test",
         "validate-job.test",
         "print-job.test",
+        "print-job-default-media-png.test",
+        "print-job-default-media-jpeg.test",
+        "print-job-default-media-pdf.test",
+        "print-job-refused-reason.test",
         "get-jobs.test",
         "create-send-close.test",
     ] {

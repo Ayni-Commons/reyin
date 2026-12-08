@@ -28,8 +28,20 @@ pub(crate) fn accept_scan(started: u32, current: u32, paused: bool, printing: bo
     started == current && !paused && !printing
 }
 
-/// The printer shown for a choice in a summary or heading.
+/// The printer shown for a choice in a summary or heading. For a print server this is the first
+/// printer it listed, when it was found (`print::server_printer`): shown, never stored.
 pub(crate) fn printer_display(choice: &str) -> String {
+    display(choice, true)
+}
+
+/// The name that is stored (the saved printer list, a queued job, a saved setup): the same words
+/// as [`printer_display`] except that a print server is always named by its address, so text
+/// fetched from a server never reaches storage.
+pub(crate) fn printer_display_stored(choice: &str) -> String {
+    display(choice, false)
+}
+
+fn display(choice: &str, fetched_name: bool) -> String {
     if choice.is_empty() {
         return "Not chosen".to_string();
     }
@@ -44,6 +56,10 @@ pub(crate) fn printer_display(choice: &str) -> String {
     }
     #[cfg(not(feature = "desktop"))]
     if crate::web_print::print_endpoint(choice).is_some() {
+        // The printer the server lists (`GET /printers`) names it when it was found.
+        if fetched_name && let Some(name) = crate::print::server_printer::name_for(choice) {
+            return format!("{name} (print server)");
+        }
         return format!("Print server ({choice})");
     }
     let head = choice
@@ -51,6 +67,18 @@ pub(crate) fn printer_display(choice: &str) -> String {
         .next()
         .unwrap_or(choice);
     head.split_once('|').map_or(head, |(_, id)| id).to_string()
+}
+
+/// Read by a screen that shows `printer_display`, so it is drawn again when a print server's
+/// printer name arrives. Always 0 on the desktop, which has no print server field.
+#[cfg(not(feature = "desktop"))]
+pub(crate) fn listing_revision() -> u32 {
+    crate::print::server_printer::revision()
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn listing_revision() -> u32 {
+    0
 }
 
 /// The adjustable ranges of the chosen printer's profile, when the profile is
@@ -91,11 +119,21 @@ pub(crate) fn PrinterPicker(
     #[props(default)] initial_setup: Option<PrinterEntry>,
     #[props(default)] on_setup_device: Option<EventHandler<PrinterEntry>>,
     #[props(default)] on_choice: Option<EventHandler<String>>,
+    // Told what searches listed (the Print screen is the only listener), never the saved rows or
+    // `initial_entries`: only a printer a search saw counts as seen.
     #[props(default)] on_found: Option<EventHandler<Vec<PrinterEntry>>>,
 ) -> Element {
     use crate::printer_picker::first_ready_choice;
     use crate::real_print::discover;
-    let mut printers = use_signal(|| initial_entries.clone());
+    // Every saved printer is a row from the start, so one that no search lists can be chosen.
+    let mut printers = use_signal(|| {
+        crate::printer_picker::with_saved_rows(
+            initial_entries.clone(),
+            crate::printer_picker::saved_rows(),
+        )
+    });
+    // What searches listed, without the saved rows: only these were seen.
+    let mut discovered = use_signal(Vec::<PrinterEntry>::new);
     let mut note = use_signal(|| {
         if auto_scan {
             "Looking for printers…".to_string()
@@ -165,7 +203,11 @@ pub(crate) fn PrinterPicker(
                     });
                     // Publish the rows before the automatic choice, so a choice
                     // effect does not mistake a fresh row for a stale one.
-                    printers.set(list.clone());
+                    printers.set(crate::printer_picker::with_saved_rows(
+                        list.clone(),
+                        crate::printer_picker::saved_rows(),
+                    ));
+                    discovered.set(list.clone());
                     // The owner of the picker hears about every published list.
                     if let Some(found) = on_found {
                         found.call(list.clone());
@@ -242,9 +284,15 @@ pub(crate) fn PrinterPicker(
                 choice.set(first_ready_choice(&added).unwrap_or_default());
             }
             let count = added.len();
-            printers.write().extend(added);
+            {
+                // A saved printer that has just been plugged in is the same row as the saved one.
+                let mut rows = printers.write();
+                rows.retain(|k| !added.iter().any(|e| e.device == k.device));
+                rows.extend(added.iter().cloned());
+            }
+            discovered.write().extend(added.iter().cloned());
             if let Some(found) = on_found {
-                found.call(printers.peek().clone());
+                found.call(discovered.peek().clone());
             }
             note.set(format!("USB printer connected ({} new).", count));
         }
@@ -398,6 +446,33 @@ pub(crate) fn PrinterPicker(
             && selected_usb().is_some_and(|current| current.id == selection.id);
         Some((describe(&selection.printer), selection, target, selected))
     });
+    // Ask the print server which printer it offers, so the Print screen can name it. Only a valid
+    // address is asked, after it has stopped changing; a failure leaves the address as the name.
+    // One request at a time for the whole app, ended when the address changes
+    // (`print::server_printer::begin`). Printing never waits for this.
+    use_effect(move || {
+        use crate::print::server_printer as listed;
+        let typed = server();
+        let Some(ticket) = listed::begin(&typed) else {
+            return;
+        };
+        spawn(async move {
+            // Counts as pending work in capture mode, so "idle" waits for the name.
+            let _pending = crate::capture::pending_through_frame();
+            crate::web_print::sleep_ms(listed::SETTLE_MS).await;
+            if !ticket.is_current() {
+                return;
+            }
+            let found = crate::web_print::get_printers(&ticket.list, &ticket.cancel)
+                .await
+                .ok()
+                .and_then(|reply| listed::first_name(&reply));
+            // An answer for an address that is no longer typed is dropped.
+            if listed::finish(&ticket, found.as_deref()) {
+                listed::changed();
+            }
+        });
+    });
     let invalid_server = !server.read().trim().is_empty()
         && crate::web_print::print_endpoint(&server.read()).is_none();
     rsx! {
@@ -423,21 +498,21 @@ pub(crate) fn PrinterPicker(
             if !note.read().is_empty() {
                 p { class: "hint", "{note}" }
             }
-            details { class: "printer-advanced",
+            details { class: "printer-advanced", "data-testid": "print-server-toggle",
                 summary { "Advanced: print through a server" }
                 p { class: "hint", "Optional. A print server (reyin-server, started with --allow-origin for this page) sends labels from this page to a printer on another computer. Today it only drives the built-in test printer." }
                 label { class: "hint", r#for: "{server_id}", "Print server address" }
-                input {
-                    id: "{server_id}",
-                    placeholder: crate::web_print::DEFAULT_SERVER,
-                    value: "{server}",
+                ServerAddressInput {
+                    id: server_id.clone(),
+                    value: server.read().clone(),
                     disabled: printing,
-                    "aria-invalid": invalid_server,
-                    "aria-describedby": invalid_server.then_some(server_error_id.clone()),
-                    oninput: move |e| {
-                        server.set(e.value());
-                        if !e.value().trim().is_empty() {
-                            choice.set(e.value());
+                    invalid: invalid_server,
+                    error_id: server_error_id.clone(),
+                    on_input: move |typed: String| {
+                        server.set(typed.clone());
+                        if !typed.trim().is_empty() {
+                            // Filed with the scheme and host in lower case, as it is used.
+                            choice.set(crate::web_print::normalized_address(&typed));
                         } else if crate::raster_job::profile_of_choice(&choice.read()).is_none() {
                             let target = usb_pick().and_then(|selection| {
                                 let target = usb_choice(selection.profile()?);
@@ -491,6 +566,38 @@ fn describe(printer: &crate::web_usb::UsbPrinter) -> String {
         .unwrap_or_else(|| format!("USB printer {:04x}:{:04x}", printer.vid, printer.pid))
 }
 
+/// The print server address field. A phone keyboard must not change what is typed: no capital
+/// first letter (Mobile Safari wrote "Http://..."), no autocorrection, no spell check, and the
+/// URL keyboard.
+#[cfg(not(feature = "desktop"))]
+#[component]
+fn ServerAddressInput(
+    id: String,
+    value: String,
+    disabled: bool,
+    invalid: bool,
+    error_id: String,
+    on_input: EventHandler<String>,
+) -> Element {
+    rsx! {
+        input {
+            id: "{id}",
+            "data-testid": "print-server",
+            r#type: "text",
+            placeholder: crate::web_print::DEFAULT_SERVER,
+            value: "{value}",
+            disabled,
+            autocapitalize: "none",
+            autocorrect: "off",
+            spellcheck: "false",
+            inputmode: "url",
+            "aria-invalid": invalid,
+            "aria-describedby": invalid.then_some(error_id),
+            oninput: move |e| on_input.call(e.value()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -525,9 +632,39 @@ mod tests {
         for valid in [
             "localhost:8632",
             "https://example.test/print",
+            "Http://127.0.0.1:8632",
+            "HTTP://LOCALHOST:8632",
             "usb|generic-tspl-203",
         ] {
             assert!(choice_ready(valid), "{valid}");
+        }
+    }
+
+    /// A phone keyboard must leave the typed address alone (Mobile Safari wrote "Http://...").
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn the_server_address_field_asks_the_keyboard_not_to_change_it() {
+        fn field() -> Element {
+            rsx! { ServerAddressInput {
+                id: "server".to_string(),
+                value: String::new(),
+                disabled: false,
+                invalid: false,
+                error_id: "server-error".to_string(),
+                on_input: |_: String| {},
+            } }
+        }
+        let mut dom = VirtualDom::new(field);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        for attribute in [
+            "autocapitalize=\"none\"",
+            "autocorrect=\"off\"",
+            "spellcheck=\"false\"",
+            "inputmode=\"url\"",
+            "data-testid=\"print-server\"",
+        ] {
+            assert!(html.contains(attribute), "{attribute} in {html}");
         }
     }
 

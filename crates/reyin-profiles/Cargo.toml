@@ -1,6 +1,7 @@
 [package]
 name = "reyin-profiles"
 description = "Device profiles and media catalog for Reyin."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,7 +18,7 @@ toml = "0.9"
 uuid = "1"
 
 [dev-dependencies]
-reyin-model = { version = "0.1.0-alpha.1", path = "../reyin-model", features = ["testing"] }
+reyin-model = { path = "../reyin-model", features = ["testing"] }
 tempfile = "3"
 
 [lints]

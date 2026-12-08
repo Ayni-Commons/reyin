@@ -51,6 +51,12 @@ pub struct RowIssue {
     pub code: ErrorCode,
     /// A fixed, bounded text (at most 256 bytes).
     pub message: String,
+    /// The stable code of the data layer for a row it refused (for example
+    /// `E-LOCALE-REQUIRED`); `None` for every other kind. Never holds a cell value.
+    pub data_code: Option<String>,
+    /// The variable the data finding is about; `None` when it is not about one value or when
+    /// the template holds secret variables (no key is named then).
+    pub variable: Option<String>,
 }
 
 impl RowIssue {
@@ -88,7 +94,20 @@ impl RowIssue {
             kind,
             code,
             message,
+            data_code: None,
+            variable: key.filter(|_| !generic).map(str::to_owned),
         }
+    }
+
+    /// Add the data layer's code (a short, fixed word such as `E-LOCALE-REQUIRED`).
+    pub(crate) fn with_data_code(mut self, code: &str) -> Self {
+        let clean: String = code
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .take(48)
+            .collect();
+        self.data_code = (!clean.is_empty()).then_some(clean);
+        self
     }
 }
 

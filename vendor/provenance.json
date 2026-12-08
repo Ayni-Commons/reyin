@@ -59,5 +59,29 @@
       "path_in_vcs": "gtk3-macros"
     },
     "license": "MIT"
+  },
+  {
+    "package": "dioxus-desktop-0.7.10",
+    "sha256": "236deb81f1a04de704fb80cf7838c65607441c76914de2e036709540c540a39d",
+    "repository": "https://github.com/DioxusLabs/dioxus/",
+    "vcs": {
+      "git": {
+        "sha1": "57d6794ad60b949e5bd8aa282f6f8c3dc97a365e",
+        "dirty": true
+      },
+      "path_in_vcs": "packages/desktop"
+    },
+    "license": "MIT OR Apache-2.0",
+    "upstream_change": "https://github.com/DioxusLabs/dioxus/pull/5893 (head e1a1c68147030fb4d8b169bb9e4cfdcf65b0fd54, open, base v0.7), the dependency part only",
+    "local_change": "webbrowser::open compiled out on iOS and Android (threat T171): the browser_open IPC message and http, https and mailto navigation open nothing there",
+    "reviewed_pins": [
+      {
+        "package": "tao",
+        "version": "0.37.3",
+        "checksum": "02ca9c0ce2a2fd70dc4ef4449ca5e8d30e6fa0db111cd8008594602a06a68371",
+        "targets": "target_os = \"ios\" only"
+      }
+    ],
+    "archive_check": "required"
   }
 ]

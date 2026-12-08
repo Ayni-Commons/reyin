@@ -1,6 +1,7 @@
 [package]
 name = "reyin-sync"
 description = "End-to-end encrypted sync client and hub for Reyin."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,17 +10,15 @@ repository.workspace = true
 
 [features]
 default = []
-hub-postgres = ["dep:postgres"]
 
 [dependencies]
 chacha20poly1305 = "0.10"
 ciborium = "0.2"
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 hkdf = "0.12"
-reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.1" }
+reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.2" }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 http = "1"
-postgres = { version = "0.19", optional = true }
 hmac = "0.12"
 rand_core = { version = "0.6", features = ["getrandom"] }
 reyin-model.workspace = true
@@ -27,9 +26,9 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 sha2 = "0.10"
 subtle = "2"
 thiserror = "2"
+tracing = "0.1"
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 tokio = { version = "1", features = ["net", "rt", "macros", "io-util", "time", "sync"] }
-rustls-pki-types = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 serde_json = "1"
@@ -37,8 +36,13 @@ serde = { version = "1", features = ["derive"] }
 automerge = "0.12"
 ulid = "1"
 url = "2"
-x25519-dalek = { version = "2", features = ["static_secrets"] }
+x25519-dalek = { version = "3", features = ["static_secrets"] }
 zeroize = { version = "1", features = ["derive"] }
+
+[target.'cfg(unix)'.dependencies]
+# The hub store lock: open with O_NOFOLLOW and compare the owner with the
+# effective user (safe API, no unsafe code).
+rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
 
 [dev-dependencies]
 rcgen = "0.13"

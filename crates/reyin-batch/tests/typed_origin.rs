@@ -525,8 +525,15 @@ fn flatten(text: &str) -> String {
         .collect()
 }
 
+/// Collects the `.rs` files under `dir`. A path that is not a folder (a macOS `.DS_Store` sitting
+/// beside the crate folders, for one) holds no source and is skipped, never an error.
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+    if !dir.is_dir() {
+        return;
+    }
+    let read = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("cannot read source folder {}: {e}", dir.display()));
+    for entry in read.flatten() {
         let path = entry.path();
         if path.is_dir() {
             rust_files(&path, out);
@@ -693,6 +700,22 @@ fn no_other_crate_or_binary_asks_for_the_typed_origin() {
         }
     }
     assert!(problems.is_empty(), "{problems:#?}");
+}
+
+#[test]
+fn a_stray_file_beside_the_crate_folders_is_skipped_not_scanned() {
+    let root = std::env::temp_dir().join(format!("reyin-typed-origin-ds-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("reyin-cli/src")).unwrap();
+    std::fs::write(root.join("reyin-cli/src/main.rs"), "fn main() {}").unwrap();
+    std::fs::write(root.join(".DS_Store"), b"\x00\x00\x00\x01Bud1").unwrap();
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(&root).unwrap().flatten() {
+        rust_files(&entry.path().join("src"), &mut files);
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert!(files[0].ends_with("reyin-cli/src/main.rs"));
 }
 
 #[test]

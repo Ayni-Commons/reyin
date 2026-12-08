@@ -7,9 +7,41 @@ use reyin_editor_core::{DataRecord, Editor};
 /// Default print server address offered in the panel.
 pub const DEFAULT_SERVER: &str = "http://127.0.0.1:8632";
 
-/// The `/print` endpoint for a server address. Accepts `http://host:port`, a bare
-/// `host:port` (taken as http), and an address with `/print` already on the end;
-/// trailing slashes are ignored. `None` for anything else.
+/// The address with its scheme and host (with port) in lower case, the rest as typed. A phone
+/// keyboard may start the address with a capital ("Http://127.0.0.1:8632"); the scheme and the
+/// host are not case sensitive, so they are written the one way every check compares.
+fn lower_scheme_and_host(text: &str) -> String {
+    let scheme = ["http://", "https://"]
+        .into_iter()
+        .find(|scheme| {
+            text.get(..scheme.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+        })
+        .unwrap_or("");
+    let rest = &text[scheme.len()..];
+    let end = rest.find('/').unwrap_or(rest.len());
+    format!(
+        "{scheme}{}{}",
+        rest[..end].to_ascii_lowercase(),
+        &rest[end..]
+    )
+}
+
+/// An address as it is kept: with the scheme and host in lower case when it is a valid print
+/// server address, otherwise exactly as typed (so half-typed text is not changed).
+#[must_use]
+pub(crate) fn normalized_address(typed: &str) -> String {
+    if print_endpoint(typed).is_some() {
+        lower_scheme_and_host(typed.trim())
+    } else {
+        typed.to_string()
+    }
+}
+
+/// The `/print` endpoint for a server address. Accepts `http://host:port` (the scheme and host
+/// in any letter case; the endpoint has them in lower case), a bare `host:port` (taken as
+/// http), and an address with `/print` already on the end; trailing slashes are ignored.
+/// `None` for anything else.
 pub fn print_endpoint(base: &str) -> Option<String> {
     let base = base.trim().trim_end_matches('/');
     // Drop one pasted "/print" (but never the "//print" of a host called "print").
@@ -18,6 +50,8 @@ pub fn print_endpoint(base: &str) -> Option<String> {
         _ => base,
     };
     let base = base.trim_end_matches('/');
+    let lowered = lower_scheme_and_host(base);
+    let base = lowered.as_str();
     let full = if base.starts_with("http://") || base.starts_with("https://") {
         base.to_string()
     } else if is_host_port(base) {
@@ -56,6 +90,8 @@ fn is_host_port(text: &str) -> bool {
 /// POST the PNG bytes to the endpoint; the body of a 2xx reply is the job state.
 #[cfg(target_arch = "wasm32")]
 pub(crate) async fn post_png(endpoint: &str, png: &[u8]) -> Result<String, String> {
+    // A capture page sends only to a print server on this computer.
+    crate::capture::check_server(endpoint)?;
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
 
@@ -63,6 +99,9 @@ pub(crate) async fn post_png(endpoint: &str, png: &[u8]) -> Result<String, Strin
     let body = js_sys::Uint8Array::from(png);
     let init = web_sys::RequestInit::new();
     init.set_method("POST");
+    // A print server never redirects; a redirect (from a server on this computer, say) would
+    // send the label somewhere that was not typed, so it is an error.
+    init.set_redirect(web_sys::RequestRedirect::Error);
     init.set_body(&body);
     let request =
         web_sys::Request::new_with_str_and_init(endpoint, &init).map_err(|e| format!("{e:?}"))?;
@@ -95,8 +134,250 @@ pub(crate) async fn post_png(endpoint: &str, png: &[u8]) -> Result<String, Strin
     }
 }
 
+/// A way to end one request that is in flight (the browser's abort controller). Cloning gives
+/// another handle to the same request.
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone)]
+pub(crate) struct Cancel(Option<web_sys::AbortController>);
+
+#[cfg(target_arch = "wasm32")]
+impl Cancel {
+    pub(crate) fn new() -> Self {
+        Self(web_sys::AbortController::new().ok())
+    }
+
+    /// End the request. Its answer is an error.
+    pub(crate) fn abort(&self) {
+        if let Some(controller) = &self.0 {
+            controller.abort();
+        }
+    }
+}
+
+/// The host build's handle on a request: it records that `abort` was called (for tests) and, in
+/// the phone app, ends the request in flight.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) async fn post_png(_endpoint: &str, _png: &[u8]) -> Result<String, String> {
+#[derive(Clone, Default)]
+pub(crate) struct Cancel(std::rc::Rc<CancelState>);
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct CancelState {
+    aborted: std::cell::Cell<bool>,
+    waker: std::cell::RefCell<Option<std::task::Waker>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Cancel {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn abort(&self) {
+        self.0.aborted.set(true);
+        if let Some(waker) = self.0.waker.borrow_mut().take() {
+            waker.wake();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn aborted(&self) -> bool {
+        self.0.aborted.get()
+    }
+
+    /// Ready once `abort` was called.
+    #[cfg(kind_mobile)]
+    async fn aborted_signal(&self) {
+        std::future::poll_fn(|cx| {
+            if self.0.aborted.get() {
+                std::task::Poll::Ready(())
+            } else {
+                *self.0.waker.borrow_mut() = Some(cx.waker().clone());
+                std::task::Poll::Pending
+            }
+        })
+        .await;
+    }
+}
+
+/// Wait this many milliseconds (browser timer).
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn sleep_ms(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _reject| {
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(kind_mobile)))]
+pub(crate) async fn sleep_ms(_ms: i32) {}
+
+#[cfg(kind_mobile)]
+pub(crate) async fn sleep_ms(ms: i32) {
+    tokio::time::sleep(std::time::Duration::from_millis(
+        u64::try_from(ms).unwrap_or(0),
+    ))
+    .await;
+}
+
+/// GET the print server's printer list (`print::server_printer::printers_endpoint`): one plain
+/// request with no cookies, no referrer and no cache, answered within
+/// `server_printer::TIMEOUT_MS` and read up to `server_printer::MAX_REPLY_BYTES`. A capture page
+/// asks only a print server on this computer. The request ends when `cancel` is used, and a
+/// redirect is an error. The reply is untrusted text for `server_printer::parse_printers`.
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn get_printers(endpoint: &str, cancel: &Cancel) -> Result<String, String> {
+    use crate::print::server_printer::{MAX_REPLY_BYTES, TIMEOUT_MS};
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen_futures::JsFuture;
+
+    crate::capture::check_server(endpoint)?;
+    let window = web_sys::window().ok_or("no window")?;
+    let init = web_sys::RequestInit::new();
+    init.set_method("GET");
+    init.set_mode(web_sys::RequestMode::Cors);
+    init.set_credentials(web_sys::RequestCredentials::Omit);
+    init.set_cache(web_sys::RequestCache::NoStore);
+    init.set_referrer_policy(web_sys::ReferrerPolicy::NoReferrer);
+    init.set_redirect(web_sys::RequestRedirect::Error);
+    if let Some(controller) = &cancel.0 {
+        init.set_signal(Some(&controller.signal()));
+    }
+    let request =
+        web_sys::Request::new_with_str_and_init(endpoint, &init).map_err(|e| format!("{e:?}"))?;
+
+    // The abort ends the request and the reading of its body alike.
+    let abort = cancel.clone();
+    let on_timeout = wasm_bindgen::closure::Closure::once(move || abort.abort());
+    let timer = window
+        .set_timeout_with_callback_and_timeout_and_arguments_0(
+            on_timeout.as_ref().unchecked_ref(),
+            TIMEOUT_MS,
+        )
+        .map_err(|_| "no timer")?;
+    let result = async {
+        let response = JsFuture::from(window.fetch_with_request(&request))
+            .await
+            .map_err(|_| "cannot reach the print server".to_string())?
+            .dyn_into::<web_sys::Response>()
+            .map_err(|_| "unexpected fetch result".to_string())?;
+        if !response.ok() {
+            return Err(format!("server replied {}", response.status()));
+        }
+        let body = response.body().ok_or("no reply body")?;
+        let reader: web_sys::ReadableStreamDefaultReader = body.get_reader().unchecked_into();
+        let mut bytes: Vec<u8> = Vec::new();
+        loop {
+            let chunk = JsFuture::from(reader.read())
+                .await
+                .map_err(|_| "reply interrupted".to_string())?;
+            let done = js_sys::Reflect::get(&chunk, &"done".into())
+                .ok()
+                .and_then(|done| done.as_bool())
+                .unwrap_or(true);
+            if done {
+                break;
+            }
+            let value = js_sys::Reflect::get(&chunk, &"value".into())
+                .map_err(|_| "reply interrupted".to_string())?;
+            let part = value
+                .dyn_into::<js_sys::Uint8Array>()
+                .map_err(|_| "unexpected reply".to_string())?;
+            if bytes.len() + part.length() as usize > MAX_REPLY_BYTES {
+                let _ = reader.cancel();
+                return Err("reply too long".to_string());
+            }
+            bytes.extend(part.to_vec());
+        }
+        String::from_utf8(bytes).map_err(|_| "reply is not text".to_string())
+    }
+    .await;
+    window.clear_timeout_with_handle(timer);
+    drop(on_timeout);
+    result
+}
+
+/// The phone app's request to a print server: plain http to a local address, no redirect, cookie
+/// or credential, the browser build's time and size limits (`mobile_net`).
+#[cfg(kind_mobile)]
+pub(crate) async fn get_printers(endpoint: &str, cancel: &Cancel) -> Result<String, String> {
+    use crate::print::server_printer::{MAX_REPLY_BYTES, TIMEOUT_MS};
+    crate::capture::check_server(endpoint)?;
+    let request = crate::mobile_net::http(
+        hyper::Method::GET,
+        endpoint,
+        None,
+        bytes::Bytes::new(),
+        MAX_REPLY_BYTES,
+        std::time::Duration::from_millis(u64::try_from(TIMEOUT_MS).unwrap_or(3_000)),
+    );
+    let reply = until_cancelled(request, cancel)
+        .await
+        .ok_or_else(|| "cancelled".to_string())??;
+    if !(200..300).contains(&reply.status) {
+        return Err(format!("server replied {}", reply.status));
+    }
+    String::from_utf8(reply.body).map_err(|_| "reply is not text".to_string())
+}
+
+/// Runs `work` until it finishes or `cancel` is used; `None` when it was cancelled.
+#[cfg(kind_mobile)]
+async fn until_cancelled<T>(
+    work: impl std::future::Future<Output = T>,
+    cancel: &Cancel,
+) -> Option<T> {
+    let mut work = std::pin::pin!(work);
+    let mut stop = std::pin::pin!(cancel.aborted_signal());
+    std::future::poll_fn(|cx| {
+        if let std::task::Poll::Ready(value) = work.as_mut().poll(cx) {
+            return std::task::Poll::Ready(Some(value));
+        }
+        if stop.as_mut().poll(cx).is_ready() {
+            return std::task::Poll::Ready(None);
+        }
+        std::task::Poll::Pending
+    })
+    .await
+}
+
+/// How long a print may take, end to end.
+#[cfg(kind_mobile)]
+const PRINT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// The longest reply to a print request read.
+#[cfg(kind_mobile)]
+const PRINT_REPLY_BYTES: usize = 64 * 1024;
+
+#[cfg(kind_mobile)]
+pub(crate) async fn post_png(endpoint: &str, png: &[u8]) -> Result<String, String> {
+    crate::capture::check_server(endpoint)?;
+    let reply = crate::mobile_net::http(
+        hyper::Method::POST,
+        endpoint,
+        Some("image/png"),
+        bytes::Bytes::copy_from_slice(png),
+        PRINT_REPLY_BYTES,
+        PRINT_TIMEOUT,
+    )
+    .await?;
+    let text = String::from_utf8_lossy(&reply.body).into_owned();
+    if (200..300).contains(&reply.status) {
+        Ok(text)
+    } else {
+        Err(format!("server replied {}: {text}", reply.status))
+    }
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(kind_mobile)))]
+pub(crate) async fn get_printers(endpoint: &str, _cancel: &Cancel) -> Result<String, String> {
+    crate::capture::check_server(endpoint)?;
+    Err("web printing needs the browser build".to_string())
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(kind_mobile)))]
+pub(crate) async fn post_png(endpoint: &str, _png: &[u8]) -> Result<String, String> {
+    crate::capture::check_server(endpoint)?;
     Err("web printing needs the browser build".to_string())
 }
 
@@ -163,6 +444,7 @@ pub(crate) async fn queued_usb_for(choice: &str) -> Result<Option<UsbSelection>,
     let Some(profile) = crate::raster_job::profile_of_choice(choice) else {
         return Ok(None);
     };
+    crate::capture::check_usb()?;
     if let Some(selected) = selected_usb_for(choice) {
         return Ok(Some(selected));
     }
@@ -188,6 +470,7 @@ pub(crate) async fn print_usb(
     length_um: i32,
     adjust: crate::print_tab::Adjust,
 ) -> Result<String, String> {
+    crate::capture::check_usb()?;
     let printer = selection
         .filter(|s| s.profile().is_some_and(|p| p.id == profile.id))
         .ok_or("Choose this USB printer before printing.")?;
@@ -218,6 +501,10 @@ pub fn WebPrintPanel(editor: Signal<Editor>) -> Element {
                 value: "{server}",
                 oninput: move |e| server.set(e.value()),
                 placeholder: "http://127.0.0.1:8632",
+                autocapitalize: "none",
+                autocorrect: "off",
+                spellcheck: "false",
+                inputmode: "url",
             }
             button {
                 disabled: busy(),
@@ -299,14 +586,48 @@ mod tests {
             print_endpoint("http://h/print/print").as_deref(),
             Some("http://h/print/print")
         );
-        // Ports must be real; uppercase schemes and bare IPv6 need the full http:// form.
-        for bad in ["host:99999", "host:0", "HTTP://h", "[::1]:8632"] {
+        // Ports must be real; a bare IPv6 address needs the full http:// form.
+        for bad in ["host:99999", "host:0", "[::1]:8632"] {
             assert_eq!(print_endpoint(bad), None, "{bad}");
         }
         assert_eq!(
             print_endpoint("http://[::1]:8632").as_deref(),
             Some("http://[::1]:8632/print")
         );
+    }
+
+    #[test]
+    fn the_scheme_and_host_may_be_typed_in_any_letter_case() {
+        // Mobile Safari starts the field with a capital letter.
+        for (typed, want) in [
+            ("Http://127.0.0.1:8632", "http://127.0.0.1:8632/print"),
+            ("HTTP://LOCALHOST:8632", "http://localhost:8632/print"),
+            ("HTTPS://Printer.Test/", "https://printer.test/print"),
+            ("LocalHost:8632", "http://localhost:8632/print"),
+            (" Http://[::1]:8632 ", "http://[::1]:8632/print"),
+            // Only the scheme and host change: the path keeps its letters.
+            ("HTTP://H/Queue/print", "http://h/Queue/print"),
+        ] {
+            assert_eq!(print_endpoint(typed).as_deref(), Some(want), "{typed}");
+        }
+        assert_eq!(print_endpoint("HTTP://"), None);
+        assert_eq!(print_endpoint("Ftp://x"), None);
+    }
+
+    #[test]
+    fn a_valid_address_is_kept_with_a_lower_case_scheme_and_host() {
+        for (typed, want) in [
+            ("Http://127.0.0.1:8632", "http://127.0.0.1:8632"),
+            ("HTTP://LOCALHOST:8632", "http://localhost:8632"),
+            (" LocalHost:8632 ", "localhost:8632"),
+            ("HTTP://H/Queue", "http://h/Queue"),
+            // Not a valid address yet: left exactly as typed.
+            ("Http://", "Http://"),
+            ("Http://LOCALHOST:", "Http://LOCALHOST:"),
+            ("", ""),
+        ] {
+            assert_eq!(super::normalized_address(typed), want, "{typed}");
+        }
     }
 
     #[test]

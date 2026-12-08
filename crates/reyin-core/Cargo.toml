@@ -1,6 +1,7 @@
 [package]
 name = "reyin-core"
 description = "Reyin print engine: printer actors, journal, recovery and confirmation."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -28,17 +29,17 @@ render = ["dep:reyin-render"]
 templates = ["render", "dep:reyin-templates"]
 
 [dependencies]
-reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.1", optional = true }
-reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.2", optional = true }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.2", optional = true, default-features = false }
 # Portable atomic publication: Unix parent sync and Windows write-through move.
 atomicwrites = "=0.4.4"
 bytes = "1"
 futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false }
 
-reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.1" }
+reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.2" }
 reyin-model.workspace = true
-reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.1" }
+reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.2" }
 rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -55,34 +56,34 @@ tokio = { version = "1", default-features = false, features = [
 ] }
 tracing = "0.1"
 ulid = "1"
-reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.1", optional = true }
-reyin-pdf = { path = "../reyin-pdf", version = "0.1.0-alpha.1", optional = true, default-features = false, features = [
+reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.2", optional = true }
+reyin-pdf = { path = "../reyin-pdf", version = "0.1.0-alpha.2", optional = true, default-features = false, features = [
     "hayro",
 ] }
 
 [dev-dependencies]
 async-trait = "0.1"
 # Test-only: compare the printed date with the editor's own resolution.
-reyin-editor-core = { path = "../reyin-editor-core", version = "0.1.0-alpha.1" }
+reyin-editor-core = { path = "../reyin-editor-core" }
 time = { version = "0.3", features = ["macros"] }
 futures-core = "0.3"
 futures-util = "0.3"
-reyin-driver-brother-ql = { path = "../reyin-driver-brother-ql", version = "0.1.0-alpha.1" }
-reyin-driver-brother-pt = { path = "../reyin-driver-brother-pt", version = "0.1.0-alpha.1" }
-reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.1" }
-reyin-driver-niimbot = { path = "../reyin-driver-niimbot", version = "0.1.0-alpha.1" }
-reyin-driver-zpl = { path = "../reyin-driver-zpl", version = "0.1.0-alpha.1" }
-reyin-driver-epl = { path = "../reyin-driver-epl", version = "0.1.0-alpha.1" }
-reyin-driver-cpcl = { path = "../reyin-driver-cpcl", version = "0.1.0-alpha.1" }
-reyin-driver-escpos = { path = "../reyin-driver-escpos", version = "0.1.0-alpha.1" }
-reyin-driver-dymo = { path = "../reyin-driver-dymo", version = "0.1.0-alpha.1" }
+reyin-driver-brother-ql = { path = "../reyin-driver-brother-ql" }
+reyin-driver-brother-pt = { path = "../reyin-driver-brother-pt" }
+reyin-driver-tspl = { path = "../reyin-driver-tspl" }
+reyin-driver-niimbot = { path = "../reyin-driver-niimbot" }
+reyin-driver-zpl = { path = "../reyin-driver-zpl" }
+reyin-driver-epl = { path = "../reyin-driver-epl" }
+reyin-driver-cpcl = { path = "../reyin-driver-cpcl" }
+reyin-driver-escpos = { path = "../reyin-driver-escpos" }
+reyin-driver-dymo = { path = "../reyin-driver-dymo" }
 # Tests mint a local-user proof with the proof crate itself (core is an allowed dependent).
-reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.1" }
+reyin-local-origin = { path = "../reyin-local-origin" }
 # Test-only fixture crate is workspace-private (publish = false); versionless so
 # Cargo strips it from the published manifest.
 reyin-fixtures = { path = "../reyin-fixtures" }
 reyin-model = { workspace = true, features = ["testing"] }
-reyin-sim = { path = "../reyin-sim", version = "0.1.0-alpha.1" }
+reyin-sim = { path = "../reyin-sim" }
 tempfile = "3"
 tokio = { version = "1", default-features = false, features = [
     "macros",

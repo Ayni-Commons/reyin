@@ -5,7 +5,8 @@
 //! `{{key}}`. The model and its checks live in `reyin-editor-core`; this file
 //! is the person's form over them. The panel is mounted once in the rail's
 //! Variables flyout (opened by the rail's Variables tool and by
-//! Automations > Edit variables), so there is one form and one list.
+//! Automations > Edit variables, or Label data > Edit variables in the browser), so there is
+//! one form and one list.
 //!
 //! The name, default and hostile-text rules are the editor core's
 //! (`Editor::variable_problem`); this file only turns the form into a
@@ -23,6 +24,11 @@ use crate::ui::field::{SelectField, TextField};
 
 /// The most characters of a variable label the panel shows.
 const MAX_SHOWN_LABEL: usize = 64;
+
+/// What the browser's panel says about filling variables from a file: the desktop app has the
+/// Batch job for it, the browser has no such screen.
+pub(crate) const DATA_FILE_NOTE: &str =
+    "To fill these variables from a data file, use Batch job in the desktop app.";
 
 /// The kinds the form can create and edit. The model has more (Counter, Secret,
 /// Image, QR); those keep the value rules of the template or batch that declares
@@ -354,6 +360,8 @@ fn current_value(editor: &Editor, key: &str) -> String {
 pub(crate) enum ValueInput {
     /// Text, date, image reference or choice.
     Text,
+    /// Several lines of text, kept as typed in a text area.
+    Multiline,
     /// A number.
     Number,
     /// True or false.
@@ -367,6 +375,7 @@ pub(crate) fn value_input(kind: &VariableKind) -> ValueInput {
     match kind {
         VariableKind::Number { .. } => ValueInput::Number,
         VariableKind::Boolean => ValueInput::Boolean,
+        VariableKind::Multiline { .. } => ValueInput::Multiline,
         VariableKind::Secret { .. } | VariableKind::Counter { .. } | VariableKind::Qr => {
             ValueInput::Hidden
         }
@@ -603,6 +612,9 @@ pub(crate) fn VariableTable(
             p { class: "field-hint",
                 "A variable is filled in wherever a text prints {{{{name}}}}. The value set here is used in the preview."
             }
+            if !cfg!(feature = "native-api") {
+                p { class: "field-hint", id: "variable-data-note", "{DATA_FILE_NOTE}" }
+            }
             button {
                 id: "variable-new",
                 r#type: "button",
@@ -830,10 +842,8 @@ pub(crate) fn VariableTable(
                                 }
                             } else {
                                 label { r#for: "{control_id}", "Value" }
-                                input {
-                                    id: "{control_id}",
-                                    value: "{current}",
-                                    onchange: move |event| {
+                                {
+                                    let on_change = move |event: FormEvent| {
                                         match value_from_text(&kind, &event.value()) {
                                             Ok(value) => {
                                                 editor.write().apply(Command::SetVariable {
@@ -843,7 +853,26 @@ pub(crate) fn VariableTable(
                                             }
                                             Err(error) => note.set(error),
                                         }
-                                    },
+                                    };
+                                    if input == ValueInput::Multiline {
+                                        // A single-line box drops the line breaks.
+                                        rsx! {
+                                            textarea {
+                                                id: "{control_id}",
+                                                rows: "3",
+                                                value: "{current}",
+                                                onchange: on_change,
+                                            }
+                                        }
+                                    } else {
+                                        rsx! {
+                                            input {
+                                                id: "{control_id}",
+                                                value: "{current}",
+                                                onchange: on_change,
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             if !editable {
@@ -1204,6 +1233,49 @@ mod tests {
     }
 
     #[test]
+    fn a_multiline_value_shows_its_two_lines() {
+        fn app() -> Element {
+            let editor = use_signal(|| {
+                let mut document = doc("{{sender}}");
+                document.variables = vec![VariableDecl {
+                    key: "sender".into(),
+                    kind: VariableKind::Multiline { max_len: None },
+                    label: "Sender".into(),
+                    required: false,
+                    default: Some(Value::String("NORTHLINE SUPPLY\nOutbound".into())),
+                }];
+                Editor::new(document)
+            });
+            let selected = use_signal(|| None::<usize>);
+            rsx! { VariableTable { editor, selected } }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        // A single-line box drops the break; a text area keeps it.
+        assert!(
+            html.contains("<textarea"),
+            "a multiline value is shown in a text area: {html}"
+        );
+        assert!(
+            html.contains("NORTHLINE SUPPLY\nOutbound"),
+            "the break between the two lines is kept: {html}"
+        );
+        assert_eq!(
+            value_input(&VariableKind::Multiline { max_len: None }),
+            ValueInput::Multiline
+        );
+        assert_eq!(
+            value_from_text(
+                &VariableKind::Multiline { max_len: None },
+                "NORTHLINE SUPPLY\nOutbound"
+            )
+            .expect("multiline"),
+            Some(Value::String("NORTHLINE SUPPLY\nOutbound".into()))
+        );
+    }
+
+    #[test]
     fn the_panel_says_which_kinds_are_edited_by_their_template() {
         fn app() -> Element {
             let editor = use_signal(|| {
@@ -1320,5 +1392,31 @@ mod tests {
         assert_corpus_inert("variable row label", |value| {
             VirtualDom::new_with_props(VariableRowLabel, VariableRowLabelProps { value })
         });
+    }
+
+    /// The browser's panel says where a data file fills the variables; the desktop app has the
+    /// Batch job there and says nothing.
+    #[test]
+    fn the_panel_points_the_browser_to_batch_job_in_the_desktop_app() {
+        fn app() -> Element {
+            let editor = use_signal(|| Editor::new(doc("Hello")));
+            let selected = use_signal(|| None::<usize>);
+            rsx! { VariableTable { editor, selected } }
+        }
+        assert_eq!(
+            DATA_FILE_NOTE,
+            "To fill these variables from a data file, use Batch job in the desktop app."
+        );
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert_eq!(
+            html.contains("variable-data-note"),
+            !cfg!(feature = "native-api"),
+            "{html}"
+        );
+        if !cfg!(feature = "native-api") {
+            assert!(html.contains(DATA_FILE_NOTE), "{html}");
+        }
     }
 }

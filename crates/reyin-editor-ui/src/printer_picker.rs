@@ -209,6 +209,44 @@ pub(crate) fn entry_from_choice(choice: &str) -> Option<PrinterEntry> {
     })
 }
 
+/// A row for each printer saved in Settings, so the chooser offers every printer the person
+/// has set up, not only the ones the last search found (a network printer on this computer or
+/// a printer that is switched off is never in a search). A printer with no address or an
+/// unknown kind has no row; a nickname becomes the row's name.
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
+pub(crate) fn saved_rows() -> Vec<PrinterEntry> {
+    let mut rows: Vec<PrinterEntry> = Vec::new();
+    for printer in crate::print::prefs::known_printers().printers {
+        let Some(mut row) = entry_from_choice(&printer.choice) else {
+            continue;
+        };
+        if rows.iter().any(|r| r.device == row.device) {
+            continue;
+        }
+        if !printer.nickname.is_empty() {
+            row.name = printer.nickname.clone();
+        }
+        rows.push(row);
+    }
+    rows
+}
+
+/// The rows of a search followed by the saved printers it did not list again: a row the
+/// search made wins over the saved row of the same device (the same kind and address).
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
+pub(crate) fn with_saved_rows(
+    found: Vec<PrinterEntry>,
+    saved: Vec<PrinterEntry>,
+) -> Vec<PrinterEntry> {
+    let mut rows = found;
+    for row in saved {
+        if !rows.iter().any(|r| r.device == row.device) {
+            rows.push(row);
+        }
+    }
+    rows
+}
+
 /// Where a printer was found, in words for its row.
 pub(crate) fn transport_label(kind: TransportKind) -> &'static str {
     match kind {
@@ -639,6 +677,53 @@ mod tests {
         let mut other = identified;
         other.device.address = "fake-address-b".into();
         assert!(!choice_is_listed(&[other], &saved));
+    }
+
+    /// The chooser lists what the search found and then every saved printer it did not list
+    /// again; a printer saved with a nickname shows that name.
+    #[test]
+    fn saved_printers_follow_the_found_ones_without_repeating_a_device() {
+        let saved = format!("n|net-a{FIELD}tcp{FIELD}127.0.0.1:9101{FIELD}generic-tspl-203");
+        let row = entry_from_choice(&saved).expect("a saved row");
+        let found = bluetooth_entry();
+        let rows = with_saved_rows(vec![found.clone()], vec![row.clone()]);
+        assert_eq!(rows, vec![found.clone(), row.clone()]);
+        // The same device in both: the search's row stands alone.
+        let mut seen = row.clone();
+        seen.id = "found-by-search".into();
+        let rows = with_saved_rows(vec![seen.clone()], vec![row]);
+        assert_eq!(rows, vec![seen]);
+        assert_eq!(with_saved_rows(Vec::new(), Vec::new()), Vec::new());
+        // A saved printer that is switched off is a listed row, so the Print screen does not start
+        // another search for it (the stale-choice refresh asks `choice_is_listed`).
+        let listed = with_saved_rows(Vec::new(), vec![entry_from_choice(&saved).expect("row")]);
+        assert!(choice_is_listed(&listed, &saved));
+    }
+
+    /// Every printer saved in Settings is a row, and the nickname is its name.
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn every_saved_printer_has_a_row() {
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let root = tempfile::tempdir().expect("settings root");
+        crate::storage::set_test_root(Some(root.path().to_path_buf()));
+        let zpl = format!("n|net-z{FIELD}tcp{FIELD}127.0.0.1:9100{FIELD}generic-zpl-203");
+        let tspl = format!("n|net-t{FIELD}tcp{FIELD}127.0.0.1:9101{FIELD}generic-tspl-203");
+        assert!(crate::print::prefs::save_last_printer(&zpl));
+        assert!(crate::print::prefs::save_last_printer(&tspl));
+        let key = crate::print::prefs::printer_key(&tspl);
+        crate::print::prefs::rename_printer(&key, "Dock TSPL").expect("renamed");
+        let rows = saved_rows();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert!(rows.iter().any(|r| encode_choice_for(r) == zpl));
+        let named = rows
+            .iter()
+            .find(|r| encode_choice_for(r) == tspl)
+            .expect("tspl");
+        assert_eq!(named.name, "Dock TSPL");
+        crate::storage::set_test_root(None);
     }
 
     /// The menu setup screen has no observed device: a row is built from the

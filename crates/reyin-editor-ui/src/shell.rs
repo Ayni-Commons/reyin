@@ -284,14 +284,12 @@ fn RailToolList(
     selected: Signal<Option<usize>>,
     #[props(default = false)] in_sheet: bool,
 ) -> Element {
-    use crate::rail_layout as layout;
-    let mut customize = use_signal(|| false);
-    let mut dragging = use_signal(|| None::<String>);
-    let order = layout::ORDER();
+    let order = crate::rail_layout::ORDER();
     rsx! {
         // One list in two groups. Every tool is always on the rail: the groups
         // take the height their tiles need and the rail scrolls as a whole in a
-        // short window, so no tile can be squeezed out of sight. Customize only changes the order.
+        // short window, so no tile can be squeezed out of sight. The order is
+        // changed in Settings > Layout.
         nav {
             id: "design-rail-layout", class: "rail grouped-rail",
             "aria-label": "Tools",
@@ -299,82 +297,18 @@ fn RailToolList(
                 div {
                     class: "rail-section",
                     role: "group", "aria-label": if section == 0 { "Upper tools" } else { "Lower tools" },
-                    ondragover: move |event| {
-                        if dragging.peek().is_some() { event.prevent_default(); event.stop_propagation(); }
-                    },
-                    ondrop: move |event| {
-                        if let Some(id) = dragging.take() {
-                            event.prevent_default();
-                            event.stop_propagation();
-                            layout::move_tile(&id, section, None);
-                        }
-                    },
-                    for (position, id) in tiles.iter().enumerate() {
-                        {
-                            let source_id = id.clone();
-                            let target_id = id.clone();
-                            let move_id = id.clone();
-                            let before = position.checked_sub(1).and_then(|i| tiles.get(i)).cloned();
-                            let after = tiles.get(position + 2).cloned();
-                            let has_next = position + 1 < tiles.len();
-                            rsx! {
-                                div {
-                                    key: "{id}", class: "rail-tile",
-                                    draggable: "{customize()}",
-                                    ondragstart: move |event| {
-                                        if customize() { dragging.set(Some(source_id.clone())); }
-                                        else { event.prevent_default(); }
-                                    },
-                                    ondragend: move |_| dragging.set(None),
-                                    ondragover: move |event| {
-                                        if dragging.peek().is_some() { event.prevent_default(); event.stop_propagation(); }
-                                    },
-                                    ondrop: move |event| {
-                                        if let Some(id) = dragging.take() {
-                                            event.prevent_default();
-                                            event.stop_propagation();
-                                            layout::move_tile(&id, section, Some(&target_id));
-                                        }
-                                    },
-                                    RailTile { id: id.clone(), editor, selected, in_sheet }
-                                    if customize() {
-                                        select {
-                                            id: "move-{move_id}",
-                                            "aria-label": "Move {rail_tile_label(&move_id)}",
-                                            value: "",
-                                            onchange: move |event| {
-                                                match event.value().as_str() {
-                                                    "up" => layout::move_tile(&move_id, section, before.as_deref()),
-                                                    "down" => layout::move_tile(&move_id, section, after.as_deref()),
-                                                    "other" => layout::move_tile(&move_id, 1 - section, None),
-                                                    _ => return,
-                                                }
-                                                crate::library_panel::focus_after_render(&format!("move-{move_id}"));
-                                            },
-                                            option { value: "", "Move…" }
-                                            option { value: "up", disabled: position == 0, "Up" }
-                                            option { value: "down", disabled: !has_next, "Down" }
-                                            option { value: "other", "Other section" }
-                                        }
-                                    }
-                                }
-                            }
+                    for id in tiles.iter() {
+                        div { key: "{id}", class: "rail-tile",
+                            RailTile { id: id.clone(), editor, selected, in_sheet }
                         }
                     }
                 }
-            }
-            button {
-                class: "rail-customize small",
-                r#type: "button",
-                "aria-pressed": "{customize()}",
-                onclick: move |_| customize.toggle(),
-                if customize() { "Done" } else { "Customize" }
             }
         }
     }
 }
 
-fn rail_tile_label(id: &str) -> &'static str {
+pub(crate) fn rail_tile_label(id: &str) -> &'static str {
     match id {
         "rail-home" => "Home",
         "rail-templates" => "Templates",
@@ -611,6 +545,7 @@ fn DockCard(
     rsx! {
         Card {
             id: panel.id(),
+            testid: panel.testid(),
             title,
             side: match (drawer, panel.location()) {
                 (true, _) | (_, Location::Floating) => PanelSide::Top,
@@ -713,6 +648,7 @@ pub(crate) fn DockSlot(
     };
     rsx! {
         div { class: "{class} dock-slot-{location.key()}",
+            "data-testid": if drawer { None } else { Some(location.testid()) },
             id: if location == Location::Right && !drawer { Some("right-design-dock") } else { None },
             for panel in panels {
                 DockCard { key: "{panel.id()}", panel, editor, selected, draft, view, drawer }

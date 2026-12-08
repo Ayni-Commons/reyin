@@ -293,7 +293,7 @@ window.__reyinMenuCleanup = () => {
 await new Promise(() => {});
 "#;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", kind_mobile))]
 mod web {
     use super::*;
 
@@ -353,7 +353,7 @@ if (inside) {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", kind_mobile)))]
 mod web {
     pub(crate) fn open_dialog() {}
     pub(crate) fn close_dialog() {}

@@ -52,3 +52,50 @@ fn builtins_match_goldens() {
     }
     assert_eq!(checked, builtin::list().len());
 }
+
+/// The product-price template prints its PROMO flag only when `promo` is true, and the
+/// resolved flag carries no condition left over: the renderer draws only elements whose
+/// condition is settled, so a leftover `promo` would leave the flag blank.
+#[test]
+fn product_price_promo_flag_follows_the_promo_variable() {
+    let engine = Engine::new();
+    let tpl = builtin::get("builtin:product-price").expect("template loads");
+    for (value, shown) in [
+        (serde_json::Value::Null, false),
+        (serde_json::Value::Bool(true), true),
+        (serde_json::Value::String("true".into()), true),
+        (serde_json::Value::Bool(false), false),
+        (serde_json::Value::String("false".into()), false),
+    ] {
+        let mut sample = builtin::sample("builtin:product-price").expect("sample");
+        if value.is_null() {
+            // Absent: the optional variable has no default, so the flag does not print.
+            sample.remove("promo");
+        } else {
+            sample.insert("promo".into(), value.clone());
+        }
+        let mut ctx = RenderContext::fixed();
+        let outcome = engine
+            .resolve(&tpl, std::slice::from_ref(&sample), &mut ctx)
+            .expect("resolves");
+        let doc = &outcome.labels[0].document;
+        let flag = doc.elements.iter().find(|e| e.common().id == "promo-flag");
+        assert_eq!(flag.is_some(), shown, "promo = {value}");
+        if let Some(flag) = flag {
+            assert_eq!(flag.common().print_if, None, "promo = {value}");
+        }
+        // No element of the resolved label keeps an unsettled condition.
+        assert!(no_condition_left(&doc.elements), "promo = {value}");
+    }
+}
+
+/// Whether no element, inside groups too, still carries a print condition.
+fn no_condition_left(elements: &[reyin_model::label::Element]) -> bool {
+    elements.iter().all(|e| {
+        e.common().print_if.is_none()
+            && match e {
+                reyin_model::label::Element::Group(g) => no_condition_left(&g.children),
+                _ => true,
+            }
+    })
+}

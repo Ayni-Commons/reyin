@@ -1,7 +1,9 @@
 //! The web (browser) build's print queue: one owner, one list (decision D2, packet P4).
 //!
 //! [`WebQueue`] in `reyin-editor-core` owns the queue and the contract; this module is its
-//! browser side:
+//! browser side. The iOS app uses the same queue: its text is kept in a file in the app folder,
+//! Print all and Continue ask in a native alert, and one editor instance owns the queue through
+//! a lock file (see `mod owner`), so a second instance sends nothing.
 //!
 //! * **Storage** (Q2): the queue is kept in the browser's local storage as one text in the v2
 //!   format. A v1 value (the old `print-queue`) is discarded with a notice, never guessed at.
@@ -153,17 +155,29 @@ fn copies_sentence(copies: u64) -> String {
     }
 }
 
-/// Ask the person in the browser's own window. In a host test build (no browser) a test hook
-/// answers; with no hook the answer is "no", so nothing is ever sent unseen.
-fn ask(text: &str) -> bool {
+/// Ask the person in the system's own window: the browser's `window.confirm` on the web, a native
+/// alert in the phone app. In a host test build a test hook answers; with no window to ask, the
+/// answer is "no", so nothing is ever sent unseen.
+async fn ask(text: &str, continuing: bool) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
+        let _ = continuing;
         web_sys::window()
             .and_then(|window| window.confirm_with_message(text).ok())
             .unwrap_or(false)
     }
+    #[cfg(all(kind_mobile, not(test)))]
+    {
+        let (title, yes) = if continuing {
+            ("Continue printing", "Continue")
+        } else {
+            ("Print labels", "Print")
+        };
+        crate::mobile_native::confirm(title, text, yes).await
+    }
     #[cfg(all(not(target_arch = "wasm32"), test))]
     {
+        let _ = continuing;
         TEST_CONFIRM.with(|answer| {
             answer
                 .borrow_mut()
@@ -171,10 +185,10 @@ fn ask(text: &str) -> bool {
                 .is_some_and(|answer| answer(text))
         })
     }
-    #[cfg(all(not(target_arch = "wasm32"), not(test)))]
+    #[cfg(all(not(target_arch = "wasm32"), not(test), not(kind_mobile)))]
     {
         // A host build without a browser cannot ask a person: nothing is sent unseen.
-        let _ = text;
+        let _ = (text, continuing);
         false
     }
 }
@@ -252,6 +266,15 @@ pub(crate) fn launch_with_queue_lock() {
     });
 }
 
+/// Capture mode: the queue lives in memory only (the storage stand-in), asks for no Web Lock and
+/// opens no channel shared with other tabs, so a capture tab never blocks a real editor tab.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn launch_without_queue_lock() {
+    // The memory-only queue has no other owner, so this page may use it.
+    QUEUE_LOCK_HELD.set(true);
+    dioxus::launch(crate::App);
+}
+
 #[cfg(target_arch = "wasm32")]
 thread_local! {
     static QUEUE_LOCK_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -260,8 +283,146 @@ thread_local! {
 fn queue_lock_held() -> bool {
     #[cfg(target_arch = "wasm32")]
     return QUEUE_LOCK_HELD.get();
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(kind_mobile)]
+    return owner::held_here();
+    #[cfg(all(not(target_arch = "wasm32"), not(kind_mobile)))]
     true
+}
+
+/// The phone app's form of the browser's Web Lock. One flag per process and an exclusive lock on
+/// a file in the app's folder: the first thread to ask takes both and keeps them until the
+/// process ends, and every other asker finds the queue taken and sends nothing. The answer is
+/// cached per thread (`HELD_HERE`), so it is the thread that asked first that owns the queue.
+/// On iOS the app has one scene and one UI thread, so that is the editor. Android needs
+/// ownership per editor instance (an activity recreated by a dark-mode or locale change runs a
+/// new instance in the same process, which today would find the queue taken by the old one),
+/// so release on destroy has to come with that port.
+#[cfg(kind_mobile)]
+mod owner {
+    use std::cell::Cell;
+    use std::fs::File;
+    use std::path::Path;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// What a process keeps to be the owner: the flag and the locked file.
+    pub(super) struct QueueOwner {
+        taken: AtomicBool,
+        file: Mutex<Option<File>>,
+    }
+
+    impl QueueOwner {
+        pub(super) const fn new() -> Self {
+            Self {
+                taken: AtomicBool::new(false),
+                file: Mutex::new(None),
+            }
+        }
+
+        /// Takes ownership: this instance's flag, then an exclusive lock on `print-queue.lock`
+        /// in `support`. `false` when either is already taken or the file cannot be locked
+        /// (it fails closed: an owner nobody can prove is no owner).
+        pub(super) fn acquire(&self, support: &Path) -> bool {
+            if self.taken.swap(true, Ordering::SeqCst) {
+                return false;
+            }
+            let locked = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(support.join("print-queue.lock"))
+                .ok()
+                .and_then(|file| file.try_lock().is_ok().then_some(file));
+            match locked {
+                Some(file) => {
+                    *self.file.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
+                    true
+                }
+                None => {
+                    self.taken.store(false, Ordering::SeqCst);
+                    false
+                }
+            }
+        }
+
+        /// Gives ownership up (tests only: the real owner holds until the process ends).
+        #[cfg(test)]
+        pub(super) fn release(&self) {
+            *self.file.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            self.taken.store(false, Ordering::SeqCst);
+        }
+    }
+
+    #[cfg_attr(test, allow(dead_code))]
+    static PROCESS: QueueOwner = QueueOwner::new();
+
+    thread_local! {
+        /// Whether the editor on this thread (the one UI thread of an app) owns the queue.
+        static HELD_HERE: Cell<Option<bool>> = const { Cell::new(None) };
+        /// What a host test's "process" answers; tests have no app folder to lock.
+        #[cfg(test)]
+        pub(super) static TEST_OWNER: Cell<bool> = const { Cell::new(true) };
+    }
+
+    /// Whether this thread owns the queue. The first question takes it (or finds it taken), so
+    /// whatever asks first, the host or a screen, gets the same answer for the whole run.
+    pub(super) fn held_here() -> bool {
+        if let Some(known) = HELD_HERE.get() {
+            return known;
+        }
+        #[cfg(test)]
+        let got = TEST_OWNER.get();
+        #[cfg(not(test))]
+        let got = crate::mobile_native::roots().is_ok_and(|roots| PROCESS.acquire(&roots.support));
+        HELD_HERE.set(Some(got));
+        got
+    }
+
+    #[cfg(test)]
+    pub(super) fn forget_here() {
+        HELD_HERE.set(None);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn folder(name: &str) -> std::path::PathBuf {
+            let dir =
+                std::env::temp_dir().join(format!("reyin-owner-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).expect("folder");
+            dir
+        }
+
+        #[test]
+        fn a_second_owner_in_the_process_does_not_get_the_queue() {
+            let dir = folder("flag");
+            let first = QueueOwner::new();
+            assert!(first.acquire(&dir));
+            assert!(!first.acquire(&dir), "the flag is taken");
+            first.release();
+            assert!(first.acquire(&dir), "released: the next one may own it");
+            first.release();
+        }
+
+        #[test]
+        fn the_file_lock_stops_a_second_instance_that_has_its_own_flag() {
+            let dir = folder("file");
+            let one = QueueOwner::new();
+            let two = QueueOwner::new();
+            assert!(one.acquire(&dir));
+            assert!(!two.acquire(&dir), "the file is locked by the first");
+            one.release();
+            assert!(two.acquire(&dir));
+            two.release();
+        }
+
+        #[test]
+        fn an_unusable_folder_means_no_owner() {
+            let missing = std::env::temp_dir().join("reyin-owner-missing/none/at/all");
+            assert!(!QueueOwner::new().acquire(&missing));
+        }
+    }
 }
 
 fn require_queue_lock() -> Result<(), ApiError> {
@@ -272,6 +433,11 @@ fn require_queue_lock() -> Result<(), ApiError> {
     }
 }
 
+#[cfg(kind_mobile)]
+const QUEUE_UNAVAILABLE: &str =
+    "The print queue is in use by another Reyin window. Close it and open Reyin again.";
+
+#[cfg(not(kind_mobile))]
 const QUEUE_UNAVAILABLE: &str = "The print queue needs exclusive access. Close other Reyin tabs and reload this page in a browser that supports Web Locks.";
 
 /// The one web queue and its browser side (storage and sending).
@@ -353,6 +519,10 @@ impl WebHost {
     /// The one sending loop (Q9): ask the queue for the next copy, send it, report back.
     /// Nothing here decides by itself; a pause, a refusal or a failure stops it.
     async fn pump(&self) {
+        // Only the one owner sends: a second editor instance finds nothing it may send.
+        if !queue_lock_held() {
+            return;
+        }
         let _sending = SendingFlag::start();
         let mut usb = BTreeMap::new();
         while let WebStep::Send(copy) = self.queue.next_copy() {
@@ -447,6 +617,8 @@ pub(crate) fn reset_for_tests() {
     *QUEUE_COUNT.write() = 0;
     *SCREEN_SENDING.write() = false;
     HOST.with(|cell| *cell.borrow_mut() = None);
+    #[cfg(kind_mobile)]
+    owner::forget_here();
     TEST_CONFIRM.with(|answer| *answer.borrow_mut() = None);
 }
 
@@ -499,9 +671,14 @@ pub(crate) fn summary() -> String {
     let labels = queue.list().map_or(0u64, |items| {
         items.iter().map(|i| u64::from(i.copies)).sum()
     });
+    summary_text(u64::try_from(items).unwrap_or(u64::MAX), labels)
+}
+
+/// "1 item, 1 label": `plural` already writes the count, so it is not repeated here.
+fn summary_text(items: u64, labels: u64) -> String {
     format!(
-        "{items} {}, {labels} {}",
-        plural(u64::try_from(items).unwrap_or(u64::MAX), "item", "items"),
+        "{}, {}",
+        plural(items, "item", "items"),
         plural(labels, "label", "labels")
     )
 }
@@ -864,7 +1041,7 @@ impl WebQueueApi {
         }
         // The person is shown the queue that was read, then confirms in the browser's window.
         // Page script can open the window but only a person can answer it.
-        if !ask(&confirm_text(&view, scope, continuing)) {
+        if !ask(&confirm_text(&view, scope, continuing), continuing).await {
             return Ok(QueueRelease::Declined);
         }
         let queue = &self.host.queue;
@@ -1283,6 +1460,13 @@ mod tests {
     use super::*;
     use reyin_editor_core::screens::queue::QueueApi;
 
+    #[test]
+    fn queue_summary_writes_each_count_once() {
+        assert_eq!(summary_text(1, 1), "1 item, 1 label");
+        assert_eq!(summary_text(0, 0), "0 items, 0 labels");
+        assert_eq!(summary_text(2, 5), "2 items, 5 labels");
+    }
+
     /// The signals of the queue need a Dioxus runtime; a host test gives each test its own.
     fn in_runtime<R>(f: impl FnOnce() -> R) -> R {
         let mut dom = VirtualDom::new(|| rsx! { span { "queue" } });
@@ -1453,6 +1637,47 @@ mod tests {
                 api.host.queue.list().unwrap()[0].state,
                 QueueItemState::Pending
             );
+            reset_for_tests();
+            crate::storage::write_print_queue("").unwrap();
+        });
+    }
+
+    /// A second editor instance in the same process (an Android activity recreated, say) finds
+    /// the queue taken: its loop sends nothing and its screens are refused.
+    #[cfg(kind_mobile)]
+    #[test]
+    fn a_second_editor_instance_finds_the_queue_taken_and_sends_nothing() {
+        in_runtime(|| {
+            reset_storage();
+            let first = host();
+            assert!(queue_lock_held(), "the first instance owns the queue");
+            drop(first);
+
+            // The second instance: the process already has an owner.
+            reset_for_tests();
+            owner::TEST_OWNER.set(false);
+            let second = host();
+            assert!(!queue_lock_held());
+            assert_eq!(second.load_notice, QUEUE_UNAVAILABLE);
+            let api = WebQueueApi::new();
+            let added = block_on(QueueApi::queue_add_picture(&api, request("One", false)));
+            assert!(
+                added.is_err(),
+                "the queue is unavailable to a second instance"
+            );
+            // Even if something were released, its loop sends nothing.
+            TEST_SEND.with(|answers| *answers.borrow_mut() = Some(vec![Ok(())]));
+            block_on(second.pump());
+            TEST_SEND.with(|answers| {
+                assert_eq!(
+                    answers.borrow().as_ref().map(Vec::len),
+                    Some(1),
+                    "no copy was handed to the sender"
+                );
+                *answers.borrow_mut() = None;
+            });
+
+            owner::TEST_OWNER.set(true);
             reset_for_tests();
             crate::storage::write_print_queue("").unwrap();
         });

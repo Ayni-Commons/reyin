@@ -1,6 +1,7 @@
 [package]
 name = "reyin-cli"
 description = "Reyin command-line interface."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,17 +16,17 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-reyin = { path = "../../crates/reyin", version = "0.1.0-alpha.1", features = ["ipp-server", "sim", "hub", "pdf-worker", "control-client"] }
-reyin-data = { path = "../../crates/reyin-data", version = "0.1.0-alpha.1", default-features = false, features = ["csv", "json", "fs"] }
-reyin-batch = { path = "../../crates/reyin-batch", version = "0.1.0-alpha.1", features = ["core"] }
-reyin-core = { path = "../../crates/reyin-core", version = "0.1.0-alpha.1", default-features = false }
+reyin = { path = "../../crates/reyin", version = "0.1.0-alpha.2", features = ["ipp-server", "sim", "hub", "pdf-worker", "control-client"] }
+reyin-data = { path = "../../crates/reyin-data", version = "0.1.0-alpha.2", default-features = false, features = ["csv", "json", "fs"] }
+reyin-batch = { path = "../../crates/reyin-batch", version = "0.1.0-alpha.2", features = ["core"] }
+reyin-core = { path = "../../crates/reyin-core", version = "0.1.0-alpha.2", default-features = false }
 # The local-origin proof: only `reyin-cli` (here), `reyin-core` and the editor may name it
 # (deny.toml wrapper rule). It is minted in one place, `src/origin.rs`.
-reyin-local-origin = { path = "../../crates/reyin-local-origin", version = "0.1.0-alpha.1" }
-reyin-channel = { path = "../../crates/reyin-channel", version = "0.1.0-alpha.1" }
-reyin-model = { path = "../../crates/reyin-model", version = "0.1.0-alpha.1" }
-reyin-driver-zpl = { path = "../../crates/reyin-driver-zpl", version = "0.1.0-alpha.1" }
-reyin-profiles = { path = "../../crates/reyin-profiles", version = "0.1.0-alpha.1" }
+reyin-local-origin = { path = "../../crates/reyin-local-origin", version = "0.1.0-alpha.2" }
+reyin-channel = { path = "../../crates/reyin-channel", version = "0.1.0-alpha.2" }
+reyin-model = { path = "../../crates/reyin-model", version = "0.1.0-alpha.2" }
+reyin-driver-zpl = { path = "../../crates/reyin-driver-zpl", version = "0.1.0-alpha.2" }
+reyin-profiles = { path = "../../crates/reyin-profiles", version = "0.1.0-alpha.2" }
 clap = "4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

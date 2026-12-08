@@ -42,7 +42,6 @@ fn channels_registry_lists_every_channel() {
         "ipp-tls-server",
         "sync-hub-listener",
         "sync-client",
-        "jwks-fetch",
         "relay-client",
         "printer-link",
         "demo-server",

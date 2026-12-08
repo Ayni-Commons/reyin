@@ -170,13 +170,18 @@ fn kind_icon(kind: ToastKind) -> Element {
 #[component]
 pub(crate) fn ToastHost() -> Element {
     let queue = TOASTS();
-    let toast = visible(&queue);
+    // A capture page shows no toast (and starts no timer for one).
+    let toast = if crate::capture_mode() {
+        None
+    } else {
+        visible(&queue)
+    };
     // One timer for the toast that is actually visible. A new id schedules the
     // next dismissal; dismissing runs the effect again for the next in line.
     let mut scheduled = use_signal(|| 0u64);
     use_effect(move || {
         let queue = TOASTS();
-        let Some(toast) = visible(&queue) else {
+        let Some(toast) = visible(&queue).filter(|_| !crate::capture_mode()) else {
             scheduled.set(0);
             return;
         };

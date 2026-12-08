@@ -122,6 +122,20 @@ impl QueueScreen {
     }
 }
 
+/// What the drawer says under its heading. The browser's queue holds labels only and has no
+/// screen for a batch or a pack, so its empty drawer says how a label gets in.
+pub(crate) fn state_sentence(state: DrawerState) -> &'static str {
+    if !cfg!(feature = "native-api") && matches!(state, DrawerState::Empty) {
+        WEB_EMPTY_SENTENCE
+    } else {
+        state.sentence()
+    }
+}
+
+/// The empty drawer of a build without batches or packs.
+pub(crate) const WEB_EMPTY_SENTENCE: &str =
+    "No labels are waiting. Use Add to queue on the Print screen to add one.";
+
 fn pill(state: ItemStateView) -> String {
     format!("cq-pill {}", state.slug())
 }
@@ -208,7 +222,7 @@ pub(crate) fn QueueSection(screen: QueueScreen, on_event: EventHandler<QueueEven
     rsx! {
         section { id: "{ROOT_ID}", class: "{layout}", "aria-labelledby": "cq-title",
             h3 { id: "cq-title", "Queue" }
-            p { class: "hint cq-state", role: "status", "aria-live": "polite", "{state.sentence()}" }
+            p { class: "hint cq-state", role: "status", "aria-live": "polite", "{state_sentence(state)}" }
             if let Some(notice) = screen.notice {
                 p { class: "hint cq-notice", role: "status", "{notice}" }
             }
@@ -615,4 +629,34 @@ pub(crate) fn move_in_group(
     let group = view.groups.iter().find(|g| g.printer == printer)?;
     let index = group.entries.iter().position(|e| e.item == item)?;
     move_target_in_group(&group.entries, index, way)
+}
+
+#[cfg(test)]
+mod web_sentence_tests {
+    use super::*;
+
+    /// The browser's empty drawer says how a label gets in, not that a batch has its own screen.
+    #[cfg(not(feature = "native-api"))]
+    #[test]
+    fn the_browser_empty_drawer_names_add_to_queue() {
+        assert_eq!(
+            state_sentence(DrawerState::Empty),
+            "No labels are waiting. Use Add to queue on the Print screen to add one."
+        );
+        assert!(!state_sentence(DrawerState::Empty).contains("pack"));
+        assert_eq!(
+            state_sentence(DrawerState::Waiting),
+            DrawerState::Waiting.sentence()
+        );
+    }
+
+    /// The desktop drawer keeps the sentence about batches and packs.
+    #[cfg(feature = "native-api")]
+    #[test]
+    fn the_desktop_empty_drawer_keeps_the_batch_sentence() {
+        assert_eq!(
+            state_sentence(DrawerState::Empty),
+            DrawerState::Empty.sentence()
+        );
+    }
 }

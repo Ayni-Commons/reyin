@@ -1175,7 +1175,7 @@ fn resolve_element(
         element: id.clone(),
         message: m,
     };
-    Ok(Some(match el {
+    let mut resolved = match el {
         Element::Text(e) => {
             let mut e = e.clone();
             // The pieces are only needed to carry styled runs over to the resolved
@@ -1241,7 +1241,7 @@ fn resolve_element(
             let text = expr::format_date(&e.format, dt, &state.ctx.locale).map_err(eval_err)?;
             state.spend(text.len(), &id)?;
             Element::Text(reyin_model::label::TextElement {
-                common: cleared_common(&e.common),
+                common: e.common.clone(),
                 text,
                 font: e.style.font.clone(),
                 size_pt: e.style.size_pt,
@@ -1264,7 +1264,7 @@ fn resolve_element(
             let text = format!("{prefix}{}{suffix}", pad_counter(value, e.pad));
             state.spend(text.len(), &id)?;
             Element::Text(reyin_model::label::TextElement {
-                common: cleared_common(&e.common),
+                common: e.common.clone(),
                 text,
                 font: e.style.font.clone(),
                 size_pt: e.style.size_pt,
@@ -1303,7 +1303,11 @@ fn resolve_element(
         // Element is non_exhaustive: fail closed rather than pass through a
         // variant this build cannot resolve.
         _ => return Err(eval_err("unsupported element type".into())),
-    }))
+    };
+    // The condition has been evaluated (true): clear it so the renderer, which
+    // draws only conditions already settled to `true`, does not drop the element.
+    resolved.common_mut().print_if = None;
+    Ok(Some(resolved))
 }
 
 /// Refuse one raw printer-command element: always when the values are untrusted,
@@ -1397,13 +1401,6 @@ fn resolve_payload(
         }
         other => Ok(other.clone()),
     }
-}
-
-/// The common block with `print_if` cleared (it has been evaluated).
-fn cleared_common(common: &reyin_model::label::ElementCommon) -> reyin_model::label::ElementCommon {
-    let mut common = common.clone();
-    common.print_if = None;
-    common
 }
 
 #[cfg(test)]

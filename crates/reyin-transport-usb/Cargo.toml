@@ -1,6 +1,7 @@
 [package]
 name = "reyin-transport-usb"
 description = "USB printer transport for Reyin."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

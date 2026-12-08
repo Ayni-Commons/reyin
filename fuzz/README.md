@@ -27,7 +27,7 @@ only when it contains no personal data.
 | Area | Targets |
 | --- | --- |
 | Connector relay | `connect_frame` (strict frame decoder and every typed parser), `connect_offer` (job-offer parse, policy, decryption, E2E open) |
-| Sync | `sync_frame` (CBOR frames and sealed workspace payload), `sync_tickets` (JWKS and compact-ticket verification), `sync_pairing` (pairing URI and sealed payload), `sync_item` (Automerge item documents and incremental changes) |
+| Sync | `sync_frame` (CBOR frames and sealed workspace payload), `sync_pairing` (pairing URI and sealed payload), `sync_item` (Automerge item documents and incremental changes) |
 | Formats | `png`, `jpeg`, `pwg`, `urf` |
 | PDF | `pdf` (worker protocol decoder, plus PDFium open/render when available) |
 | IPP | `ipp_request` |

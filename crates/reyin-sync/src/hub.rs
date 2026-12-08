@@ -9,18 +9,27 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
+use sha2::Digest;
+
 use crate::audit::{AuditAction, AuditEntry, AuditLog};
 use crate::codec::{ChangeRecord, DeviceRecord, DirectoryRecord, Frame, Role, SignedRecord};
 use crate::crypto::{self, DeviceKeys};
 use crate::error::SyncError;
 use crate::ids::{DeviceId, ItemId, WorkspaceId};
 use crate::store::{Store, StoredDirectoryEntry, StoredRecord};
+use crate::verify::{
+    MAX_TICKET_BYTES, MAX_TICKET_LIFETIME_SECS, TicketPurpose, VerifyTicket, is_valid_jti,
+};
 
 /// Maximum used-ticket ids retained between restarts (and in memory).
 pub const MAX_TICKET_REPLAY_ENTRIES: usize = 4096;
 /// Largest item quota an operator may set.
 pub const MAX_ITEM_QUOTA: u64 = 10_000_000;
-const META_TICKET_REPLAY: &str = "tickets:used";
+/// Used-ticket ledger: `{"entries": [{"jti", "hash", "exp"}]}`.
+const META_TICKET_LEDGER: &str = "tickets:used:v2";
+/// Old used-ticket ledger (a map of `jti` to expiry), still written so that an
+/// older binary reads a ledger after a rollback.
+const META_TICKET_REPLAY_OLD: &str = "tickets:used";
 const META_ITEM_QUOTA: &str = "item_quota";
 
 /// Maximum number of changes returned by one pull.
@@ -93,13 +102,31 @@ struct Lease {
     expires_at: i64,
 }
 
-/// Storage operations the hub needs; implemented by the SQLite store and the
-/// optional Postgres backend.
+/// Storage operations the hub needs; implemented by the SQLite store and by
+/// stores outside this crate.
+///
+/// **One process per hub store.** A `Hub` keeps state in memory (the
+/// used-ticket ledger, pairing offers, leases) that is only correct while one
+/// process owns the workspace's storage. An implementation must guarantee that
+/// for the life of the `Hub`: the SQLite store does it through
+/// [`Store::open_hub`], which takes an exclusive lock on `<database>.lock`; a
+/// store on a database server would hold a session-level lock per workspace.
 pub trait HubStore: Send {
     /// Read a metadata value.
     fn meta(&self, key: &str) -> Result<Option<Vec<u8>>, SyncError>;
     /// Write a metadata value.
     fn set_meta(&self, key: &str, value: &[u8]) -> Result<(), SyncError>;
+    /// Write several metadata values in order.
+    ///
+    /// The default writes them one after another and stops at the first
+    /// failure; a store that has transactions overrides it to write all of
+    /// them or none.
+    fn set_metas(&self, entries: &[(&str, &[u8])]) -> Result<(), SyncError> {
+        for (key, value) in entries {
+            self.set_meta(key, value)?;
+        }
+        Ok(())
+    }
     /// Remove a meta value.
     fn remove_meta(&self, key: &str) -> Result<(), SyncError>;
     /// All roster records.
@@ -206,6 +233,9 @@ impl HubStore for Store {
     }
     fn set_meta(&self, key: &str, value: &[u8]) -> Result<(), SyncError> {
         Store::set_meta(self, key, value)
+    }
+    fn set_metas(&self, entries: &[(&str, &[u8])]) -> Result<(), SyncError> {
+        Store::set_metas(self, entries)
     }
     fn remove_meta(&self, key: &str) -> Result<(), SyncError> {
         Store::remove_meta(self, key)
@@ -350,9 +380,9 @@ pub struct Hub {
     pending_joins: Mutex<BTreeMap<DeviceId, PendingJoin>>,
     revoked: Mutex<BTreeSet<DeviceId>>,
     snapshot_rejects: Mutex<BTreeMap<DeviceId, BTreeMap<ItemId, u64>>>,
-    tickets: Option<Arc<crate::tickets::TicketVerifier>>,
-    /// Ticket ids already accepted, kept across restarts through hub metadata.
-    ticket_replay: Mutex<BTreeMap<String, i64>>,
+    tickets: Option<Arc<dyn VerifyTicket>>,
+    /// Tickets already accepted, kept across restarts through hub metadata.
+    ticket_replay: Mutex<TicketLedger>,
     item_quota: AtomicU64,
     closed_devices: Mutex<BTreeSet<DeviceId>>,
     /// Serializes operator mutations (quota, close/reopen) with their audit
@@ -371,11 +401,18 @@ impl std::fmt::Debug for Hub {
 
 impl Hub {
     /// Open a hub over a store, loading and verifying the roster against the root.
+    ///
+    /// One process must own a hub store for the life of the `Hub` (see
+    /// [`HubStore`]). Open a SQLite hub database with [`Store::open_hub`], which
+    /// enforces that with a lock; a store from [`Store::open`] takes no lock.
     pub fn open(store: impl HubStore + 'static, config: HubConfig) -> Result<Self, SyncError> {
         Self::with_clock(store, config, Arc::new(crate::store::Store::now_secs))
     }
 
     /// Open a hub with an injectable clock (tests, lease determinism).
+    ///
+    /// The one-process rule of [`Hub::open`] applies: open a SQLite hub
+    /// database with [`Store::open_hub`].
     pub fn with_clock(
         store: impl HubStore + 'static,
         config: HubConfig,
@@ -391,7 +428,7 @@ impl Hub {
             revoked: Mutex::new(BTreeSet::new()),
             snapshot_rejects: Mutex::new(BTreeMap::new()),
             tickets: None,
-            ticket_replay: Mutex::new(BTreeMap::new()),
+            ticket_replay: Mutex::new(TicketLedger::default()),
             item_quota: AtomicU64::new(MAX_ITEMS as u64),
             closed_devices: Mutex::new(BTreeSet::new()),
             operator_lock: Mutex::new(()),
@@ -435,13 +472,10 @@ impl Hub {
                 hub.item_quota
                     .store(u64::from_be_bytes(items), Ordering::Relaxed);
             }
-            if let Some(bytes) = store.meta(META_TICKET_REPLAY)? {
-                let used: BTreeMap<String, i64> =
-                    serde_json::from_slice(&bytes).unwrap_or_default();
-                let now = hub.now();
-                let mut replay = hub.ticket_replay.lock().expect("replay lock");
-                replay.extend(used.into_iter().filter(|(_, exp)| *exp > now));
-            }
+            let current = store.meta(META_TICKET_LEDGER)?;
+            let old = store.meta(META_TICKET_REPLAY_OLD)?;
+            *hub.ticket_replay.lock().expect("replay lock") =
+                TicketLedger::load(current.as_deref(), old.as_deref(), hub.now());
         }
         Ok(hub)
     }
@@ -494,24 +528,66 @@ impl Hub {
 
     /// Verify and consume one hub access ticket, persisting the replay ledger.
     ///
+    /// `device` is the device the hub authenticated with `hello`; the hub looks
+    /// up its Ed25519 key in the roster itself, so no key taken from a frame is
+    /// ever used. The verifier only vouches for the signature; the hub then
+    /// re-checks the claims itself (member purpose, this workspace, the device's
+    /// key hash, an expiry within [`MAX_TICKET_LIFETIME_SECS`], a printable
+    /// ticket id) and refuses a ticket whose id or bytes it has seen before.
     /// Creation tickets are accepted only by a multi-tenant hub, never by this
-    /// single-workspace hub; returning an error here keeps that rule fail-closed.
+    /// single-workspace hub.
     pub fn verify_ticket(
         &self,
         jwt: &str,
-        device_ed25519: &[u8; 32],
+        device: DeviceId,
         now: i64,
-    ) -> Result<crate::tickets::TicketPurpose, SyncError> {
+    ) -> Result<TicketPurpose, SyncError> {
         let verifier = self
             .tickets
             .clone()
             .ok_or_else(|| SyncError::Unsupported("hub tickets are not configured".to_string()))?;
-        // A creation ticket is rejected by the verifier when a member workspace
-        // is expected, so this single-workspace hub never accepts one.
+        if let Some(reason) = &self.ticket_replay.lock().expect("replay lock").unreadable {
+            tracing::error!(reason = %reason, "ticket refused: the used-ticket ledger is unreadable");
+            return Err(SyncError::Store(format!(
+                "the used-ticket ledger is unreadable ({reason}); no ticket is accepted until it is repaired and the hub restarted"
+            )));
+        }
+        if jwt.len() > MAX_TICKET_BYTES {
+            return Err(SyncError::Auth("ticket is too large".into()));
+        }
+        let device_ed25519 = &self
+            .device_ed25519(device)
+            .ok_or_else(|| SyncError::Auth("device is not in the roster".into()))?;
         let claims = verifier.verify(jwt, device_ed25519, now, Some(self.config.workspace_id))?;
+        if claims.purpose != TicketPurpose::Member {
+            return Err(SyncError::Auth(
+                "creation tickets are only valid for workspace creation".into(),
+            ));
+        }
+        if claims.workspace != Some(self.config.workspace_id) {
+            return Err(SyncError::Auth("ticket workspace mismatch".into()));
+        }
+        let subject: [u8; 32] = sha2::Sha256::digest(device_ed25519).into();
+        if claims.subject != subject {
+            return Err(SyncError::Auth(
+                "ticket is not bound to this device key".into(),
+            ));
+        }
+        if claims.expires_at <= now {
+            return Err(SyncError::Auth("ticket is expired".into()));
+        }
+        if claims.expires_at > now.saturating_add(MAX_TICKET_LIFETIME_SECS) {
+            return Err(SyncError::Auth(format!(
+                "ticket lifetime exceeds the {MAX_TICKET_LIFETIME_SECS} second maximum"
+            )));
+        }
+        if !is_valid_jti(&claims.jti) {
+            return Err(SyncError::Auth("ticket jti is invalid".into()));
+        }
+        let hash: [u8; 32] = sha2::Sha256::digest(jwt.as_bytes()).into();
         let mut replay = self.ticket_replay.lock().expect("replay lock");
-        replay.retain(|_, expiry| *expiry > now);
-        if replay.contains_key(&claims.jti) {
+        replay.prune(now);
+        if replay.contains(&claims.jti, &hash) {
             return Err(SyncError::Auth("ticket has already been used".to_string()));
         }
         if replay.len() >= MAX_TICKET_REPLAY_ENTRIES {
@@ -519,15 +595,14 @@ impl Hub {
                 "ticket replay cache is full; wait for tickets to expire".to_string(),
             ));
         }
-        replay.insert(claims.jti.clone(), claims.expires_at);
-        let bytes = serde_json::to_vec(&*replay)
-            .map_err(|error| SyncError::Store(format!("ticket replay encode: {error}")))?;
-        if let Err(error) = self
-            .store
-            .lock()
-            .expect("store lock")
-            .set_meta(META_TICKET_REPLAY, &bytes)
-        {
+        replay.insert(claims.jti.clone(), Some(hash), claims.expires_at);
+        let written = replay.encode().and_then(|(current, old)| {
+            self.store.lock().expect("store lock").set_metas(&[
+                (META_TICKET_LEDGER, current.as_slice()),
+                (META_TICKET_REPLAY_OLD, old.as_slice()),
+            ])
+        });
+        if let Err(error) = written {
             replay.remove(&claims.jti);
             return Err(error);
         }
@@ -535,13 +610,13 @@ impl Hub {
     }
 
     /// Require a hub access ticket on every new connection.
-    pub fn with_ticket_verifier(mut self, verifier: Arc<crate::tickets::TicketVerifier>) -> Self {
+    pub fn with_ticket_verifier(mut self, verifier: Arc<dyn VerifyTicket>) -> Self {
         self.tickets = Some(verifier);
         self
     }
 
     /// The configured ticket verifier, if any.
-    pub fn ticket_verifier(&self) -> Option<Arc<crate::tickets::TicketVerifier>> {
+    pub fn ticket_verifier(&self) -> Option<Arc<dyn VerifyTicket>> {
         self.tickets.clone()
     }
 
@@ -1848,6 +1923,174 @@ fn audit_target(frame: &Frame) -> Option<(AuditAction, String)> {
         }
         _ => None,
     }
+}
+
+/// One used ticket: its id, SHA-256 of its raw bytes (absent for an entry read
+/// from the old ledger format) and its expiry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LedgerEntry {
+    hash: Option<[u8; 32]>,
+    expires_at: i64,
+}
+
+/// The used-ticket ledger of the single-workspace hub, keyed by ticket id.
+#[derive(Debug, Default)]
+struct TicketLedger {
+    entries: BTreeMap<String, LedgerEntry>,
+    /// Why a stored ledger value could not be read. While set, every ticket
+    /// is refused (fail closed) until the hub metadata is repaired and the hub restarted.
+    unreadable: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LedgerDocument {
+    entries: Vec<LedgerRow>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LedgerRow {
+    jti: String,
+    hash: Option<String>,
+    exp: i64,
+}
+
+impl TicketLedger {
+    /// Read the ledger from both meta keys at hub open. Every expiry is capped
+    /// at `now + MAX_TICKET_LIFETIME_SECS`, entries of the old format carry no
+    /// hash, and a `jti` present under both keys keeps its v2 entry.
+    ///
+    /// A value that is present but does not parse, or a v2 row whose hash is
+    /// not 64 hexadecimal characters, marks the ledger unreadable: the hub then
+    /// refuses every ticket rather than forget which tickets were used.
+    fn load(current: Option<&[u8]>, old: Option<&[u8]>, now: i64) -> Self {
+        match Self::parse(current, old, now) {
+            Ok(ledger) => ledger,
+            Err(reason) => {
+                tracing::error!(
+                    reason = %reason,
+                    "the hub's used-ticket ledger is unreadable; every ticket is refused until it is repaired and the hub restarted"
+                );
+                Self {
+                    entries: BTreeMap::new(),
+                    unreadable: Some(reason),
+                }
+            }
+        }
+    }
+
+    fn parse(current: Option<&[u8]>, old: Option<&[u8]>, now: i64) -> Result<Self, String> {
+        let cap = now.saturating_add(MAX_TICKET_LIFETIME_SECS);
+        let mut ledger = Self::default();
+        if let Some(bytes) = old {
+            let used: BTreeMap<String, i64> = serde_json::from_slice(bytes)
+                .map_err(|error| format!("`{META_TICKET_REPLAY_OLD}` does not parse: {error}"))?;
+            for (jti, exp) in used {
+                ledger.entries.insert(
+                    jti,
+                    LedgerEntry {
+                        hash: None,
+                        expires_at: exp.min(cap),
+                    },
+                );
+            }
+        }
+        if let Some(bytes) = current {
+            let document: LedgerDocument = serde_json::from_slice(bytes)
+                .map_err(|error| format!("`{META_TICKET_LEDGER}` does not parse: {error}"))?;
+            for row in document.entries {
+                let hash = match row.hash.as_deref() {
+                    None => None,
+                    Some(text) => Some(decode_hash(text).ok_or_else(|| {
+                        format!(
+                            "`{META_TICKET_LEDGER}` has a ticket hash that is not 64 hex characters"
+                        )
+                    })?),
+                };
+                ledger.entries.insert(
+                    row.jti,
+                    LedgerEntry {
+                        hash,
+                        expires_at: row.exp.min(cap),
+                    },
+                );
+            }
+        }
+        ledger.prune(now);
+        Ok(ledger)
+    }
+
+    fn prune(&mut self, now: i64) {
+        self.entries.retain(|_, entry| entry.expires_at > now);
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether a ticket was used: by id, or by hash (entries with a hash only).
+    fn contains(&self, jti: &str, hash: &[u8; 32]) -> bool {
+        self.entries.contains_key(jti)
+            || self
+                .entries
+                .values()
+                .any(|entry| entry.hash.as_ref() == Some(hash))
+    }
+
+    fn insert(&mut self, jti: String, hash: Option<[u8; 32]>, expires_at: i64) {
+        self.entries.insert(jti, LedgerEntry { hash, expires_at });
+    }
+
+    fn remove(&mut self, jti: &str) {
+        self.entries.remove(jti);
+    }
+
+    /// Encode the ledger for both keys: the v2 document and the old map of
+    /// `jti` to expiry over all entries.
+    fn encode(&self) -> Result<(Vec<u8>, Vec<u8>), SyncError> {
+        let document = LedgerDocument {
+            entries: self
+                .entries
+                .iter()
+                .map(|(jti, entry)| LedgerRow {
+                    jti: jti.clone(),
+                    hash: entry.hash.as_ref().map(encode_hash),
+                    exp: entry.expires_at,
+                })
+                .collect(),
+        };
+        let old: BTreeMap<&str, i64> = self
+            .entries
+            .iter()
+            .map(|(jti, entry)| (jti.as_str(), entry.expires_at))
+            .collect();
+        let encode =
+            |error: serde_json::Error| SyncError::Store(format!("ticket replay encode: {error}"));
+        Ok((
+            serde_json::to_vec(&document).map_err(encode)?,
+            serde_json::to_vec(&old).map_err(encode)?,
+        ))
+    }
+}
+
+fn encode_hash(hash: &[u8; 32]) -> String {
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn decode_hash(text: &str) -> Option<[u8; 32]> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 64 {
+        return None;
+    }
+    let digit = |byte: u8| match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    };
+    let mut out = [0u8; 32];
+    for (index, pair) in bytes.as_chunks::<2>().0.iter().enumerate() {
+        out[index] = (digit(pair[0])? << 4) | digit(pair[1])?;
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -3412,24 +3655,78 @@ mod tests {
         assert!(matches!(frames[0], Frame::RosterRecords { .. }));
     }
 
-    fn b64(data: &[u8]) -> String {
-        const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-        let mut out = String::new();
-        let mut buffer = 0u32;
-        let mut bits = 0u32;
-        for byte in data {
-            buffer = (buffer << 8) | u32::from(*byte);
-            bits += 8;
-            while bits >= 6 {
-                bits -= 6;
-                out.push(ALPHABET[((buffer >> bits) & 63) as usize] as char);
-            }
+    /// A test verifier, defined here only (no production build can accept an
+    /// unsigned ticket): a ticket is `<claims JSON as hex>.<signature as hex>`,
+    /// signed with one issuer's Ed25519 key.
+    #[derive(Debug)]
+    struct SignedTestVerifier {
+        issuer: ed25519_dalek::VerifyingKey,
+    }
+
+    impl VerifyTicket for SignedTestVerifier {
+        fn verify(
+            &self,
+            ticket: &str,
+            _device_ed25519: &[u8; 32],
+            _now: i64,
+            _expected_workspace: Option<WorkspaceId>,
+        ) -> Result<crate::verify::TicketClaims, SyncError> {
+            use ed25519_dalek::Verifier;
+            let refuse = |why: &str| SyncError::Auth(format!("test ticket: {why}"));
+            let (payload, signature) = ticket
+                .split_once('.')
+                .ok_or_else(|| refuse("no signature"))?;
+            let payload = hex::decode(payload).map_err(|_| refuse("payload"))?;
+            let signature: [u8; 64] = hex::decode(signature)
+                .ok()
+                .and_then(|bytes| bytes.try_into().ok())
+                .ok_or_else(|| refuse("signature"))?;
+            self.issuer
+                .verify(&payload, &ed25519_dalek::Signature::from_bytes(&signature))
+                .map_err(|_| refuse("bad signature"))?;
+            let claims: serde_json::Value =
+                serde_json::from_slice(&payload).map_err(|_| refuse("claims"))?;
+            let subject: [u8; 32] = claims["sub"]
+                .as_str()
+                .and_then(|text| hex::decode(text).ok())
+                .and_then(|bytes| bytes.try_into().ok())
+                .ok_or_else(|| refuse("sub"))?;
+            Ok(crate::verify::TicketClaims {
+                purpose: if claims["purpose"] == "create" {
+                    TicketPurpose::Create
+                } else {
+                    TicketPurpose::Member
+                },
+                jti: claims["jti"]
+                    .as_str()
+                    .ok_or_else(|| refuse("jti"))?
+                    .to_string(),
+                expires_at: claims["exp"].as_i64().ok_or_else(|| refuse("exp"))?,
+                workspace: claims["ws"]
+                    .as_str()
+                    .map(str::parse)
+                    .transpose()
+                    .map_err(|_| refuse("ws"))?,
+                subject,
+            })
         }
-        if bits > 0 {
-            buffer <<= 6 - bits;
-            out.push(ALPHABET[(buffer & 63) as usize] as char);
-        }
-        out
+    }
+
+    fn test_verifier(issuer: &ed25519_dalek::SigningKey) -> Arc<SignedTestVerifier> {
+        Arc::new(SignedTestVerifier {
+            issuer: issuer.verifying_key(),
+        })
+    }
+
+    fn signed_ticket(issuer: &ed25519_dalek::SigningKey, claims: &serde_json::Value) -> String {
+        use ed25519_dalek::Signer;
+        let payload = serde_json::to_vec(claims).unwrap();
+        let signature = issuer.sign(&payload);
+        format!(
+            "{}.{}",
+            hex::encode(&payload),
+            hex::encode(signature.to_bytes())
+        )
     }
 
     fn member_ticket(
@@ -3438,30 +3735,16 @@ mod tests {
         jti: &str,
         exp: i64,
     ) -> String {
-        use ed25519_dalek::Signer;
         use sha2::{Digest, Sha256};
-        let digest = Sha256::digest(record.ed25519);
-        let header = b64(serde_json::to_string(
-            &serde_json::json!({"alg": "EdDSA", "kid": "issuer"}),
+        signed_ticket(
+            issuer,
+            &serde_json::json!({
+                "sub": hex::encode(Sha256::digest(record.ed25519)),
+                "ws": record.workspace.to_string(),
+                "jti": jti,
+                "exp": exp
+            }),
         )
-        .unwrap()
-        .as_bytes());
-        let claims = serde_json::json!({
-            "aud": "hub.example",
-            "sub": digest.iter().map(|b| format!("{b:02x}")).collect::<String>(),
-            "ws": record.workspace.to_string(),
-            "jti": jti,
-            "exp": exp
-        });
-        let payload = b64(serde_json::to_string(&claims).unwrap().as_bytes());
-        let signed = format!("{header}.{payload}");
-        let signature = issuer.sign(signed.as_bytes());
-        format!("{signed}.{}", b64(&signature.to_bytes()))
-    }
-
-    fn jwks(issuer: &ed25519_dalek::SigningKey) -> String {
-        serde_json::json!({"keys": [{"kty": "OKP", "crv": "Ed25519", "kid": "issuer", "x": b64(issuer.verifying_key().as_bytes())}]})
-            .to_string()
     }
 
     #[test]
@@ -3599,7 +3882,6 @@ mod tests {
         };
         let signature = record.sign(&root).unwrap();
         let ticket = member_ticket(&issuer, &record, "restart-ticket", now + 600);
-        let jwks = jwks(&issuer);
         {
             let store = Store::open(&database).unwrap();
             store
@@ -3608,25 +3890,20 @@ mod tests {
                     signature,
                 })
                 .unwrap();
-            let verifier = Arc::new(
-                crate::tickets::TicketVerifier::from_jwks_json(&jwks, "hub.example").unwrap(),
-            );
             let hub = Hub::open(store, config())
                 .unwrap()
-                .with_ticket_verifier(verifier);
-            assert!(hub.verify_ticket(&ticket, &record.ed25519, now).is_ok());
-            assert!(hub.verify_ticket(&ticket, &record.ed25519, now).is_err());
+                .with_ticket_verifier(test_verifier(&issuer));
+            assert!(hub.verify_ticket(&ticket, record.device, now).is_ok());
+            assert!(hub.verify_ticket(&ticket, record.device, now).is_err());
             hub.set_item_quota(5).unwrap();
         }
         let store = Store::open(&database).unwrap();
-        let verifier =
-            Arc::new(crate::tickets::TicketVerifier::from_jwks_json(&jwks, "hub.example").unwrap());
         let hub = Hub::open(store, config())
             .unwrap()
-            .with_ticket_verifier(verifier);
+            .with_ticket_verifier(test_verifier(&issuer));
         assert_eq!(hub.item_quota(), 5);
         let error = hub
-            .verify_ticket(&ticket, &record.ed25519, now)
+            .verify_ticket(&ticket, record.device, now)
             .unwrap_err()
             .to_string();
         assert!(error.contains("already been used"), "{error}");
@@ -3638,34 +3915,658 @@ mod tests {
         let issuer = ed25519_dalek::SigningKey::from_bytes(&[11u8; 32]);
         let root = DeviceKeys::random();
         let now = Store::now_secs();
-        let jwks = jwks(&issuer);
         let mut fixture = fixture();
-        let verifier =
-            Arc::new(crate::tickets::TicketVerifier::from_jwks_json(&jwks, "hub.example").unwrap());
-        fixture.hub = fixture.hub.with_ticket_verifier(verifier);
-        let digest = sha2::Sha256::digest(root.ed25519_public());
-        use ed25519_dalek::Signer;
-        let header = b64(serde_json::to_string(
-            &serde_json::json!({"alg": "EdDSA", "kid": "issuer"}),
-        )
-        .unwrap()
-        .as_bytes());
-        let claims = serde_json::json!({
-            "aud": "hub.example",
-            "sub": digest.iter().map(|b| format!("{b:02x}")).collect::<String>(),
-            "purpose": "create",
-            "jti": "create-1",
-            "exp": now + 600
-        });
-        let payload = b64(serde_json::to_string(&claims).unwrap().as_bytes());
-        let signed = format!("{header}.{payload}");
-        let signature = issuer.sign(signed.as_bytes());
-        let ticket = format!("{signed}.{}", b64(&signature.to_bytes()));
+        fixture.hub = fixture.hub.with_ticket_verifier(test_verifier(&issuer));
+        let ticket = signed_ticket(
+            &issuer,
+            &serde_json::json!({
+                "sub": hex::encode(sha2::Sha256::digest(root.ed25519_public())),
+                "purpose": "create",
+                "jti": "create-1",
+                "exp": now + 600
+            }),
+        );
         let error = fixture
             .hub
-            .verify_ticket(&ticket, &root.ed25519_public(), now)
+            .verify_ticket(&ticket, fixture.member_record.device, now)
             .unwrap_err()
             .to_string();
         assert!(error.contains("creation"), "{error}");
+    }
+
+    // ---- Ticket verifier interface: the hub's own re-check and ledger ----
+
+    const TICKET_NOW: i64 = 1_730_000_000;
+
+    /// A verifier that vouches for any ticket and returns scripted claims.
+    #[derive(Debug, Default)]
+    struct ScriptedVerifier {
+        claims: Mutex<Option<crate::verify::TicketClaims>>,
+        fresh_jti: bool,
+        calls: AtomicU64,
+    }
+
+    impl ScriptedVerifier {
+        fn set(&self, claims: crate::verify::TicketClaims) {
+            *self.claims.lock().unwrap() = Some(claims);
+        }
+    }
+
+    impl VerifyTicket for ScriptedVerifier {
+        fn verify(
+            &self,
+            _ticket: &str,
+            _device_ed25519: &[u8; 32],
+            _now: i64,
+            _expected_workspace: Option<WorkspaceId>,
+        ) -> Result<crate::verify::TicketClaims, SyncError> {
+            let call = self.calls.fetch_add(1, Ordering::Relaxed);
+            let mut claims = self
+                .claims
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or_else(|| SyncError::Auth("no scripted claims".into()))?;
+            if self.fresh_jti {
+                claims.jti = format!("fresh-{call}");
+            }
+            Ok(claims)
+        }
+    }
+
+    /// A store that fails every write of one meta key and leaves
+    /// `set_metas` at the trait's sequential default.
+    struct FailingMetaStore {
+        inner: Store,
+        fail_key: &'static str,
+    }
+
+    impl HubStore for FailingMetaStore {
+        fn meta(&self, key: &str) -> Result<Option<Vec<u8>>, SyncError> {
+            HubStore::meta(&self.inner, key)
+        }
+        fn set_meta(&self, key: &str, value: &[u8]) -> Result<(), SyncError> {
+            if key == self.fail_key {
+                return Err(SyncError::Store(format!("injected write failure: {key}")));
+            }
+            HubStore::set_meta(&self.inner, key, value)
+        }
+        fn remove_meta(&self, key: &str) -> Result<(), SyncError> {
+            HubStore::remove_meta(&self.inner, key)
+        }
+        fn roster(&self) -> Result<Vec<StoredRecord>, SyncError> {
+            HubStore::roster(&self.inner)
+        }
+        fn put_roster_record(&self, stored: &StoredRecord) -> Result<(), SyncError> {
+            HubStore::put_roster_record(&self.inner, stored)
+        }
+        fn last_seq(&self, item: ItemId, device: DeviceId) -> Result<Option<u64>, SyncError> {
+            HubStore::last_seq(&self.inner, item, device)
+        }
+        fn append_change(
+            &self,
+            item: ItemId,
+            seq: u64,
+            epoch: u32,
+            device: DeviceId,
+            ciphertext: &[u8],
+            signature: &[u8; 64],
+        ) -> Result<u64, SyncError> {
+            HubStore::append_change(&self.inner, item, seq, epoch, device, ciphertext, signature)
+        }
+        fn latest_cursor(&self) -> Result<u64, SyncError> {
+            HubStore::latest_cursor(&self.inner)
+        }
+        fn changes_since(
+            &self,
+            since: u64,
+            limit: usize,
+        ) -> Result<Vec<crate::store::StoredChange>, SyncError> {
+            HubStore::changes_since(&self.inner, since, limit)
+        }
+        fn put_snapshot(&self, snapshot: &crate::store::Snapshot) -> Result<(), SyncError> {
+            HubStore::put_snapshot(&self.inner, snapshot)
+        }
+        fn drop_changes_upto(&self, cursor: u64) -> Result<usize, SyncError> {
+            HubStore::drop_changes_upto(&self.inner, cursor)
+        }
+        fn put_blob(
+            &self,
+            id: &[u8; 32],
+            part: u32,
+            parts: u32,
+            ciphertext: &[u8],
+        ) -> Result<(), SyncError> {
+            HubStore::put_blob(&self.inner, id, part, parts, ciphertext)
+        }
+        fn blob_parts(&self, id: &[u8; 32]) -> Result<Vec<(u32, Vec<u8>)>, SyncError> {
+            HubStore::blob_parts(&self.inner, id)
+        }
+        fn blob_parts_total(&self, id: &[u8; 32]) -> Result<Option<u32>, SyncError> {
+            HubStore::blob_parts_total(&self.inner, id)
+        }
+        fn put_directory(&self, entry: &StoredDirectoryEntry) -> Result<(), SyncError> {
+            HubStore::put_directory(&self.inner, entry)
+        }
+        fn directory(&self, now: i64) -> Result<Vec<StoredDirectoryEntry>, SyncError> {
+            HubStore::directory(&self.inner, now)
+        }
+        fn item_count(&self) -> Result<usize, SyncError> {
+            HubStore::item_count(&self.inner)
+        }
+        fn blob_bytes(&self) -> Result<u64, SyncError> {
+            HubStore::blob_bytes(&self.inner)
+        }
+        fn directory_count(&self) -> Result<usize, SyncError> {
+            HubStore::directory_count(&self.inner)
+        }
+        fn snapshot(&self, item: ItemId) -> Result<Option<crate::store::Snapshot>, SyncError> {
+            HubStore::snapshot(&self.inner, item)
+        }
+        fn snapshots(&self) -> Result<Vec<crate::store::Snapshot>, SyncError> {
+            HubStore::snapshots(&self.inner)
+        }
+        fn ack_snapshot(
+            &self,
+            item: ItemId,
+            device: DeviceId,
+            upto_cursor: u64,
+        ) -> Result<(), SyncError> {
+            HubStore::ack_snapshot(&self.inner, item, device, upto_cursor)
+        }
+        fn acks_for_item(&self, item: ItemId) -> Result<Vec<(DeviceId, u64)>, SyncError> {
+            HubStore::acks_for_item(&self.inner, item)
+        }
+        fn item_exists(&self, item: ItemId) -> Result<bool, SyncError> {
+            HubStore::item_exists(&self.inner, item)
+        }
+        fn snapshot_headers(&self) -> Result<Vec<crate::store::SnapshotHeader>, SyncError> {
+            HubStore::snapshot_headers(&self.inner)
+        }
+        fn ack_cursor(&self, item: ItemId, device: DeviceId) -> Result<Option<u64>, SyncError> {
+            HubStore::ack_cursor(&self.inner, item, device)
+        }
+        fn directory_live_count(&self, now: i64) -> Result<usize, SyncError> {
+            HubStore::directory_live_count(&self.inner, now)
+        }
+        fn directory_contains(&self, key: &[u8; 32]) -> Result<bool, SyncError> {
+            HubStore::directory_contains(&self.inner, key)
+        }
+        fn purge_expired_directory(&self, now: i64) -> Result<(), SyncError> {
+            HubStore::purge_expired_directory(&self.inner, now)
+        }
+        fn directory_headers(&self, now: i64) -> Result<Vec<([u8; 32], usize, i64)>, SyncError> {
+            HubStore::directory_headers(&self.inner, now)
+        }
+        fn directory_entry(
+            &self,
+            key: &[u8; 32],
+        ) -> Result<Option<StoredDirectoryEntry>, SyncError> {
+            HubStore::directory_entry(&self.inner, key)
+        }
+        fn store_rotation(&self, epoch: u32, wraps: &[u8], sig: &[u8]) -> Result<(), SyncError> {
+            HubStore::store_rotation(&self.inner, epoch, wraps, sig)
+        }
+        fn changes_since_budget(
+            &self,
+            since: u64,
+            max_count: usize,
+            max_bytes: usize,
+        ) -> Result<Vec<crate::store::StoredChange>, SyncError> {
+            HubStore::changes_since_budget(&self.inner, since, max_count, max_bytes)
+        }
+        fn drop_changes_for_item_upto(
+            &self,
+            item: ItemId,
+            cursor: u64,
+        ) -> Result<usize, SyncError> {
+            HubStore::drop_changes_for_item_upto(&self.inner, item, cursor)
+        }
+        fn reserve_counter_block(
+            &self,
+            key: &[u8; 32],
+            size: u32,
+        ) -> Result<crate::store::StoredCounterBlock, SyncError> {
+            HubStore::reserve_counter_block(&self.inner, key, size)
+        }
+    }
+
+    struct TicketHub {
+        hub: Hub,
+        device: DeviceId,
+        key: [u8; 32],
+        workspace: WorkspaceId,
+        verifier: Arc<ScriptedVerifier>,
+    }
+
+    impl TicketHub {
+        fn good_claims(&self, jti: &str) -> crate::verify::TicketClaims {
+            crate::verify::TicketClaims {
+                purpose: TicketPurpose::Member,
+                jti: jti.to_string(),
+                expires_at: TICKET_NOW + 600,
+                workspace: Some(self.workspace),
+                subject: sha2::Sha256::digest(self.key).into(),
+            }
+        }
+
+        fn ledger_len(&self) -> usize {
+            self.hub.ticket_replay.lock().unwrap().len()
+        }
+    }
+
+    fn ticket_hub<S: HubStore + 'static>(store: S, fresh_jti: bool) -> TicketHub {
+        let root = DeviceKeys::random();
+        let member = DeviceKeys::random();
+        let workspace = WorkspaceId::random();
+        let record = DeviceRecord {
+            workspace,
+            device: DeviceId::random(),
+            ed25519: member.ed25519_public(),
+            x25519: member.x25519_public(),
+            role: Role::Member,
+            added_at: TICKET_NOW,
+        };
+        store
+            .put_roster_record(&StoredRecord {
+                record: record.clone(),
+                signature: record.sign(&root).unwrap(),
+            })
+            .unwrap();
+        let verifier = Arc::new(ScriptedVerifier {
+            fresh_jti,
+            ..ScriptedVerifier::default()
+        });
+        let hub = Hub::with_clock(
+            store,
+            HubConfig {
+                workspace_id: workspace,
+                root_ed25519: root.ed25519_public(),
+                counter_block_max: 1000,
+                lease_seconds: 60,
+            },
+            Arc::new(|| TICKET_NOW),
+        )
+        .unwrap()
+        .with_ticket_verifier(Arc::clone(&verifier) as Arc<dyn VerifyTicket>);
+        let fixture = TicketHub {
+            hub,
+            device: record.device,
+            key: record.ed25519,
+            workspace,
+            verifier,
+        };
+        let claims = fixture.good_claims("ticket-1");
+        fixture.verifier.set(claims);
+        fixture
+    }
+
+    fn stored_meta(hub: &Hub, key: &str) -> Option<Vec<u8>> {
+        hub.store.lock().unwrap().meta(key).unwrap()
+    }
+
+    #[test]
+    fn a_verifier_that_accepts_a_ticket_twice_is_refused_on_replay() {
+        let fixture = ticket_hub(Store::open_in_memory().unwrap(), false);
+        let hub = &fixture.hub;
+        assert_eq!(
+            hub.verify_ticket("ticket", fixture.device, TICKET_NOW)
+                .unwrap(),
+            TicketPurpose::Member
+        );
+        let error = hub
+            .verify_ticket("ticket", fixture.device, TICKET_NOW)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("already been used"), "{error}");
+        // The same jti in other ticket bytes is refused too.
+        assert!(
+            hub.verify_ticket("other ticket", fixture.device, TICKET_NOW)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_fresh_jti_for_the_same_ticket_is_refused_by_its_hash() {
+        let fixture = ticket_hub(Store::open_in_memory().unwrap(), true);
+        let hub = &fixture.hub;
+        hub.verify_ticket("ticket", fixture.device, TICKET_NOW)
+            .unwrap();
+        let error = hub
+            .verify_ticket("ticket", fixture.device, TICKET_NOW)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("already been used"), "{error}");
+        // Different ticket bytes with a fresh jti are a different ticket.
+        hub.verify_ticket("another ticket", fixture.device, TICKET_NOW)
+            .unwrap();
+        assert_eq!(fixture.ledger_len(), 2);
+    }
+
+    #[test]
+    fn the_hub_rechecks_the_claims_a_verifier_returns() {
+        let fixture = ticket_hub(Store::open_in_memory().unwrap(), false);
+        let good = fixture.good_claims("ticket-1");
+        let mut cases: Vec<(&str, crate::verify::TicketClaims)> = Vec::new();
+        let mut claims = good.clone();
+        claims.workspace = Some(WorkspaceId::random());
+        cases.push(("wrong workspace", claims));
+        let mut claims = good.clone();
+        claims.workspace = None;
+        cases.push(("no workspace", claims));
+        let mut claims = good.clone();
+        claims.subject = [0u8; 32];
+        cases.push(("wrong subject", claims));
+        let mut claims = good.clone();
+        claims.subject = fixture.key;
+        cases.push(("raw key as subject", claims));
+        let mut claims = good.clone();
+        claims.purpose = TicketPurpose::Create;
+        cases.push(("creation purpose", claims));
+        let mut claims = good.clone();
+        claims.expires_at = TICKET_NOW;
+        cases.push(("expires now", claims));
+        let mut claims = good.clone();
+        claims.expires_at = TICKET_NOW - 1;
+        cases.push(("expired", claims));
+        let mut claims = good.clone();
+        claims.expires_at = TICKET_NOW + crate::verify::MAX_TICKET_LIFETIME_SECS + 1;
+        cases.push(("beyond 24 h", claims));
+        let mut claims = good.clone();
+        claims.expires_at = i64::MAX;
+        cases.push(("far future", claims));
+        let mut claims = good.clone();
+        claims.jti = String::new();
+        cases.push(("empty jti", claims));
+        let mut claims = good.clone();
+        claims.jti = "a".repeat(crate::verify::MAX_JTI_BYTES + 1);
+        cases.push(("257-byte jti", claims));
+        let mut claims = good.clone();
+        claims.jti = "has space".into();
+        cases.push(("jti with a space", claims));
+        let mut claims = good.clone();
+        claims.jti = "caf\u{e9}".into();
+        cases.push(("non-ASCII jti", claims));
+        for (name, claims) in cases {
+            fixture.verifier.set(claims);
+            assert!(
+                fixture
+                    .hub
+                    .verify_ticket(name, fixture.device, TICKET_NOW)
+                    .is_err(),
+                "{name} must be refused"
+            );
+        }
+        assert_eq!(
+            fixture.ledger_len(),
+            0,
+            "a refused ticket is never recorded"
+        );
+        assert!(stored_meta(&fixture.hub, META_TICKET_LEDGER).is_none());
+        // The edges are accepted: an expiry exactly 24 h away, a 256-byte jti.
+        let mut claims = good.clone();
+        claims.expires_at = TICKET_NOW + crate::verify::MAX_TICKET_LIFETIME_SECS;
+        fixture.verifier.set(claims);
+        fixture
+            .hub
+            .verify_ticket("edge expiry", fixture.device, TICKET_NOW)
+            .unwrap();
+        let mut claims = good;
+        claims.jti = "~".repeat(crate::verify::MAX_JTI_BYTES);
+        fixture.verifier.set(claims);
+        fixture
+            .hub
+            .verify_ticket("edge jti", fixture.device, TICKET_NOW)
+            .unwrap();
+    }
+
+    #[test]
+    fn an_oversized_ticket_is_refused_before_the_verifier_runs() {
+        let fixture = ticket_hub(Store::open_in_memory().unwrap(), false);
+        let ticket = "a".repeat(crate::verify::MAX_TICKET_BYTES + 1);
+        let error = fixture
+            .hub
+            .verify_ticket(&ticket, fixture.device, TICKET_NOW)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("too large"), "{error}");
+        assert_eq!(fixture.verifier.calls.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn an_old_format_ledger_is_read_capped_and_matched_by_jti_only() {
+        let store = Store::open_in_memory().unwrap();
+        let old = serde_json::json!({
+            "old-jti": TICKET_NOW + 7 * 24 * 60 * 60,
+            "old-expired": TICKET_NOW - 1,
+        });
+        store
+            .set_meta(META_TICKET_REPLAY_OLD, old.to_string().as_bytes())
+            .unwrap();
+        let fixture = ticket_hub(store, false);
+        {
+            let ledger = fixture.hub.ticket_replay.lock().unwrap();
+            assert_eq!(ledger.len(), 1, "the expired old entry is pruned");
+            let entry = &ledger.entries["old-jti"];
+            assert_eq!(entry.hash, None);
+            assert_eq!(
+                entry.expires_at,
+                TICKET_NOW + crate::verify::MAX_TICKET_LIFETIME_SECS,
+                "an old entry stays at most 24 h"
+            );
+            // A hash-less entry never matches by hash.
+            assert!(!ledger.contains("another-jti", &[0u8; 32]));
+        }
+        fixture.verifier.set(fixture.good_claims("old-jti"));
+        let error = fixture
+            .hub
+            .verify_ticket("any ticket", fixture.device, TICKET_NOW)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("already been used"), "{error}");
+        fixture.verifier.set(fixture.good_claims("new-jti"));
+        fixture
+            .hub
+            .verify_ticket("any ticket", fixture.device, TICKET_NOW)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_jti_under_both_keys_is_one_entry_and_the_v2_entry_wins() {
+        let store = Store::open_in_memory().unwrap();
+        let hash = [7u8; 32];
+        let old = serde_json::json!({"both": TICKET_NOW + 100, "old-only": TICKET_NOW + 100});
+        let current = serde_json::json!({"entries": [
+            {"jti": "both", "hash": encode_hash(&hash), "exp": TICKET_NOW + 200},
+            {"jti": "v2-null", "hash": null, "exp": TICKET_NOW + 200},
+        ]});
+        store
+            .set_meta(META_TICKET_REPLAY_OLD, old.to_string().as_bytes())
+            .unwrap();
+        store
+            .set_meta(META_TICKET_LEDGER, current.to_string().as_bytes())
+            .unwrap();
+        let fixture = ticket_hub(store, false);
+        let ledger = fixture.hub.ticket_replay.lock().unwrap();
+        assert_eq!(ledger.len(), 3);
+        assert_eq!(
+            ledger.entries["both"],
+            LedgerEntry {
+                hash: Some(hash),
+                expires_at: TICKET_NOW + 200
+            }
+        );
+        assert!(ledger.contains("unrelated", &hash), "a v2 hash matches");
+        assert_eq!(ledger.entries["v2-null"].hash, None);
+    }
+
+    #[test]
+    fn the_ledger_cap_counts_old_and_new_entries_together() {
+        let store = Store::open_in_memory().unwrap();
+        let half = MAX_TICKET_REPLAY_ENTRIES / 2;
+        let old: BTreeMap<String, i64> = (0..half)
+            .map(|index| (format!("old-{index}"), TICKET_NOW + 100))
+            .collect();
+        let rows: Vec<serde_json::Value> = (0..half)
+            .map(|index| {
+                serde_json::json!({"jti": format!("new-{index}"), "hash": null, "exp": TICKET_NOW + 100})
+            })
+            .collect();
+        store
+            .set_meta(META_TICKET_REPLAY_OLD, &serde_json::to_vec(&old).unwrap())
+            .unwrap();
+        store
+            .set_meta(
+                META_TICKET_LEDGER,
+                serde_json::json!({"entries": rows}).to_string().as_bytes(),
+            )
+            .unwrap();
+        let fixture = ticket_hub(store, false);
+        assert_eq!(fixture.ledger_len(), MAX_TICKET_REPLAY_ENTRIES);
+        let error = fixture
+            .hub
+            .verify_ticket("ticket", fixture.device, TICKET_NOW)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("full"), "{error}");
+    }
+
+    #[test]
+    fn each_ledger_write_leaves_both_keys() {
+        let fixture = ticket_hub(Store::open_in_memory().unwrap(), false);
+        fixture
+            .hub
+            .verify_ticket("ticket", fixture.device, TICKET_NOW)
+            .unwrap();
+        let current: serde_json::Value =
+            serde_json::from_slice(&stored_meta(&fixture.hub, META_TICKET_LEDGER).unwrap())
+                .unwrap();
+        let hash: [u8; 32] = sha2::Sha256::digest(b"ticket").into();
+        assert_eq!(
+            current,
+            serde_json::json!({"entries": [
+                {"jti": "ticket-1", "hash": encode_hash(&hash), "exp": TICKET_NOW + 600}
+            ]})
+        );
+        let old: BTreeMap<String, i64> =
+            serde_json::from_slice(&stored_meta(&fixture.hub, META_TICKET_REPLAY_OLD).unwrap())
+                .unwrap();
+        assert_eq!(
+            old,
+            BTreeMap::from([("ticket-1".to_string(), TICKET_NOW + 600)])
+        );
+    }
+
+    #[test]
+    fn a_failure_of_either_ledger_write_refuses_the_ticket() {
+        for fail_key in [META_TICKET_LEDGER, META_TICKET_REPLAY_OLD] {
+            let store = FailingMetaStore {
+                inner: Store::open_in_memory().unwrap(),
+                fail_key,
+            };
+            let fixture = ticket_hub(store, false);
+            let error = fixture
+                .hub
+                .verify_ticket("ticket", fixture.device, TICKET_NOW)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains("injected write failure"),
+                "{fail_key}: {error}"
+            );
+            assert_eq!(fixture.ledger_len(), 0, "{fail_key}: memory is rolled back");
+        }
+    }
+
+    #[test]
+    fn a_ledger_write_on_sqlite_is_all_or_nothing() {
+        let store = Store::open_in_memory().unwrap();
+        store.fail_meta_writes_for_test(META_TICKET_REPLAY_OLD);
+        let fixture = ticket_hub(store, false);
+        assert!(
+            fixture
+                .hub
+                .verify_ticket("ticket", fixture.device, TICKET_NOW)
+                .is_err()
+        );
+        assert_eq!(fixture.ledger_len(), 0);
+        assert!(
+            stored_meta(&fixture.hub, META_TICKET_LEDGER).is_none(),
+            "the v2 write is rolled back with the failed old-key write"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_ledger_refuses_every_ticket_until_repaired() {
+        let good_hash = encode_hash(&[0xabu8; 32]);
+        let cases: Vec<(&str, &str, String)> = vec![
+            ("old key garbage", META_TICKET_REPLAY_OLD, "not json".to_string()),
+            ("old key wrong shape", META_TICKET_REPLAY_OLD, "[1, 2]".to_string()),
+            ("v2 garbage", META_TICKET_LEDGER, "{".to_string()),
+            ("v2 wrong shape", META_TICKET_LEDGER, r#"{"rows": []}"#.to_string()),
+            (
+                "v2 hash not hex",
+                META_TICKET_LEDGER,
+                serde_json::json!({"entries": [{"jti": "a", "hash": "zz", "exp": TICKET_NOW + 10}]})
+                    .to_string(),
+            ),
+            (
+                "v2 hash upper case",
+                META_TICKET_LEDGER,
+                serde_json::json!({"entries": [{"jti": "a", "hash": good_hash.to_uppercase(), "exp": TICKET_NOW + 10}]})
+                    .to_string(),
+            ),
+            (
+                "v2 hash with a sign",
+                META_TICKET_LEDGER,
+                serde_json::json!({"entries": [{"jti": "a", "hash": format!("+f{}", &good_hash[2..]), "exp": TICKET_NOW + 10}]})
+                    .to_string(),
+            ),
+        ];
+        for (name, key, value) in cases {
+            let store = Store::open_in_memory().unwrap();
+            store.set_meta(key, value.as_bytes()).unwrap();
+            let fixture = ticket_hub(store, false);
+            for _ in 0..2 {
+                let error = fixture
+                    .hub
+                    .verify_ticket("ticket", fixture.device, TICKET_NOW)
+                    .expect_err(name)
+                    .to_string();
+                assert!(error.contains("unreadable"), "{name}: {error}");
+            }
+            assert_eq!(
+                fixture.verifier.calls.load(Ordering::Relaxed),
+                0,
+                "{name}: the verifier is never asked"
+            );
+            assert_eq!(
+                stored_meta(&fixture.hub, key).unwrap(),
+                value.as_bytes(),
+                "{name}: the stored value is left for repair"
+            );
+        }
+        // Once repaired (the bad value removed), a restarted hub accepts tickets.
+        let store = Store::open_in_memory().unwrap();
+        store.set_meta(META_TICKET_LEDGER, b"{").unwrap();
+        store.remove_meta(META_TICKET_LEDGER).unwrap();
+        let fixture = ticket_hub(store, false);
+        fixture
+            .hub
+            .verify_ticket("ticket", fixture.device, TICKET_NOW)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_device_outside_the_roster_is_refused() {
+        let fixture = ticket_hub(Store::open_in_memory().unwrap(), false);
+        let error = fixture
+            .hub
+            .verify_ticket("ticket", DeviceId::random(), TICKET_NOW)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("not in the roster"), "{error}");
+        assert_eq!(fixture.verifier.calls.load(Ordering::Relaxed), 0);
+        assert_eq!(fixture.ledger_len(), 0);
     }
 }

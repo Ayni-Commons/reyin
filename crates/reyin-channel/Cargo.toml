@@ -1,6 +1,7 @@
 [package]
 name = "reyin-channel"
 description = "Channel policy for Reyin: endpoint checks, TLS 1.3 builders and the one certificate pin module."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

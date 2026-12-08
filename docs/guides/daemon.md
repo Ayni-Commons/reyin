@@ -22,6 +22,7 @@ Key points:
 - The data dir is tightened to 0700.
 - The control socket is a local Unix socket (0600) with constant-time token auth.
 - The hub database is owner-only (0600).
+- A second hub process on the same hub database is refused via its `<database>.lock` file.
 - A second instance in the same data dir is refused via an instance lock.
 - Webhook deliveries wait in `automation.db` in the data dir until they are handed to a flow.
   A signed delivery keeps the buyer's order (names, addresses, items) for at most 24 hours
@@ -41,6 +42,10 @@ Key points:
   bound to the name of the same text. A later revision of the file that still says `shop` is held
   again until you approve it with the mapping.
 
+## IPP listener and web pages
+
+The IPP print server is on by default and listens on `127.0.0.1:8631` only. It has no credential: any program on this computer can print, cancel and list jobs through it. Web pages cannot use it. A request is refused (403, before its body is read) when it carries an `Origin` header, which browsers send, or when the name it asks for is not one of `localhost`, `127.0.0.1` or `[::1]` (a port after the name is fine). This stops a web page that points its own name at 127.0.0.1. Any other name for this computer is refused too, so use one of these three in the printer address, for example `ipp://localhost:8631/ipp/print/<queue>`.
+
 ## Same-user access in the default mode (T142)
 
 **The High remains in the default single-user desktop mode: any process running as the same user can read the data directory and the control token and drive the daemon.** The data directory is 0700, the control socket is 0600 and the control token is a file in the data directory, but all of them belong to the user who runs `reyind`, so malware running as that user can read the token, call the control API (including `flow.approve_import` and `batch` methods, subject to the confirmation rules) and read what the daemon keeps, such as held webhook orders and secret files the user can read. The operating-system keychain backend is not built, so secrets come from the environment or a user-only file.
@@ -57,6 +62,8 @@ On Linux an opt-in service-user mode narrows the default-mode High. `reyind` run
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/automation/svg/automation-service-user-dark.svg">
   <img src="../diagrams/automation/svg/automation-service-user.svg" alt="Who can reach what in service-user mode: the person reaches the control directory through the group, other accounts are refused, input files go through the inbox, and the data directory is open to the service account only">
 </picture></a>
+
+The IPP print server is outside both gates: it has no credential, so in this mode any local account could print, cancel and read jobs through it and feed documents to the decoders that run as the service account. The shipped policy file therefore sets `[ipp] enabled = false`; if you turn it on, `reyind` logs a warning that names this exposure at every start. Details in [service-user](service-user.md#what-it-installs).
 
 What stays open, in plain words: **a program running as a person on the allowed list can read the group-readable token and drive the control API.** The confirmation rules are only a weak bound on that, because `confirm` is an assertion that a token holder can send (CA-24); the kill switch and the daily caps also limit it. The mode protects what the daemon keeps and its own secrets, not the person's session (a High residual that is not accepted). Approval outside the person's session would close it and is not built yet.
 
@@ -78,15 +85,14 @@ The configuration keys are listed in `bins/reyind/contrib/reyind.toml.example` (
 
 ## Hub options
 
-    --hub-auth-jwks PATH   require a JWT access ticket on every hub connection
     --hub-admin-socket PATH  operator service (read root key, set/read quota,
                               close/reopen a device or workspace)
 
-Tickets verify audience (hub bind address), subject (SHA-256 of the connecting
-device key), workspace id and a single-use jti while the hub process lives.
-Creation (purpose=create) tickets are parsed but not usable because workspace
-creation is not implemented. The admin socket is local only and never
-exposed on the network.
+The daemon's hub verifies no access tickets: it admits every paired device in its
+roster. The removed `[hub] auth_jwks` setting and `--hub-auth-jwks` flag make the
+daemon refuse to start. The daemon serves one workspace, so creation tickets
+are not accepted. The admin socket is local only and never exposed on the
+network.
 
 ## Admin surface
 

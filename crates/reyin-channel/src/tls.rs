@@ -30,17 +30,14 @@ pub enum ChannelKind {
     Sync,
     /// The relay client of `reyind connect`.
     Relay,
-    /// The JWKS fetch.
-    Jwks,
     /// Automation egress (the guarded outbound client of the hooks package).
     AutomationEgress,
 }
 
 /// Every channel kind, for tables and tests.
-pub const CHANNEL_KINDS: [ChannelKind; 4] = [
+pub const CHANNEL_KINDS: [ChannelKind; 3] = [
     ChannelKind::Sync,
     ChannelKind::Relay,
-    ChannelKind::Jwks,
     ChannelKind::AutomationEgress,
 ];
 
@@ -50,7 +47,6 @@ impl ChannelKind {
         match self {
             Self::Sync => "sync",
             Self::Relay => "relay",
-            Self::Jwks => "jwks",
             Self::AutomationEgress => "automation-egress",
         }
     }
@@ -76,10 +72,9 @@ impl RootsPolicy {
 /// channel registry and a test keeps both equal).
 pub const fn roots_policy(kind: ChannelKind) -> RootsPolicy {
     match kind {
-        ChannelKind::Sync
-        | ChannelKind::Relay
-        | ChannelKind::Jwks
-        | ChannelKind::AutomationEgress => RootsPolicy::BundledPublicRoots,
+        ChannelKind::Sync | ChannelKind::Relay | ChannelKind::AutomationEgress => {
+            RootsPolicy::BundledPublicRoots
+        }
     }
 }
 
@@ -100,7 +95,7 @@ fn provider() -> Arc<CryptoProvider> {
 }
 
 /// Build the TLS 1.3 client configuration for `trust`. ALPN offers `http/1.1`
-/// (WebSocket upgrade and the JWKS GET both start as HTTP/1.1).
+/// (a WebSocket upgrade starts as HTTP/1.1).
 pub fn client_config(trust: Trust) -> Result<Arc<ClientConfig>, ChannelError> {
     let provider = provider();
     let mut config = match trust {

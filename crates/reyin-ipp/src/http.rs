@@ -23,6 +23,131 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub const MAX_BODY: usize = 64 * 1024 * 1024;
 /// Default per-connection deadline.
 pub const CONNECTION_DEADLINE: Duration = Duration::from_secs(120);
+/// Default cap on open connections across every listener of one server.
+/// With [`MAX_BODY`] it bounds the request bodies one server buffers at once to
+/// 32 × 64 MiB = 2 GiB, whatever the number of client addresses.
+pub const MAX_CONNECTIONS: usize = 32;
+
+/// What every listener of one server shares: the `Host` allow list of the browser
+/// guard and the server-wide connection budget.
+///
+/// The allow list is derived from the server configuration when the server starts
+/// (`localhost`, `127.0.0.1`, `[::1]` and the configured host name) and, per
+/// connection, from the address the listener is bound to and the address the
+/// client reached; nothing in it is stored beyond the server's lifetime.
+#[derive(Clone, Debug)]
+pub struct ServerGuard {
+    names: Vec<String>,
+    addrs: Vec<IpAddr>,
+    connections: Arc<Semaphore>,
+}
+
+impl ServerGuard {
+    /// A guard that admits `localhost`, `127.0.0.1`, `[::1]` and `hostname` as the
+    /// `Host`, and at most `max_connections` open connections (at least one).
+    pub fn new(hostname: &str, max_connections: usize) -> Self {
+        let mut guard = Self {
+            names: vec!["localhost".to_string()],
+            addrs: vec![
+                IpAddr::from([127, 0, 0, 1]),
+                IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
+            ],
+            connections: Arc::new(Semaphore::new(max_connections.max(1))),
+        };
+        let hostname = hostname.trim();
+        let literal = hostname
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+            .unwrap_or(hostname);
+        if let Ok(ip) = literal.parse::<IpAddr>() {
+            guard.add_addr(ip);
+        } else if !hostname.is_empty() {
+            let name = hostname.to_ascii_lowercase();
+            if !guard.names.contains(&name) {
+                guard.names.push(name);
+            }
+        }
+        guard
+    }
+
+    /// Admit `ip` as a `Host` address literal too (a bound or reached address). The
+    /// unspecified address (`0.0.0.0`, `::`) is never admitted.
+    fn add_addr(&mut self, ip: IpAddr) {
+        let ip = ip.to_canonical();
+        if !ip.is_unspecified() && !self.addrs.contains(&ip) {
+            self.addrs.push(ip);
+        }
+    }
+
+    /// Whether a request's `Host` value names this server: an allowed name or
+    /// address literal, with or without a port. A missing value is refused.
+    pub fn host_allowed(&self, host: Option<&str>) -> bool {
+        let Some(host) = host else {
+            return false;
+        };
+        let digits = |port: &str| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
+        if let Some(rest) = host.strip_prefix('[') {
+            // `[::1]` or `[::1]:8631`: only an IPv6 literal may be bracketed
+            let inside = match rest.split_once(']') {
+                Some((inside, "")) => inside,
+                Some((inside, after)) if after.strip_prefix(':').is_some_and(digits) => inside,
+                _ => return false,
+            };
+            return inside
+                .parse::<std::net::Ipv6Addr>()
+                .is_ok_and(|ip| self.addrs.contains(&IpAddr::V6(ip).to_canonical()));
+        }
+        let name = match host.rsplit_once(':') {
+            Some((name, port)) if digits(port) => name,
+            Some(_) => return false,
+            None => host,
+        };
+        // an IPv6 literal must be bracketed (RFC 3986): `::1:8631` is malformed
+        if name.is_empty() || name.contains(':') {
+            return false;
+        }
+        match name.parse::<IpAddr>() {
+            Ok(ip) => self.addrs.contains(&ip.to_canonical()),
+            Err(_) => self
+                .names
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(name)),
+        }
+    }
+
+    /// The browser guard: refuse any request that carries an `Origin` header
+    /// (a browser sent it, `null` included), and any request whose `Host` (or the
+    /// authority of an absolute-form target) is missing, repeated or not an allowed
+    /// name. Called before routing, before any of the body is read.
+    fn admits<B>(&self, request: &Request<B>) -> bool {
+        let headers = request.headers();
+        if headers.contains_key(header::ORIGIN) {
+            return false;
+        }
+        let mut hosts = headers.get_all(header::HOST).iter();
+        let host = match (hosts.next(), hosts.next()) {
+            (Some(value), None) => value.to_str().ok(),
+            _ => None,
+        };
+        if !self.host_allowed(host) {
+            return false;
+        }
+        match request.uri().authority() {
+            Some(authority) => self.host_allowed(Some(authority.as_str())),
+            None => true,
+        }
+    }
+
+    /// The guard for one accepted connection: this guard plus the addresses the
+    /// listener is bound to and the client reached.
+    fn for_connection(&self, bound: Option<IpAddr>, reached: Option<IpAddr>) -> Self {
+        let mut guard = self.clone();
+        for ip in [bound, reached].into_iter().flatten() {
+            guard.add_addr(ip);
+        }
+        guard
+    }
+}
 
 /// Serving bounds; tests use smaller values.
 #[derive(Clone, Copy, Debug)]
@@ -89,6 +214,8 @@ pub enum HttpError {
     BodyTooLarge,
     /// Malformed target.
     BadRequest,
+    /// A browser-originated request or a foreign `Host` (browser guard).
+    Forbidden,
 }
 impl HttpError {
     /// The HTTP status for this rejection.
@@ -99,6 +226,7 @@ impl HttpError {
             Self::UnsupportedMedia => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::BodyTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::BadRequest => StatusCode::BAD_REQUEST,
+            Self::Forbidden => StatusCode::FORBIDDEN,
         }
     }
 }
@@ -200,9 +328,13 @@ pub trait Handler: Send + Sync + 'static {
     }
 }
 
+/// An early refusal. It says `Connection: close`: the request body may be unread, so
+/// the connection is not kept for another request (no request smuggling through an
+/// unread body, and a refused client holds no connection slot).
 fn error_response(error: HttpError) -> Response<Full<Bytes>> {
     Response::builder()
         .status(error.status())
+        .header(header::CONNECTION, "close")
         .body(Full::new(Bytes::new()))
         .expect("static response")
 }
@@ -210,9 +342,15 @@ fn error_response(error: HttpError) -> Response<Full<Bytes>> {
 async fn handle<H: Handler>(
     handler: Arc<H>,
     config: ServeConfig,
+    guard: Arc<ServerGuard>,
     secure: bool,
     request: Request<Incoming>,
 ) -> Response<Full<Bytes>> {
+    // Browser guard: a browser-originated request or a DNS-rebound `Host` is refused first,
+    // for every route, before routing and before any of the body is read.
+    if !guard.admits(&request) {
+        return error_response(HttpError::Forbidden);
+    }
     let content_type = request
         .headers()
         .get(header::CONTENT_TYPE)
@@ -245,7 +383,14 @@ async fn handle<H: Handler>(
         (collected.len() >= 4).then(|| u16::from_be_bytes([collected[2], collected[3]]));
     let admitted_limit =
         match handler.pre_admission(secure, authorization.as_deref(), &route, operation, &config) {
-            Admission::Deny(response) => return response,
+            Admission::Deny(mut response) => {
+                // refused before the body is read: close, as for `error_response`
+                response.headers_mut().insert(
+                    header::CONNECTION,
+                    header::HeaderValue::from_static("close"),
+                );
+                return response;
+            }
             Admission::Allow { body_limit } => body_limit,
         };
     if collected.len() > admitted_limit {
@@ -264,15 +409,22 @@ async fn handle<H: Handler>(
     })
 }
 
-/// Serve one accepted connection, bounded by the configured deadline.
-pub async fn serve_connection<I, H>(stream: I, secure: bool, config: ServeConfig, handler: Arc<H>)
-where
+/// Serve one accepted connection, bounded by the configured deadline. Every
+/// request passes `guard`'s browser check before it is routed.
+pub async fn serve_connection<I, H>(
+    stream: I,
+    secure: bool,
+    config: ServeConfig,
+    guard: Arc<ServerGuard>,
+    handler: Arc<H>,
+) where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     H: Handler,
 {
     let service = service_fn(move |request| {
         let handler = handler.clone();
-        async move { Ok::<_, Infallible>(handle(handler, config, secure, request).await) }
+        let guard = guard.clone();
+        async move { Ok::<_, Infallible>(handle(handler, config, guard, secure, request).await) }
     });
     let connection = http1::Builder::new()
         .timer(TokioTimer::new())
@@ -291,15 +443,32 @@ where
 /// a connection that is not a TLS ClientHello is closed without a reply
 /// (IPP-1). With no TLS configuration, ClientHello connections are
 /// dropped.
+///
+/// The browser guard admits `localhost`, `127.0.0.1`, `[::1]` and the bound
+/// address as the `Host`, and the connection budget is [`MAX_CONNECTIONS`] for
+/// this listener alone; [`serve_guarded`] shares one guard across listeners.
 pub async fn serve<H: Handler>(
     listener: TcpListener,
     tls: Option<Arc<rustls::ServerConfig>>,
     config: ServeConfig,
     handler: Arc<H>,
 ) -> std::io::Result<()> {
+    let guard = ServerGuard::new("localhost", MAX_CONNECTIONS);
+    serve_guarded(listener, tls, config, guard, handler).await
+}
+
+/// [`serve`] with a guard shared by every listener of one server: its `Host`
+/// allow list and its server-wide connection budget.
+pub async fn serve_guarded<H: Handler>(
+    listener: TcpListener,
+    tls: Option<Arc<rustls::ServerConfig>>,
+    config: ServeConfig,
+    guard: ServerGuard,
+    handler: Arc<H>,
+) -> std::io::Result<()> {
     // decided once, from the address the listener is really bound to
-    let plaintext_allowed =
-        !config.require_tls && EndpointPolicy::check_bind(listener.local_addr()?, false).is_ok();
+    let bound = listener.local_addr()?;
+    let plaintext_allowed = !config.require_tls && EndpointPolicy::check_bind(bound, false).is_ok();
     let acceptor = tls.map(tokio_rustls::TlsAcceptor::from);
     let per_ip: Arc<Mutex<HashMap<IpAddr, Arc<Semaphore>>>> = Arc::new(Mutex::new(HashMap::new()));
     loop {
@@ -312,14 +481,24 @@ pub async fn serve<H: Handler>(
                 continue;
             }
         };
+        // server-wide first, then per client address; a refused connection is
+        // closed without a reply and holds no permit
+        let Ok(server_permit) = guard.connections.clone().try_acquire_owned() else {
+            drop(stream);
+            continue;
+        };
         let Some(permit) = acquire_peer(&per_ip, peer.ip(), config.max_connections_per_ip) else {
             drop(stream);
             continue;
         };
+        let reached = stream.local_addr().ok().map(|addr| addr.ip());
+        let connection_guard = Arc::new(guard.for_connection(Some(bound.ip()), reached));
         let handler = handler.clone();
         let acceptor = acceptor.clone();
         tokio::spawn(async move {
             let _permit = permit;
+            let _server_permit = server_permit;
+            let guard = connection_guard;
             let mut first = [0u8; 1];
             let peek = tokio::time::timeout(config.handshake_timeout, stream.peek(&mut first));
             match peek.await {
@@ -330,11 +509,11 @@ pub async fn serve<H: Handler>(
                     let accepted =
                         tokio::time::timeout(config.handshake_timeout, acceptor.accept(stream));
                     if let Ok(Ok(tls_stream)) = accepted.await {
-                        serve_connection(tls_stream, true, config, handler).await;
+                        serve_connection(tls_stream, true, config, guard, handler).await;
                     }
                 }
                 Ok(Ok(1)) if plaintext_allowed => {
-                    serve_connection(stream, false, config, handler).await
+                    serve_connection(stream, false, config, guard, handler).await
                 }
                 // plaintext on a TLS-only listener: closed without a reply
                 _ => {}
@@ -595,7 +774,7 @@ mod tests {
         let mut stream = TcpStream::connect(addr).await.unwrap();
         stream
             .write_all(
-                b"POST /ipp/print HTTP/1.1\r\nHost: x\r\nContent-Type: application/ipp\r\nContent-Length: 1048576\r\n\r\n",
+                b"POST /ipp/print HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 1048576\r\n\r\n",
             )
             .await
             .unwrap();
@@ -618,7 +797,7 @@ mod tests {
     async fn admitted_body_cap_rejects_oversized_bodies() {
         let response = raw_exchange(
             Arc::new(TinyBodyHandler),
-            "POST /ipp/print HTTP/1.1\r\nHost: x\r\nContent-Type: application/ipp\r\nContent-Length: 100\r\nConnection: close\r\n\r\n0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
+            "POST /ipp/print HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 100\r\nConnection: close\r\n\r\n0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
         )
         .await;
         assert!(response.starts_with("HTTP/1.1 413"), "{response}");
@@ -661,7 +840,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         let mut second = TcpStream::connect(addr).await.unwrap();
         second
-            .write_all(b"POST /ipp/print HTTP/1.1\r\nHost: x\r\nContent-Type: application/ipp\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .write_all(b"POST /ipp/print HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             .await
             .unwrap();
         let mut buffer = [0u8; 1];
@@ -675,7 +854,7 @@ mod tests {
     #[tokio::test]
     async fn accepts_tls_after_sniffing() {
         let response = tls_exchange(
-            "POST /ipp/print HTTP/1.1\r\nHost: x\r\nContent-Type: application/ipp\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi",
+            "POST /ipp/print HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi",
         )
         .await;
         assert!(response.starts_with("HTTP/1.1 200"), "{response}");
@@ -690,7 +869,7 @@ mod tests {
             ..ServeConfig::default()
         };
         let response = exchange(
-            "POST /ipp/print/q1 HTTP/1.1\r\nHost: x\r\nContent-Type: application/ipp\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc",
+            "POST /ipp/print/q1 HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc",
             config,
         )
         .await;
@@ -698,14 +877,14 @@ mod tests {
         assert!(response.ends_with("abc"));
 
         let oversized = exchange(
-            "POST /ipp/print HTTP/1.1\r\nHost: x\r\nContent-Type: application/ipp\r\nContent-Length: 20\r\nConnection: close\r\n\r\n01234567890123456789",
+            "POST /ipp/print HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 20\r\nConnection: close\r\n\r\n01234567890123456789",
             config,
         )
         .await;
         assert!(oversized.starts_with("HTTP/1.1 413"), "{oversized}");
 
         let status_page = exchange(
-            "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
             config,
         )
         .await;
@@ -713,10 +892,304 @@ mod tests {
         assert!(status_page.ends_with("status"), "{status_page}");
 
         let wrong = exchange(
-            "GET /ipp/print HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+            "GET /ipp/print HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
             config,
         )
         .await;
         assert!(wrong.starts_with("HTTP/1.1 404"), "{wrong}");
+    }
+
+    // ---- browser guard ----
+
+    #[test]
+    fn host_allow_list_admits_only_this_server() {
+        let guard = ServerGuard::new("Printer.Local", MAX_CONNECTIONS)
+            .for_connection(Some(IpAddr::from([127, 0, 0, 1])), None);
+        for allowed in [
+            "localhost",
+            "LOCALHOST:8631",
+            "127.0.0.1",
+            "127.0.0.1:8631",
+            "[::1]",
+            "[::1]:8631",
+            "printer.local",
+            "printer.local:631",
+        ] {
+            assert!(guard.host_allowed(Some(allowed)), "{allowed}");
+        }
+        for refused in [
+            "attacker.example",
+            "attacker.example:8631",
+            "localhost.attacker.example",
+            "127.0.0.1.nip.io:8631",
+            "",
+            ":8631",
+            "localhost:",
+            "localhost:http",
+            "localhost.",
+            "[::1",
+            "[::1]x",
+            "[::2]:8631",
+            "::1",
+            "::1:8631",
+            "[127.0.0.1]",
+            "[localhost]",
+            "127.0.0.2",
+            "0.0.0.0:8631",
+            "[::]:8631",
+        ] {
+            assert!(!guard.host_allowed(Some(refused)), "{refused:?}");
+        }
+        assert!(!guard.host_allowed(None), "a missing Host is refused");
+        // the bound and reached addresses count; the unspecified address never does
+        let lan = ServerGuard::new("localhost", 1).for_connection(
+            Some(IpAddr::from([0, 0, 0, 0])),
+            Some(IpAddr::from([192, 0, 2, 7])),
+        );
+        assert!(lan.host_allowed(Some("192.0.2.7:8631")));
+        assert!(!lan.host_allowed(Some("0.0.0.0:8631")));
+        assert!(!lan.host_allowed(Some("192.0.2.8:8631")));
+        // a configured host name that is an address literal is an address
+        let literal = ServerGuard::new("[fd00::5]", 1);
+        assert!(literal.host_allowed(Some("[fd00::5]:8631")));
+        assert!(!literal.host_allowed(Some("fd00::5")));
+    }
+
+    /// Send `head` (and nothing else) and return the status line's code. A guarded
+    /// refusal must arrive without the body that `Content-Length` promises.
+    async fn status_of(head: &str) -> String {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handler = Arc::new(Echo);
+        let config = ServeConfig {
+            deadline: Duration::from_secs(10),
+            ..ServeConfig::default()
+        };
+        tokio::spawn(async move { serve(listener, None, config, handler).await.unwrap() });
+        let head = head.replace("{port}", &addr.port().to_string());
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream.write_all(head.as_bytes()).await.unwrap();
+        let mut response = vec![0u8; 12];
+        tokio::time::timeout(Duration::from_secs(3), stream.read_exact(&mut response))
+            .await
+            .expect("an answer before the promised body")
+            .unwrap();
+        String::from_utf8_lossy(&response[9..12]).into_owned()
+    }
+
+    #[tokio::test]
+    async fn refuses_browser_and_rebound_requests_before_the_body() {
+        // a body of 1 MiB is promised and never sent: a 403 proves it was not awaited
+        let post = |host_and_more: &str| {
+            format!(
+                "POST /ipp/print HTTP/1.1\r\n{host_and_more}Content-Type: application/ipp\r\nContent-Length: 1048576\r\n\r\n"
+            )
+        };
+        let get = |host_and_more: &str| format!("GET / HTTP/1.1\r\n{host_and_more}\r\n");
+        for (what, extra) in [
+            ("rebinding Host", "Host: attacker.example:{port}\r\n"),
+            ("rebinding Host without port", "Host: attacker.example\r\n"),
+            (
+                "loopback name inside another",
+                "Host: localhost.attacker.example\r\n",
+            ),
+            ("missing Host", ""),
+            (
+                "two Host headers",
+                "Host: localhost\r\nHost: attacker.example\r\n",
+            ),
+            ("foreign IPv6 literal", "Host: [::2]:{port}\r\n"),
+            (
+                "any Origin",
+                "Host: localhost:{port}\r\nOrigin: http://localhost:{port}\r\n",
+            ),
+            ("Origin null", "Host: 127.0.0.1:{port}\r\nOrigin: null\r\n"),
+            (
+                "cross-site Origin",
+                "Host: [::1]:{port}\r\nOrigin: https://attacker.example\r\n",
+            ),
+        ] {
+            assert_eq!(status_of(&post(extra)).await, "403", "POST, {what}");
+            assert_eq!(status_of(&get(extra)).await, "403", "GET, {what}");
+        }
+        // an absolute-form target names the authority the client meant
+        assert_eq!(
+            status_of(
+                "POST http://attacker.example:{port}/ipp/print HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 1048576\r\n\r\n"
+            )
+            .await,
+            "403"
+        );
+        assert_eq!(
+            status_of("GET http://attacker.example/healthz HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .await,
+            "403"
+        );
+        // an HTTP/1.0 request without Host is refused as well
+        assert_eq!(status_of("GET /healthz HTTP/1.0\r\n\r\n").await, "403");
+    }
+
+    #[tokio::test]
+    async fn admits_requests_for_this_server() {
+        let config = ServeConfig {
+            body_limit: 8,
+            deadline: Duration::from_secs(5),
+            ..ServeConfig::default()
+        };
+        for host in ["localhost", "127.0.0.1", "LocalHost:1", "[::1]:8631"] {
+            let response = exchange(
+                &format!("POST /ipp/print HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/ipp\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc"),
+                config,
+            )
+            .await;
+            assert!(response.starts_with("HTTP/1.1 200"), "{host}: {response}");
+            assert!(response.ends_with("abc"), "{host}: {response}");
+            let health = exchange(
+                &format!("GET /healthz HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"),
+                config,
+            )
+            .await;
+            assert!(health.starts_with("HTTP/1.1 200"), "{host}: {health}");
+        }
+        // an absolute-form target for this server is fine
+        let absolute = exchange(
+            "GET http://127.0.0.1/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+            config,
+        )
+        .await;
+        assert!(absolute.starts_with("HTTP/1.1 200"), "{absolute}");
+    }
+
+    #[tokio::test]
+    async fn the_server_wide_connection_budget_is_shared_by_listeners() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        // one connection for the whole server, two listeners, a generous per-IP cap
+        let guard = ServerGuard::new("localhost", 1);
+        let config = ServeConfig {
+            deadline: Duration::from_secs(30),
+            handshake_timeout: Duration::from_secs(30),
+            max_connections_per_ip: 10,
+            ..ServeConfig::default()
+        };
+        let mut addrs = Vec::new();
+        for _ in 0..2 {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            addrs.push(listener.local_addr().unwrap());
+            let guard = guard.clone();
+            tokio::spawn(async move {
+                serve_guarded(listener, None, config, guard, Arc::new(Echo))
+                    .await
+                    .unwrap()
+            });
+        }
+        let first = TcpStream::connect(addrs[0]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let request = b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+        let mut second = TcpStream::connect(addrs[1]).await.unwrap();
+        second.write_all(request).await.unwrap();
+        let mut buffer = [0u8; 1];
+        let read = tokio::time::timeout(Duration::from_secs(2), second.read(&mut buffer)).await;
+        assert!(
+            matches!(read, Ok(Ok(0)) | Ok(Err(_))),
+            "over the server-wide budget the connection must be closed: {read:?}"
+        );
+        // the permit comes back when the first connection ends
+        drop(first);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut third = TcpStream::connect(addrs[1]).await.unwrap();
+        third.write_all(request).await.unwrap();
+        let mut response = Vec::new();
+        tokio::time::timeout(Duration::from_secs(2), third.read_to_end(&mut response))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(response.starts_with(b"HTTP/1.1 200"), "{response:?}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_request_closes_the_connection() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        // no `Connection: close` from the client, and a promised body that never comes:
+        // the 403 (guard), 404 (route) and 401 (admission) answers each end the connection
+        for (handler_denies, head) in [
+            (
+                false,
+                "POST /ipp/print HTTP/1.1\r\nHost: attacker.example\r\nContent-Type: application/ipp\r\nContent-Length: 1048576\r\n\r\n",
+            ),
+            (false, "GET /nowhere HTTP/1.1\r\nHost: localhost\r\n\r\n"),
+            (
+                true,
+                "POST /ipp/print HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 1048576\r\n\r\n\x02\x00\x00\x02\x00\x00\x00\x01",
+            ),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let config = ServeConfig {
+                deadline: Duration::from_secs(30),
+                ..ServeConfig::default()
+            };
+            if handler_denies {
+                tokio::spawn(async move {
+                    serve(listener, None, config, Arc::new(DeniedHandler)).await
+                });
+            } else {
+                tokio::spawn(async move { serve(listener, None, config, Arc::new(Echo)).await });
+            }
+            let mut stream = TcpStream::connect(addr).await.unwrap();
+            stream.write_all(head.as_bytes()).await.unwrap();
+            let mut response = Vec::new();
+            tokio::time::timeout(Duration::from_secs(3), stream.read_to_end(&mut response))
+                .await
+                .expect("the server must close the connection after a refusal")
+                .unwrap();
+            let response = String::from_utf8_lossy(&response).to_ascii_lowercase();
+            assert!(response.starts_with("http/1.1 4"), "{response}");
+            assert!(response.contains("connection: close"), "{response}");
+        }
+    }
+
+    /// The connection budget across client addresses: on Linux all of 127.0.0.0/8 is loopback, so a
+    /// local process can connect from 127.0.0.2; the server-wide budget still counts it.
+    /// (macOS configures only 127.0.0.1 on lo0, so this runs on Linux only.)
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn the_server_wide_budget_counts_every_client_address() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        // a listener on 127.0.0.1 accepts a client bound to 127.0.0.2 (Linux loopback)
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let config = ServeConfig {
+            deadline: Duration::from_secs(30),
+            handshake_timeout: Duration::from_secs(30),
+            max_connections_per_ip: 10,
+            ..ServeConfig::default()
+        };
+        let guard = ServerGuard::new("localhost", 1);
+        tokio::spawn(async move {
+            serve_guarded(listener, None, config, guard, Arc::new(Echo))
+                .await
+                .unwrap()
+        });
+        let connect_from = |source: [u8; 4]| async move {
+            let socket = tokio::net::TcpSocket::new_v4().unwrap();
+            socket
+                .bind(std::net::SocketAddr::from((source, 0)))
+                .unwrap();
+            socket.connect(addr).await.unwrap()
+        };
+        let _first = connect_from([127, 0, 0, 1]).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let mut second = connect_from([127, 0, 0, 2]).await;
+        second
+            .write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut buffer = [0u8; 1];
+        let read = tokio::time::timeout(Duration::from_secs(2), second.read(&mut buffer)).await;
+        assert!(
+            matches!(read, Ok(Ok(0)) | Ok(Err(_))),
+            "a second client address must not get past the server-wide budget: {read:?}"
+        );
     }
 }

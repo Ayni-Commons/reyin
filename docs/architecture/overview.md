@@ -16,7 +16,7 @@ Reyin is a Cargo workspace of small crates in nine layers. Each crate depends on
 
 | Layer | Crates | Role |
 | --- | --- | --- |
-| Editor (Dioxus) | `reyin-editor-core`, `reyin-target`, `reyin-editor-ui` | The editor state, UI components and target abstraction |
+| Editor (Dioxus) | `reyin-editor-core`, `reyin-target`, `reyin-editor-ui`, `reyin-mobile-host` | The editor state, UI components, target abstraction and the native host of the mobile app |
 | Bindings and tools | `reyin` (facade), `reyin-ffi`, Dart/Node/Python bindings, `reyind`, `reyin-cli` | Public surfaces |
 | Automation and batch | `reyin-data`, `reyin-batch`, `reyin-flow`, `reyin-hooks` | Tabular input and label packs, batch planning and the batch runner, automation flows, inbound webhooks, polling and the guarded outbound client |
 | Services | `reyin-core`, `reyin-ipp`, `reyin-sync`, `reyin-connect` | Jobs and recovery, driverless printing, multi-device sync, outbound connection to a remote print relay |

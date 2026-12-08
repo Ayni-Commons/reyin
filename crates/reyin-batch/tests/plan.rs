@@ -415,6 +415,35 @@ fn secret_template_messages_are_fully_generic() {
     assert!(p.contains_secrets);
 }
 
+/// A row the data layer refused: its code and variable reach the plan, except when the
+/// template holds secret variables (then no variable name is given).
+#[test]
+fn data_refused_rows_name_the_variable_unless_the_template_has_secrets() {
+    use reyin_data::{Issue, RecordReport, RecordStatus, Severity};
+    let refused = |doc: LabelDocument| {
+        let mut s = spec(doc, 2);
+        let mut rr = RecordReport::default();
+        rr.row_no = 9;
+        rr.status = RecordStatus::Error;
+        let mut issue = Issue::default();
+        issue.code = "E-LOCALE-REQUIRED".into();
+        issue.severity = Severity::Error;
+        issue.key = Some("name".into());
+        rr.issues.push(issue);
+        s.records.skipped.push(rr);
+        run(&safe(), s).unwrap()
+    };
+    let plain = refused(hello_plain());
+    let issue = &plain.preview().invalid_rows[0].issue;
+    assert_eq!(issue.data_code.as_deref(), Some("E-LOCALE-REQUIRED"));
+    assert_eq!(issue.variable.as_deref(), Some("name"));
+    let secret = refused(hello());
+    let issue = &secret.preview().invalid_rows[0].issue;
+    assert_eq!(issue.data_code.as_deref(), Some("E-LOCALE-REQUIRED"));
+    assert_eq!(issue.variable, None);
+    assert!(!format!("{:?}", secret.preview().invalid_rows).contains("name"));
+}
+
 // ---- untrusted values, driver gate, raw elements, origin ---------------------------
 
 /// A spec whose source looks like a read file (reader provenance).
@@ -954,10 +983,21 @@ fn header_zero_ready_and_cancel() {
     let mut s = spec(hello(), 2);
     set(&mut s, 0, "name", json!("a\u{0}"));
     set(&mut s, 1, "name", json!("b\u{0}"));
-    assert!(matches!(
-        run(&safe(), s),
-        Err(BatchError::InvalidSpec { field: "rows" })
-    ));
+    // Every row refused: a plan that names the rows, not an error with a field name.
+    let plan = run(&safe(), s).unwrap();
+    let p = plan.preview();
+    assert_eq!((p.ready, p.invalid, p.chunks), (0, 2, 0));
+    assert!(!p.startable);
+    assert_eq!(
+        p.invalid_rows.iter().map(|r| r.row_no).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
+    assert!(plan.chunks().is_empty());
+    // Such a plan can never be started.
+    assert_eq!(
+        plan.ensure_startable().unwrap_err().code(),
+        ErrorCode::EUnsupportedOption
+    );
     let token = CancelToken::new();
     token.cancel();
     let mut b = Budget::default();

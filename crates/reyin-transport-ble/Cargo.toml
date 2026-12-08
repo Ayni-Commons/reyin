@@ -1,6 +1,7 @@
 [package]
 name = "reyin-transport-ble"
 description = "Bluetooth Low Energy transport for Reyin."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +14,7 @@ futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 regex-lite = "0.1"
 reyin-model.workspace = true
-reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.1" }
+reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.2" }
 tokio = { version = "1", default-features = false, features = ["macros", "rt", "sync", "time"] }
 tracing = "0.1"
 uuid = "1"

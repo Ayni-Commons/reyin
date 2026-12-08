@@ -78,6 +78,11 @@ pub struct JobInfo {
     pub name: String,
     /// Authenticated owner, when submitted with credentials.
     pub owner: Option<String>,
+    /// `job-state-reasons` keywords (RFC 8011 §5.3.8); empty reports `none`.
+    ///
+    /// A job that could not print says why here, for example
+    /// `document-format-error` or `printer-stopped`.
+    pub reasons: Vec<String>,
 }
 
 /// Submission failure mapped to an IPP status.
@@ -241,7 +246,8 @@ pub struct MediaStock {
     pub length_um: Option<u64>,
 }
 
-/// The stock a substitution applies: the advertised default, else the first.
+/// The advertised default stock, else the first: applied when a job's media is
+/// absent or substituted.
 pub fn default_media(media: &[crate::attributes::MediaFacts]) -> Option<MediaStock> {
     crate::attributes::default_media_of(media).map(|stock| MediaStock {
         width_um: stock.width_um,
@@ -251,16 +257,18 @@ pub fn default_media(media: &[crate::attributes::MediaFacts]) -> Option<MediaSto
 
 /// The media stock a submission should apply, given the advertised stocks.
 ///
-/// Without an advertised stock a substitution stays `None` (the printer keeps
-/// its current stock) instead of applying a zero-width size the driver rejects.
+/// A job that names no media gets the advertised `media-default` (RFC 8011
+/// §5.2.11: a missing attribute takes the printer's default), the same stock a
+/// substitution applies. Without an advertised stock the result stays `None`
+/// (the printer keeps its current stock) instead of applying a zero-width size
+/// the driver rejects.
 pub fn applied_media(
     decision: AttributeDecision<MediaStock>,
     media: &[crate::attributes::MediaFacts],
 ) -> Option<MediaStock> {
     match decision {
-        AttributeDecision::Absent => None,
         AttributeDecision::Accepted(stock) => Some(stock),
-        AttributeDecision::Substituted => default_media(media),
+        AttributeDecision::Absent | AttributeDecision::Substituted => default_media(media),
     }
 }
 
@@ -559,6 +567,14 @@ fn operation_group() -> Vec<Attribute> {
 }
 
 fn job_group(info: &JobInfo, printer_uri: &str, up_time: i32) -> Vec<Attribute> {
+    let reasons: Vec<Value> = if info.reasons.is_empty() {
+        vec![Value::Keyword("none".into())]
+    } else {
+        info.reasons
+            .iter()
+            .map(|reason| Value::Keyword(reason.clone()))
+            .collect()
+    };
     vec![
         Attribute {
             name: "job-id".into(),
@@ -574,7 +590,7 @@ fn job_group(info: &JobInfo, printer_uri: &str, up_time: i32) -> Vec<Attribute> 
         },
         Attribute {
             name: "job-state-reasons".into(),
-            values: vec![Value::Keyword("none".into())],
+            values: reasons,
         },
         Attribute {
             name: "job-name".into(),
@@ -660,6 +676,62 @@ mod tests {
             groups: vec![(Group::Operation, attributes)],
             document_offset: 0,
         }
+    }
+
+    fn stocks() -> Vec<crate::attributes::MediaFacts> {
+        vec![
+            crate::attributes::MediaFacts {
+                pwg_name: "iso_a6_105x148mm".into(),
+                width_um: 105_000,
+                length_um: Some(148_000),
+                default: false,
+            },
+            crate::attributes::MediaFacts {
+                pwg_name: "custom_102x152mm_102x152mm".into(),
+                width_um: 102_000,
+                length_um: Some(152_000),
+                default: true,
+            },
+        ]
+    }
+
+    #[test]
+    fn absent_media_applies_the_advertised_default() {
+        let applied = applied_media(AttributeDecision::Absent, &stocks()).unwrap();
+        assert_eq!(applied.width_um, 102_000);
+        assert_eq!(applied.length_um, Some(152_000));
+        assert_eq!(applied_media(AttributeDecision::Absent, &[]), None);
+    }
+
+    #[test]
+    fn a_job_reports_its_state_reasons() {
+        let mut info = JobInfo {
+            job_id: 9,
+            state: JobState::Aborted,
+            name: String::new(),
+            owner: None,
+            reasons: Vec::new(),
+        };
+        let request = request_with(Vec::new());
+        let reasons = |info: &JobInfo| {
+            let response = success_job(&request, info, "ipp://localhost/ipp/print", 1);
+            let (_, attributes) = &response.groups[1];
+            attributes
+                .iter()
+                .find(|attribute| attribute.name == "job-state-reasons")
+                .unwrap()
+                .values
+                .clone()
+        };
+        assert_eq!(reasons(&info), [Value::Keyword("none".into())]);
+        info.reasons = vec!["document-format-error".into(), "aborted-by-system".into()];
+        assert_eq!(
+            reasons(&info),
+            [
+                Value::Keyword("document-format-error".into()),
+                Value::Keyword("aborted-by-system".into())
+            ]
+        );
     }
 
     #[test]

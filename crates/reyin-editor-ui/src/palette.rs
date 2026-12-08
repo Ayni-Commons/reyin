@@ -188,9 +188,15 @@ pub(crate) fn apply_view_tool(tool: &'static str) {
 
 /// The canvas view tool group. Mount it in the shell toolbar (wide) and in the
 /// Canvas itself at 1000-1199 px so the tools are never missing.
-pub(crate) fn view_tools() -> Element {
+pub(crate) fn view_tools(shown: Vec<&'static str>) -> Element {
     let settings = crate::canvas::snap::SNAP();
-    let tools = view_tool_items(settings);
+    let tools: Vec<ToolItem> = view_tool_items(settings)
+        .into_iter()
+        .filter(|tool| shown.contains(&tool.id))
+        .collect();
+    if tools.is_empty() {
+        return rsx! {};
+    }
     rsx! {
         ToolGroup {
             id: "canvas-view-tools",

@@ -1,6 +1,7 @@
 [package]
 name = "reyin-render"
 description = "Label layout and 1-bit rendering for Reyin."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,8 +13,8 @@ workspace = true
 
 [dependencies]
 reyin-model = { workspace = true }
-reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.1" }
-reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.1" }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.2" }
+reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.2" }
 
 tiny-skia = "0.11"
 cosmic-text = "0.19"
@@ -34,7 +35,7 @@ tracing = "0.1"
 unicode-script = "0.5"
 
 [dev-dependencies]
-reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.1", default-features = false }
+reyin-templates = { path = "../reyin-templates", default-features = false }
 criterion = "0.5"
 proptest = "1"
 reyin-fixtures = { workspace = true }

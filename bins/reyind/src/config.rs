@@ -102,7 +102,7 @@ pub struct AutomationSection {
     /// it), must not overlap another entry, and must not contain or lie inside any of:
     /// the data directory (secrets, `automation.db`, token), the control socket
     /// directory, the TLS certificate and key, the hub database, the hub admin socket
-    /// directory, the JWKS file, or this configuration file. The comparison is by file
+    /// directory, or this configuration file. The comparison is by file
     /// identity, so a firmlink, bind mount or hard link does not get around it.
     pub input_dirs: Vec<PathBuf>,
     /// Printer aliases a flow may name, each mapped to a printer id of this daemon
@@ -428,8 +428,9 @@ pub struct HubSection {
     /// Operator admin socket path (Unix, 0600, in a 0700 parent under the data
     /// dir; accepted connections must come from the same effective user).
     pub admin_socket: Option<PathBuf>,
-    /// JWKS source: a local file path or an https:// URL. The file is re-read
-    /// and the URL is re-fetched in the background so signing keys can rotate.
+    /// Removed: this hub does not verify access tickets. Kept only so that
+    /// [`reject_removed_hub_options`] can refuse an old configuration with a clear
+    /// message instead of starting an open hub.
     pub auth_jwks: Option<String>,
 }
 
@@ -685,7 +686,8 @@ pub struct Overrides {
     pub control_socket: Option<PathBuf>,
     /// Hub admin socket override.
     pub hub_admin_socket: Option<PathBuf>,
-    /// Hub auth JWKS override.
+    /// The removed `--hub-auth-jwks` flag. Kept only so that
+    /// [`reject_removed_hub_options`] can refuse it.
     pub hub_auth_jwks: Option<String>,
 }
 
@@ -877,6 +879,9 @@ pub fn load_with_env(
     if let Some(jwks) = &overrides.hub_auth_jwks {
         config.hub.auth_jwks = Some(jwks.clone());
     }
+    // After every source (file, environment, flag) is applied, so both the key and the
+    // flag are seen.
+    reject_removed_hub_options(&config)?;
 
     if config.ipp.bind.len() > 8 {
         return Err(ConfigError::Invalid(
@@ -938,11 +943,50 @@ pub fn load_with_env(
     Ok(config)
 }
 
+/// The message for a configuration that still names the removed JWKS source.
+pub const REMOVED_AUTH_JWKS_MESSAGE: &str = "`[hub] auth_jwks` (or `--hub-auth-jwks`) is no \
+longer supported: this hub does not verify access tickets. Remove the setting to run an open hub.";
+
+/// The message for a hub database given as a PostgreSQL URL. It never contains the URL,
+/// which can carry a password.
+pub const POSTGRES_HUB_DATABASE_MESSAGE: &str = "hub.database is a URL (such as a PostgreSQL \
+URL); reyind has no PostgreSQL hub store (set hub.database to a SQLite file path)";
+
+/// Refuse hub options that were removed, so that a daemon configured for them never
+/// comes up as something else. This is the one place the refusal runs: [`load_with_env`]
+/// calls it after every override is applied, and the daemon start calls it again for a
+/// configuration built in code.
+///
+/// - `[hub] auth_jwks` (or `--hub-auth-jwks`), with any value, even empty, whether or
+///   not `[hub] enabled` is set: a daemon that was configured to require access
+///   tickets must never start as an open hub that admits any paired device.
+/// - A hub database given as a URL (any value containing `://`, such as `postgres://`):
+///   there is no PostgreSQL or other network hub store.
+///
+/// # Errors
+/// [`ConfigError::Invalid`] with a message that never echoes the configured value.
+pub fn reject_removed_hub_options(config: &Config) -> Result<(), ConfigError> {
+    if config.hub.auth_jwks.is_some() {
+        return Err(ConfigError::Invalid(REMOVED_AUTH_JWKS_MESSAGE.into()));
+    }
+    // Any URL is refused, not only `postgres://`: a hub database is a local SQLite
+    // file. Case and surrounding spaces do not get a URL past the check.
+    let is_url = config
+        .hub
+        .database
+        .as_deref()
+        .is_some_and(|path| path.to_string_lossy().trim().contains("://"));
+    if is_url {
+        return Err(ConfigError::Invalid(POSTGRES_HUB_DATABASE_MESSAGE.into()));
+    }
+    Ok(())
+}
+
 /// Every directory and file an input directory must never reach: the data directory
 /// (the secrets, `automation.db` and the token live under it), the control socket and
-/// token, the TLS certificate and private key, the hub database and its sidecars, the
-/// hub admin socket directory, the JWKS file, and the configuration file itself (it can
-/// hold the hub root key). They are compared by file identity, not by name.
+/// token, the TLS certificate and private key, the hub database, its sidecars and its lock file, the
+/// hub admin socket directory, and the configuration file itself (it can hold the hub
+/// root key). They are compared by file identity, not by name.
 #[must_use]
 pub fn protected_paths(config: &Config) -> Vec<PathBuf> {
     let data = &config.data_dir;
@@ -965,7 +1009,7 @@ pub fn protected_paths(config: &Config) -> Vec<PathBuf> {
         out.push(tls.key.clone());
     }
     if let Some(db) = &config.hub.database {
-        for suffix in ["", "-wal", "-shm", "-journal"] {
+        for suffix in ["", "-wal", "-shm", "-journal", ".lock"] {
             let mut name = db.clone().into_os_string();
             name.push(suffix);
             out.push(PathBuf::from(name));
@@ -974,11 +1018,6 @@ pub fn protected_paths(config: &Config) -> Vec<PathBuf> {
     if let Some(admin) = &config.hub.admin_socket {
         out.extend(admin.parent().map(Path::to_path_buf));
         out.push(admin.clone());
-    }
-    if let Some(jwks) = &config.hub.auth_jwks
-        && !jwks.contains("://")
-    {
-        out.push(PathBuf::from(jwks));
     }
     out.extend(config.source.clone());
     out

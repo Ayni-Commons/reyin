@@ -12,8 +12,6 @@ use std::sync::Arc;
 
 use reyin::sync::hub::Hub;
 use reyin::sync::ids::DeviceId;
-use reyin::sync::jwks::{JwksClient, JwksFetch, JwksRefresher, JwksSource};
-use reyin::sync::tickets::TicketVerifier;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -431,56 +429,6 @@ async fn write_json(
     write.flush().await
 }
 
-/// Load a ticket verifier from a JWKS file or an HTTPS URL.
-///
-/// A local file is re-read periodically; an HTTPS URL is fetched with an ETag
-/// and honours Cache-Control max-age. A failed refresh keeps the previous keys,
-/// and a fetcher that cannot start fails the daemon startup instead of silently
-/// accepting unsigned tickets.
-pub async fn load_verifier(source: &str, audience: &str) -> Result<Arc<TicketVerifier>, String> {
-    let parsed = JwksSource::parse(source);
-    let client = JwksClient::new().map_err(|error| format!("JWKS client: {error}"))?;
-    match &parsed {
-        JwksSource::File(path) => {
-            let jwks = std::fs::read_to_string(path)
-                .map_err(|error| format!("read JWKS {}: {error}", path.display()))?;
-            let verifier = Arc::new(
-                TicketVerifier::from_jwks_json(&jwks, audience)
-                    .map_err(|error| format!("ticket verifier: {error}"))?,
-            );
-            spawn_refresher(client, parsed, Arc::clone(&verifier), None);
-            Ok(verifier)
-        }
-        JwksSource::Url(url) => {
-            let fetched = client
-                .fetch(url, None)
-                .await
-                .map_err(|error| format!("fetch JWKS {url}: {error}"))?;
-            let JwksFetch::Document(document) = fetched else {
-                return Err(format!(
-                    "fetch JWKS {url}: unexpected not-modified response"
-                ));
-            };
-            let verifier = Arc::new(
-                TicketVerifier::from_jwks_json(&document.jwks, audience)
-                    .map_err(|error| format!("ticket verifier: {error}"))?,
-            );
-            spawn_refresher(client, parsed, Arc::clone(&verifier), document.etag.clone());
-            Ok(verifier)
-        }
-    }
-}
-
-fn spawn_refresher(
-    client: JwksClient,
-    source: JwksSource,
-    verifier: Arc<TicketVerifier>,
-    etag: Option<String>,
-) {
-    let refresher = Arc::new(JwksRefresher::new(client, source, verifier).with_etag(etag));
-    tokio::spawn(refresher.run());
-}
-
 async fn read_line_bounded<R: tokio::io::AsyncBufRead + Unpin>(
     reader: &mut R,
     max: usize,
@@ -800,73 +748,5 @@ mod tests {
         assert!(root.get("root_key").is_some());
 
         task.abort();
-    }
-
-    #[tokio::test]
-    async fn load_verifier_reads_a_file_and_refreshes_it() {
-        use ed25519_dalek::SigningKey;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("jwks.json");
-        let first = SigningKey::from_bytes(&[1u8; 32]);
-        std::fs::write(&path, jwks_json(&first)).unwrap();
-        let verifier = load_verifier(path.to_str().unwrap(), "hub.example")
-            .await
-            .unwrap();
-        assert_eq!(verifier.key_ids().len(), 1);
-        let second = SigningKey::from_bytes(&[2u8; 32]);
-        std::fs::write(&path, jwks_json(&second)).unwrap();
-        // The background refresher picks the new key up within one interval; to
-        // keep the test fast, the initial key is replaced through the public API.
-        verifier
-            .replace_from_jwks_json(&jwks_json(&second))
-            .unwrap();
-        assert_eq!(verifier.key_ids().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn load_verifier_rejects_a_bad_source() {
-        let dir = tempfile::tempdir().unwrap();
-        let error = load_verifier(
-            dir.path().join("missing.json").to_str().unwrap(),
-            "hub.example",
-        )
-        .await
-        .unwrap_err();
-        assert!(error.contains("read JWKS"), "{error}");
-        let error = load_verifier("http://example.invalid/jwks", "hub.example")
-            .await
-            .unwrap_err();
-        assert!(error.contains("https"), "{error}");
-        let path = dir.path().join("bad.json");
-        std::fs::write(&path, "{\"keys\": []}").unwrap();
-        let error = load_verifier(path.to_str().unwrap(), "hub.example")
-            .await
-            .unwrap_err();
-        assert!(error.contains("ticket verifier"), "{error}");
-    }
-
-    fn jwks_json(key: &ed25519_dalek::SigningKey) -> String {
-        fn b64(data: &[u8]) -> String {
-            const ALPHABET: &[u8] =
-                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-            let mut out = String::new();
-            let mut buffer = 0u32;
-            let mut bits = 0u32;
-            for byte in data {
-                buffer = (buffer << 8) | u32::from(*byte);
-                bits += 8;
-                while bits >= 6 {
-                    bits -= 6;
-                    out.push(ALPHABET[((buffer >> bits) & 63) as usize] as char);
-                }
-            }
-            if bits > 0 {
-                buffer <<= 6 - bits;
-                out.push(ALPHABET[(buffer & 63) as usize] as char);
-            }
-            out
-        }
-        json!({"keys": [{"kty": "OKP", "crv": "Ed25519", "kid": "k1", "x": b64(key.verifying_key().as_bytes())}]})
-            .to_string()
     }
 }

@@ -271,29 +271,62 @@ async fn snapshot_state_recovery_after_sync_state() {
 
 #[tokio::test]
 async fn ticket_auth_gates_the_hub_connection() {
-    use ed25519_dalek::{Signer, SigningKey};
-    use reyin_sync::tickets::TicketVerifier;
+    use ed25519_dalek::{Signer, SigningKey, Verifier};
+    use reyin_sync::SyncError;
+    use reyin_sync::ids::WorkspaceId;
+    use reyin_sync::verify::{TicketClaims, TicketPurpose, VerifyTicket};
     use serde_json::json;
     use sha2::{Digest, Sha256};
 
-    fn b64(data: &[u8]) -> String {
-        const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-        let mut out = String::new();
-        let mut buffer = 0u32;
-        let mut bits = 0u32;
-        for byte in data {
-            buffer = (buffer << 8) | u32::from(*byte);
-            bits += 8;
-            while bits >= 6 {
-                bits -= 6;
-                out.push(ALPHABET[((buffer >> bits) & 63) as usize] as char);
-            }
+    /// A test verifier, defined in this file only: a ticket is
+    /// `<claims JSON as hex>.<signature as hex>`, signed with one issuer key.
+    #[derive(Debug)]
+    struct SignedTestVerifier {
+        issuer: ed25519_dalek::VerifyingKey,
+    }
+
+    impl VerifyTicket for SignedTestVerifier {
+        fn verify(
+            &self,
+            ticket: &str,
+            _device_ed25519: &[u8; 32],
+            _now: i64,
+            _expected_workspace: Option<WorkspaceId>,
+        ) -> Result<TicketClaims, SyncError> {
+            let refuse = |why: &str| SyncError::Auth(format!("test ticket: {why}"));
+            let (payload, signature) = ticket
+                .split_once('.')
+                .ok_or_else(|| refuse("no signature"))?;
+            let payload = hex::decode(payload).map_err(|_| refuse("payload"))?;
+            let signature: [u8; 64] = hex::decode(signature)
+                .ok()
+                .and_then(|bytes| bytes.try_into().ok())
+                .ok_or_else(|| refuse("signature"))?;
+            self.issuer
+                .verify(&payload, &ed25519_dalek::Signature::from_bytes(&signature))
+                .map_err(|_| refuse("bad signature"))?;
+            let claims: serde_json::Value =
+                serde_json::from_slice(&payload).map_err(|_| refuse("claims"))?;
+            let subject: [u8; 32] = claims["sub"]
+                .as_str()
+                .and_then(|text| hex::decode(text).ok())
+                .and_then(|bytes| bytes.try_into().ok())
+                .ok_or_else(|| refuse("sub"))?;
+            Ok(TicketClaims {
+                purpose: TicketPurpose::Member,
+                jti: claims["jti"]
+                    .as_str()
+                    .ok_or_else(|| refuse("jti"))?
+                    .to_string(),
+                expires_at: claims["exp"].as_i64().ok_or_else(|| refuse("exp"))?,
+                workspace: claims["ws"]
+                    .as_str()
+                    .map(str::parse)
+                    .transpose()
+                    .map_err(|_| refuse("ws"))?,
+                subject,
+            })
         }
-        if bits > 0 {
-            buffer <<= 6 - bits;
-            out.push(ALPHABET[(buffer & 63) as usize] as char);
-        }
-        out
     }
 
     let keystore: Arc<dyn KeyStore> = Arc::new(MemoryKeyStore::new());
@@ -307,9 +340,9 @@ async fn ticket_auth_gates_the_hub_connection() {
     let listener = bind_hub("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let issuer = SigningKey::from_bytes(&[11u8; 32]);
-    let jwks = json!({"keys": [{"kty": "OKP", "crv": "Ed25519", "kid": "issuer", "x": b64(issuer.verifying_key().as_bytes())}]});
-    let verifier =
-        Arc::new(TicketVerifier::from_jwks_json(&jwks.to_string(), address.to_string()).unwrap());
+    let verifier = Arc::new(SignedTestVerifier {
+        issuer: issuer.verifying_key(),
+    });
     let hub = Arc::new(
         Hub::open(
             hub_store,
@@ -331,21 +364,18 @@ async fn ticket_auth_gates_the_hub_connection() {
         .unwrap()
         .as_secs() as i64;
     let claims = json!({
-        "aud": address.to_string(),
-        "sub": digest.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+        "sub": hex::encode(digest),
         "ws": info.id.to_string(),
         "jti": "test-ticket",
         "exp": now + 600
     });
-    let header = b64(
-        serde_json::to_string(&json!({"alg":"EdDSA","kid":"issuer"}))
-            .unwrap()
-            .as_bytes(),
+    let payload = serde_json::to_vec(&claims).unwrap();
+    let signature = issuer.sign(&payload);
+    let ticket = format!(
+        "{}.{}",
+        hex::encode(&payload),
+        hex::encode(signature.to_bytes())
     );
-    let payload = b64(serde_json::to_string(&claims).unwrap().as_bytes());
-    let signed = format!("{header}.{payload}");
-    let signature = issuer.sign(signed.as_bytes());
-    let ticket = format!("{signed}.{}", b64(&signature.to_bytes()));
 
     let url = format!("ws://{address}/sync");
     let mut with_ticket = ClientTransport::connect(&url, None).await.unwrap();

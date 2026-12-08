@@ -153,7 +153,7 @@ async fn sim_daemon_serves_ipp_and_authenticated_control() {
     let mut stream = TcpStream::connect(addr).await.unwrap();
     let head = format!(
         "POST /ipp/print/{slug} HTTP/1.1
-Host: x
+Host: localhost
 Content-Type: application/ipp
 Content-Length: {}
 Connection: close
@@ -1217,9 +1217,8 @@ async fn batch_daemon_lifecycle_and_status() {
     }
 }
 
-#[cfg(not(feature = "hub-postgres"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn postgres_url_is_refused_without_the_feature_and_never_echoed() {
+async fn postgres_url_is_refused_and_never_echoed() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = test_config(dir.path());
     config.hub.enabled = true;
@@ -1229,14 +1228,207 @@ async fn postgres_url_is_refused_without_the_feature_and_never_echoed() {
     let error = daemon::start_hub_only(&config)
         .await
         .err()
-        .expect("a postgres URL must be refused in a default build");
+        .expect("a postgres URL must be refused");
     assert!(matches!(error, daemon::DaemonError::Config(_)), "{error}");
     let text = error.to_string();
-    assert!(text.contains("hub-postgres"), "{text}");
+    assert!(text.contains("no PostgreSQL hub store"), "{text}");
     assert!(!text.contains("secret"), "error leaked the URL: {text}");
     assert!(!Path::new("postgres:").exists());
     assert!(!dir.path().join("postgres:").exists());
     // Refused before the workspace id is generated and written.
     assert!(!config.data_dir.join("hub.workspace-id").exists());
     assert!(!dir.path().join("hub.workspace-id").exists());
+}
+
+// ---- Removed hub options fail closed ----
+
+/// Write a configuration file with `hub` as its `[hub]` section and load it through
+/// `load_with_env` with no environment.
+fn load_hub_section(
+    dir: &Path,
+    hub: &str,
+    overrides: &reyind::config::Overrides,
+) -> Result<Config, reyind::config::ConfigError> {
+    let path = dir.join("reyind.toml");
+    std::fs::write(
+        &path,
+        format!(
+            "data_dir = {:?}\n[hub]\n{hub}",
+            dir.join("data").to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    reyind::config::load_with_env(Some(&path), overrides, &|_| None)
+}
+
+fn assert_auth_jwks_refused(result: Result<Config, reyind::config::ConfigError>, case: &str) {
+    let error = result
+        .err()
+        .unwrap_or_else(|| panic!("{case}: must be refused"));
+    let text = error.to_string();
+    assert!(
+        text.contains(reyind::config::REMOVED_AUTH_JWKS_MESSAGE),
+        "{case}: {text}"
+    );
+}
+
+#[test]
+fn a_configuration_with_auth_jwks_refuses_to_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let none = reyind::config::Overrides::default();
+    for (case, hub) in [
+        (
+            "a value, hub enabled",
+            "enabled = true\nauth_jwks = \"x\"\n",
+        ),
+        ("a value, hub off", "enabled = false\nauth_jwks = \"x\"\n"),
+        (
+            "a URL, hub off",
+            "enabled = false\nauth_jwks = \"https://issuer.example/jwks\"\n",
+        ),
+        ("empty, hub off", "enabled = false\nauth_jwks = \"\"\n"),
+    ] {
+        assert_auth_jwks_refused(load_hub_section(dir.path(), hub, &none), case);
+    }
+    // The value is never echoed.
+    let error = load_hub_section(
+        dir.path(),
+        "enabled = false\nauth_jwks = \"/secret/keys.json\"\n",
+        &none,
+    )
+    .err()
+    .unwrap();
+    assert!(!error.to_string().contains("/secret/"), "{error}");
+    // Without the key the same configuration loads.
+    load_hub_section(dir.path(), "enabled = false\n", &none).unwrap();
+}
+
+#[test]
+fn the_hub_auth_jwks_override_refuses_to_start() {
+    let dir = tempfile::tempdir().unwrap();
+    for value in ["x", ""] {
+        let overrides = reyind::config::Overrides {
+            hub_auth_jwks: Some(value.into()),
+            ..Default::default()
+        };
+        assert_auth_jwks_refused(
+            load_hub_section(dir.path(), "enabled = false\n", &overrides),
+            &format!("override {value:?}"),
+        );
+    }
+}
+
+#[test]
+fn a_postgres_hub_database_is_refused_at_load_without_echoing_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let none = reyind::config::Overrides::default();
+    for url in [
+        "postgres://u:secret@h/db",
+        "postgresql://u:secret@h/db",
+        "POSTGRES://u:secret@h/db",
+        " postgres://u:secret@h/db",
+        "mysql://u:secret@h/db",
+    ] {
+        let error = load_hub_section(
+            dir.path(),
+            &format!("enabled = false\ndatabase = {url:?}\n"),
+            &none,
+        )
+        .err()
+        .unwrap_or_else(|| panic!("{url}: must be refused"));
+        let text = error.to_string();
+        assert!(text.contains("no PostgreSQL hub store"), "{text}");
+        assert!(!text.contains("secret"), "error leaked the URL: {text}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_configuration_built_in_code_with_auth_jwks_does_not_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = test_config(dir.path());
+    config.hub.auth_jwks = Some(String::new());
+    let error = daemon::start(&config, true, false)
+        .await
+        .err()
+        .expect("auth_jwks must be refused with the hub off");
+    assert!(matches!(error, daemon::DaemonError::Config(_)), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains(reyind::config::REMOVED_AUTH_JWKS_MESSAGE),
+        "{error}"
+    );
+    // Refused before the control socket is created.
+    assert!(!dir.path().join("control.sock").exists());
+    config.hub.enabled = true;
+    config.hub.bind = Some("127.0.0.1:0".parse().unwrap());
+    config.hub.root_key = Some("66".repeat(32));
+    let error = daemon::start_hub_only(&config)
+        .await
+        .err()
+        .expect("auth_jwks must be refused by a hub-only start");
+    assert!(
+        error
+            .to_string()
+            .contains(reyind::config::REMOVED_AUTH_JWKS_MESSAGE),
+        "{error}"
+    );
+    assert!(!dir.path().join("hub.workspace-id").exists());
+}
+
+#[test]
+fn a_run_with_hub_auth_jwks_refuses_to_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("reyind.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "data_dir = {:?}\n[ipp]\nbind = [\"127.0.0.1:0\"]\n[control]\nsocket = {:?}\n[hub]\nenabled = false\n",
+            dir.path().join("data").to_str().unwrap(),
+            dir.path().join("control.sock").to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_reyind"))
+        .arg("--config")
+        .arg(&config)
+        .args(["--hub-auth-jwks", "/etc/reyin/jwks.json"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn reyind");
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("reyind started with --hub-auth-jwks");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mut stderr = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
+    assert!(!status.success(), "{stderr}");
+    assert!(
+        stderr.contains(reyind::config::REMOVED_AUTH_JWKS_MESSAGE),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("/etc/reyin/jwks.json"), "{stderr}");
+    assert!(!dir.path().join("data").exists());
+}
+
+#[test]
+fn help_does_not_show_the_removed_hub_auth_jwks_flag() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_reyind"))
+        .arg("--help")
+        .output()
+        .expect("run reyind --help");
+    assert!(output.status.success());
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(help.contains("--hub-admin-socket"), "{help}");
+    assert!(!help.contains("hub-auth-jwks"), "{help}");
 }

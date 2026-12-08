@@ -17,21 +17,21 @@ Loopback and simulator use are verified; public binds and mDNS are not tested he
 
 ## Sync client and hub
 
-The sync client and hub live in reyin-sync (features sync and hub/hub-postgres).
+The sync client and hub live in reyin-sync (features sync and hub).
 The client keeps an encrypted local library and syncs over WebSocket; the hub is a
-single embedded SQLite store (Postgres parity for SaaS). Pairing uses a QR with a
+single embedded SQLite store. Pairing uses a QR with a
 single-use 10-minute token and a 6-digit comparison code; devices get an
 admin-signed roster record. The daemon runs the hub via --hub or --hub-only.
 
-Hub access tickets accept a local JWKS file or an https:// URL with background
-revalidation and key rotation; the used-ticket ledger and the operator item quota
-persist across restarts; tenant hubs enforce the same ticket checks as an embedded
-hub; the hub appends a hash-chained audit log with a truncation checkpoint
+The daemon's hub verifies no access tickets: it admits every device in its roster,
+and the removed `[hub] auth_jwks` setting and `--hub-auth-jwks` flag make it refuse
+to start. A program that embeds the hub can plug in its own ticket verifier
+(`reyin_sync::verify::VerifyTicket`); the hub then keeps the used-ticket ledger
+itself. The used-ticket ledger and the operator item quota persist across restarts; the hub appends a hash-chained audit log with a truncation checkpoint
 (unkeyed, accidental-tamper evidence) readable through the admin socket and fails
-operator actions closed when the audit write fails; and the multi-tenant tenant
-manager (registry, creation-ticket consumption, unregistered-workspace cleanup)
-is implemented in reyin-sync. The daemon still serves one workspace, and hosted
-routing/TLS termination is deployment work; no hosted service is claimed.
+operator actions closed when the audit write fails. The daemon serves one
+workspace; a multi-tenant registry, hosted routing and TLS termination belong to a
+hosted service outside this repository; no hosted service is claimed.
 
 ## Connector
 

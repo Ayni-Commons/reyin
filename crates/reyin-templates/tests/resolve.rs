@@ -362,7 +362,10 @@ fn choice_rejects_unknown_option() {
 fn print_if_drops_elements_and_groups() {
     let group = Element::Group(reyin_model::label::GroupElement {
         common: common("g", Some("show")),
-        children: vec![text_el("inner", "inside", None)],
+        children: vec![
+            text_el("inner", "inside", None),
+            text_el("inner_cond", "C", Some("show")),
+        ],
     });
     let tpl = with(
         base(),
@@ -381,6 +384,20 @@ fn print_if_drops_elements_and_groups() {
     // print_if evaluates to true with a non-empty string too.
     let on = resolve_one(&tpl, &[record(&[("show", "yes".into())])], &mut ctx);
     assert_eq!(on.labels[0].text_of("inner").unwrap(), "inside");
+    assert_eq!(on.labels[0].text_of("inner_cond").unwrap(), "C");
+    // A settled condition is cleared on the group and on its children, or the
+    // renderer would drop them.
+    let group = on.labels[0]
+        .document
+        .elements
+        .iter()
+        .find(|e| e.common().id == "g")
+        .unwrap();
+    assert_eq!(group.common().print_if, None);
+    let Element::Group(g) = group else {
+        panic!("group")
+    };
+    assert!(g.children.iter().all(|c| c.common().print_if.is_none()));
 }
 
 #[test]

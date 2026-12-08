@@ -1,4 +1,4 @@
-//! Entry point (web and desktop).
+//! Entry point (web, desktop and the iOS app).
 
 #[cfg(any(feature = "desktop", not(target_arch = "wasm32")))]
 use reyin_editor_ui::App;
@@ -31,6 +31,37 @@ fn main() {
     }
     #[cfg(all(not(feature = "desktop"), target_arch = "wasm32"))]
     reyin_editor_ui::launch_web();
-    #[cfg(all(not(feature = "desktop"), not(target_arch = "wasm32")))]
+    #[cfg(kind_mobile)]
+    launch_mobile();
+    #[cfg(all(
+        not(feature = "desktop"),
+        not(target_arch = "wasm32"),
+        not(kind_mobile)
+    ))]
     dioxus::launch(App);
+}
+
+/// The iOS app: the native host is installed before the window, the page runs under the same
+/// content security policy as the desktop, and any navigation the framework does not handle
+/// itself is refused.
+#[cfg(kind_mobile)]
+fn launch_mobile() {
+    #[cfg(target_os = "ios")]
+    {
+        let vtable = reyin_mobile_host::swift_vtable();
+        let host = reyin_mobile_host::BridgeHost::new(vtable)
+            .expect("the Swift host speaks a bridge version this build knows");
+        if let Err(problem) = reyin_editor_ui::mobile_native::start(std::sync::Arc::new(host)) {
+            // Without its folders the app cannot keep anything; say so on stderr and go on, so
+            // the person can still design a label (saving then reports the problem).
+            eprintln!("Reyin: {problem}");
+        }
+    }
+    dioxus::LaunchBuilder::mobile()
+        .with_cfg(
+            dioxus::mobile::Config::new()
+                .with_custom_head(reyin_editor_ui::page::csp_meta())
+                .with_navigation_handler(|_| false),
+        )
+        .launch(App);
 }

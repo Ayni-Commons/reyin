@@ -38,7 +38,7 @@ function copy(relative) {
   fs.cpSync(source, destination, { recursive: true });
 }
 
-// Apache-2.0 license and bundled-asset attribution must accompany both
+// Both licence texts (MIT OR Apache-2.0) and the bundled-asset attribution must accompany both
 // publishable units (the addon embeds OFL fonts; PDFium is a runtime library on
 // Linux/Windows).
 const RUNTIME_NOTICES = ['LICENSE-APACHE', 'LICENSE-MIT', 'THIRD_PARTY_NOTICES'];

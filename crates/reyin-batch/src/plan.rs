@@ -331,13 +331,19 @@ impl BatchPlan {
         self.rows.iter().map(|(n, r)| (*n, r))
     }
 
-    /// Refuse a plan that has a blocking finding. A start calls this before it creates
-    /// any chunk.
+    /// Refuse a plan that has a blocking finding, is not startable or has no ready row.
+    /// A start calls this before it creates any chunk.
     ///
     /// # Errors
-    /// `E_UNSUPPORTED_OPTION` naming the finding's slug.
+    /// `E_UNSUPPORTED_OPTION` naming the finding's slug, or saying that no row can print.
     pub fn ensure_startable(&self) -> Result<(), BatchError> {
         match self.preview.blocking.first() {
+            None if self.preview.ready == 0 || !self.preview.startable => {
+                Err(BatchError::Core(reyin_model::Error::new(
+                    ErrorCode::EUnsupportedOption,
+                    "the batch cannot start: no row can be printed",
+                )))
+            }
             None => Ok(()),
             Some(b) => Err(BatchError::Core(reyin_model::Error::new(
                 ErrorCode::EUnsupportedOption,
@@ -565,6 +571,9 @@ impl<H: PlanHost> Acc<'_, H> {
 /// the time and carries the cancel token; it is checked between windows. The call writes
 /// nothing anywhere.
 ///
+/// When no row can print the call still succeeds: the plan lists the refused rows, has no
+/// chunk and is not startable (`ready` is 0).
+///
 /// # Errors
 /// `InvalidSpec` (`header`, `rows`, `template`, `origin`, range, copies), `TooLarge`
 /// (`rows`, `physical_labels`, `record`, `records`), `Template` for a structural
@@ -631,10 +640,24 @@ pub async fn plan_batch<H: PlanHost>(
         .iter()
         .filter(|s| spec.range.as_ref().is_none_or(|r| r.contains(s.row_no)))
         .filter_map(|s| {
+            // The first error the data layer listed says which value and why.
+            let first = s
+                .issues
+                .iter()
+                .find(|i| i.severity == reyin_data::Severity::Error);
+            let mut issue = RowIssue::new(
+                IssueKind::Data,
+                ErrorCode::EInvalidDocument,
+                first.and_then(|i| i.key.as_deref()),
+                generic,
+            );
+            if let Some(i) = first {
+                issue = issue.with_data_code(&i.code);
+            }
             Some(InvalidRow {
                 row_no: u32::try_from(s.row_no).ok()?,
                 source_line: Some(s.origin.line),
-                issue: RowIssue::new(IssueKind::Data, ErrorCode::EInvalidDocument, None, generic),
+                issue,
             })
         })
         .collect();
@@ -732,7 +755,10 @@ pub async fn plan_batch<H: PlanHost>(
         });
     }
     if sel.ready.is_empty() {
-        return Err(BatchError::InvalidSpec { field: "rows" });
+        // Nothing can print: still a plan, listing the rows that were refused, so a person
+        // reads which rows and why instead of one field name.
+        let preview = base(0, 0, sel.invalid, 0);
+        return Ok(unprintable(preview, invalid_rows, notices, doc, meta));
     }
 
     // Quantities: copies of every row, and the physical label total, on counts only.
@@ -960,7 +986,9 @@ pub async fn plan_batch<H: PlanHost>(
         ..
     } = acc;
     if ready.is_empty() {
-        return Err(BatchError::InvalidSpec { field: "rows" });
+        let invalid_total = sel.invalid + (invalid_rows.len() - skipped_count) as u32;
+        let preview = base(0, 0, invalid_total, 0);
+        return Ok(unprintable(preview, invalid_rows, notices, doc, meta));
     }
     let planned: Vec<PlannedRow> = ready
         .iter()
@@ -1009,6 +1037,32 @@ pub async fn plan_batch<H: PlanHost>(
         chunks,
         meta: PlanMeta { digest, ..meta },
     })
+}
+
+/// A plan with no row that can print: not startable, no chunks, and the refused rows
+/// (ordered, at most [`MAX_LISTED_INVALID`]) as the reason.
+fn unprintable(
+    mut preview: Preview,
+    mut invalid_rows: Vec<InvalidRow>,
+    notices: Vec<Notice>,
+    template: LabelDocument,
+    meta: PlanMeta,
+) -> BatchPlan {
+    invalid_rows.sort_by_key(|r| r.row_no);
+    invalid_rows.truncate(MAX_LISTED_INVALID);
+    preview.invalid_rows = invalid_rows;
+    preview.notices = notices;
+    preview.startable = false;
+    BatchPlan {
+        preview,
+        template,
+        rows: Vec::new(),
+        chunks: Vec::new(),
+        meta: PlanMeta {
+            digest: String::new(),
+            ..meta
+        },
+    }
 }
 
 /// The hash behind [`BatchPlan::digest`]. Every part is length-prefixed by its JSON form,

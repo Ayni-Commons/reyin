@@ -7,8 +7,13 @@
 # on one line, with plain account names in double quotes.
 data_dir = "/var/lib/reyin"
 
+# IPP is off in this mode. Its listener has no credential and sits outside the control
+# group and allowed_users checks: any process of any account on this host could print on
+# every printer, cancel jobs, read job names and feed documents to the decoders that run
+# as the service account. Turn it on only on a host where every local account is trusted;
+# the daemon then logs a warning at start.
 [ipp]
-enabled = true
+enabled = false
 bind = ["127.0.0.1:8631"]
 share_new_printers = false
 tls = { mode = "self-signed" }

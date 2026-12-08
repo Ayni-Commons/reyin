@@ -2,7 +2,7 @@ name: reyin
 description: >-
   Reyin Flutter plugin with the full Reyin API on Android, iOS, macOS, Windows
   and Linux.
-version: 0.1.0-alpha.1
+version: 0.1.0-alpha.2
 homepage: https://github.com/Ayni-Commons/reyin
 repository: https://github.com/Ayni-Commons/reyin
 publish_to: none
@@ -14,8 +14,7 @@ dependencies:
   meta: ^1.16.0
   flutter:
     sdk: flutter
-  reyin_types:
-    path: ../reyin_types
+  reyin_types: ^0.1.0-alpha.2
 dev_dependencies:
   flutter_test:
     sdk: flutter

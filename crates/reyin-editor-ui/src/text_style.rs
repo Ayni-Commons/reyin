@@ -287,6 +287,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bold_and_italic_checkboxes_keep_their_own_size_inside_an_edit_row() {
+        let css = include_str!("styles/inspector.css");
+        // `.edit input` stretches every input to 120 px or more; a checkbox must opt out.
+        assert!(css.contains(".edit input { flex:1; min-width:120px; }"));
+        assert!(css.contains(
+            ".edit input[type=checkbox], .edit input[type=radio] { flex:none; min-width:0; }"
+        ));
+    }
+
+    #[test]
     fn steps_grow_with_the_size() {
         assert_eq!(step_size(10.0, 1, 700.0), 11.0);
         assert_eq!(step_size(10.0, -1, 700.0), 9.0);

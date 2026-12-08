@@ -25,7 +25,7 @@ WebSocket (binary messages), each a CBOR map with `t` (type) and fields. These f
 
 ```cbor
 { "t": "challenge", "nonce": h'32 bytes' }                                    ; hub → client, per connection
-{ "t": "workspace_create", "workspace": "01J…", "record": {…}, "record_sig": h'…', "proof": h'…', "ticket": "<jwt>" }   ; creator → multi-tenant creation endpoint, before authentication
+{ "t": "workspace_create", "workspace": "01J…", "record": {…}, "record_sig": h'…', "proof": h'…', "ticket": "<jwt>" }   ; creator → a hosted multi-tenant creation endpoint (outside this repository), before authentication
 { "t": "workspace_created", "workspace": "01J…" }   ; creation endpoint → creator
 { "t": "hello", "device": h'…', "ts": 1730000000, "sig": h'…' }        ; Ed25519 over ("reyin-hello" ‖ hub nonce ‖ ts)
 { "t": "push", "item": "01J…", "seq": 42, "epoch": 3, "ct": h'…', "sig": h'…' }

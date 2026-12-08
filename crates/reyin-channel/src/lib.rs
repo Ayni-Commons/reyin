@@ -12,6 +12,8 @@
 //!   policy per channel kind (CH-4, CH-5, CH-6).
 //! - [`pin`]: the one certificate pin verifier, the only custom verifier in the
 //!   workspace (CH-7).
+//! - [`destination`]: the address forms (IPv4-mapped unmapping, embedded IPv4 extraction for
+//!   deny decisions) and the local-destination classifier of the mobile print paths.
 //!
 //! A channel registry lists every listener and outbound connection, and a local gate
 //! keeps it equal to the source.
@@ -26,6 +28,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+pub mod destination;
 pub mod endpoint;
 pub mod error;
 pub mod pin;

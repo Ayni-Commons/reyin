@@ -1,7 +1,8 @@
 //! The Welcome screen (mockup P-14, layout V1): six cards in a 3 x 2 grid shown
 //! at startup unless the user turned it off. Open, Templates, Design and Print
-//! do what their menu commands do; Batch job and Automations are not built yet
-//! and are shown dimmed with "Coming soon" and no behaviour at all.
+//! do what their menu commands do; Batch job and Automations are in the desktop app, so
+//! the browser shows them dimmed with the tag "In the desktop app" and no behaviour (a desktop
+//! build that lacks one says "Coming soon").
 //!
 //! The card table and the routing are plain data (`CARDS`, `route`) so tests can
 //! prove every card does the right thing; the component only draws them.
@@ -30,7 +31,13 @@ pub(crate) fn set_show_at_startup(show: bool) {
 /// Whether the screen shows at startup (the footer checkbox is its opposite).
 pub(crate) static SHOW_AT_STARTUP: GlobalSignal<bool> = Signal::global(load_show_at_startup);
 /// Whether the screen is showing now. It starts as the startup choice.
-pub(crate) static WELCOME_OPEN: GlobalSignal<bool> = Signal::global(load_show_at_startup);
+/// A capture page never opens it.
+pub(crate) static WELCOME_OPEN: GlobalSignal<bool> = Signal::global(opens_at_startup);
+
+/// Whether the screen opens when the app starts: the stored choice, never on a capture page.
+fn opens_at_startup() -> bool {
+    !crate::capture_mode() && load_show_at_startup()
+}
 
 /// Show the screen (Help > Welcome, File > Home).
 pub(crate) fn open_welcome() {
@@ -141,7 +148,7 @@ pub(crate) const CARDS: [CardInfo; 6] = [
     CardInfo {
         card: Card::Automations,
         title: "Automations",
-        blurb: "Counters, dates and rules that fill labels for you.",
+        blurb: "Print labels by itself when something happens, like a paid order.",
         hint: "",
     },
     CardInfo {
@@ -163,18 +170,37 @@ pub(crate) fn enabled_for(card: Card, capabilities: &Capabilities) -> bool {
     route_for(card, capabilities) != Route::Soon
 }
 
-/// What a card says when the build has `capabilities`: the Automations card of a build that has
-/// automation describes flows (mockup P-30), not counters and dates.
-pub(crate) fn blurb_for(info: &CardInfo, capabilities: &Capabilities) -> &'static str {
-    #[cfg(all(feature = "wasm-public", not(feature = "native-api")))]
-    if info.card == Card::Automations {
-        return crate::PUBLIC_AUTOMATIONS_NOTICE;
-    }
-    if info.card == Card::Automations && enabled_for(Card::Automations, capabilities) {
-        "Print labels by itself when something happens, like a paid order."
+/// What a card says when the build has `capabilities`. The Automations card describes flows
+/// (mockup P-30) in every build: the web build used to describe counters and dates, which are
+/// in the Label data menu there.
+pub(crate) fn blurb_for(info: &CardInfo, _capabilities: &Capabilities) -> &'static str {
+    info.blurb
+}
+
+/// What a card that this build cannot open says, as the short tag on the card. The web build
+/// does not have these two workspaces but the desktop app does, so it says where they are; a
+/// desktop build that lacks one of them has nothing to point to and keeps "Coming soon".
+pub(crate) const fn unavailable_tag() -> &'static str {
+    if cfg!(feature = "native-api") {
+        "Coming soon"
     } else {
-        info.blurb
+        "In the desktop app"
     }
+}
+
+/// The text of the link to the Download page of the Reyin site (a literal in the markup, so the
+/// URL is never data).
+pub(crate) const DESKTOP_DOWNLOAD_LINK: &str = "Download the desktop app";
+
+/// Whether the Welcome screen points to the desktop app: the browser build only. The phone app
+/// is not the browser, but it has no desktop app to point to either, so it says nothing.
+pub(crate) const fn has_desktop_note() -> bool {
+    cfg!(all(not(feature = "native-api"), not(feature = "mobile")))
+}
+
+/// The card's accessible name when it cannot be opened: the title and the tag, in lower case.
+pub(crate) fn unavailable_label(title: &str) -> String {
+    format!("{title}, {}", unavailable_tag().to_lowercase())
 }
 
 /// Whether running this menu command leaves the Welcome screen. Opening a
@@ -397,14 +423,10 @@ pub(crate) fn WelcomeScreen(
                                     (Card::Design, _) => "welcome-card go",
                                     _ => "welcome-card",
                                 };
-                                let unavailable = cfg!(all(feature = "wasm-public", not(feature = "native-api")))
-                                    && card == Card::Automations;
                                 let label = if on {
                                     info.title.to_string()
-                                } else if unavailable {
-                                    "Automations unavailable".to_string()
                                 } else {
-                                    format!("{}, coming soon", info.title)
+                                    unavailable_label(info.title)
                                 };
                                 rsx! {
                                     button {
@@ -426,7 +448,7 @@ pub(crate) fn WelcomeScreen(
                                         span { class: "welcome-title",
                                             "{info.title}"
                                             if !on {
-                                                span { class: "welcome-soon", if unavailable { "Unavailable" } else { "Coming soon" } }
+                                                span { class: "welcome-soon", "{unavailable_tag()}" }
                                             }
                                         }
                                         span { id: "{card_id(index)}-blurb", class: "welcome-blurb", "{blurb}" }
@@ -435,6 +457,18 @@ pub(crate) fn WelcomeScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                    if has_desktop_note() {
+                        p { class: "welcome-desktop",
+                            "Batch job and Automations are in the desktop app. "
+                            a {
+                                class: "welcome-link",
+                                href: "https://reyin.net/download/",
+                                target: "_blank",
+                                rel: "noopener noreferrer",
+                                "{DESKTOP_DOWNLOAD_LINK}"
                             }
                         }
                     }
@@ -473,6 +507,24 @@ pub(crate) fn WelcomeScreen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn a_capture_page_never_opens_the_welcome_screen() {
+        use crate::capture::{Capture, set_for_test};
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::storage::write_setting(STARTUP_SETTING, "1");
+        assert!(opens_at_startup());
+        set_for_test(Some(Capture {
+            demo: None,
+            theme: None,
+        }));
+        assert!(!opens_at_startup(), "capture mode starts with it closed");
+        set_for_test(None);
+        crate::storage::write_setting(STARTUP_SETTING, "");
+    }
 
     #[test]
     fn six_cards_in_the_mockup_order() {
@@ -640,6 +692,25 @@ mod tests {
                 html.contains("role=\"dialog\""),
                 "the welcome is a dialog: {html}"
             );
+            // The browser build says where the two desktop-only cards live, in the markup.
+            #[cfg(not(any(feature = "native-api", feature = "mobile")))]
+            {
+                assert_eq!(
+                    html.matches(">In the desktop app</span>").count(),
+                    2,
+                    "one tag on Batch job and one on Automations: {html}"
+                );
+                assert!(
+                    html.contains("Batch job and Automations are in the desktop app. "),
+                    "the note: {html}"
+                );
+                assert!(
+                    html.contains("href=\"https://reyin.net/download/\"")
+                        && html.contains("rel=\"noopener noreferrer\"")
+                        && html.contains(">Download the desktop app</a>"),
+                    "the download link: {html}"
+                );
+            }
             // The shared dialog header: the title, then Close, and the header
             // is the handle that moves the panel inside the welcome area.
             let head = html
@@ -675,12 +746,6 @@ mod tests {
                 "the backdrop dims the workspace and centres the panel: {backdrop}"
             );
         }
-        #[cfg(all(feature = "wasm-public", not(feature = "native-api")))]
-        {
-            let html = dioxus_ssr::render(&dom);
-            assert!(html.contains(">Unavailable</span>"));
-            assert!(html.contains(crate::PUBLIC_AUTOMATIONS_NOTICE));
-        }
         let labels: Vec<String> = edits
             .iter()
             .filter_map(|edit| match edit {
@@ -696,11 +761,15 @@ mod tests {
             "Open",
             "Templates",
             "Design",
-            "Batch job, coming soon",
-            if cfg!(all(feature = "wasm-public", not(feature = "native-api"))) {
-                "Automations unavailable"
+            if cfg!(feature = "native-api") {
+                "Batch job, coming soon"
             } else {
+                "Batch job, in the desktop app"
+            },
+            if cfg!(feature = "native-api") {
                 "Automations, coming soon"
+            } else {
+                "Automations, in the desktop app"
             },
             "Print",
         ] {
@@ -804,5 +873,58 @@ mod tests {
         for card in [Card::Open, Card::Templates, Card::Design, Card::Print] {
             assert_eq!(route_for(card, &ready), route_for(card, &web));
         }
+    }
+
+    /// A card the browser cannot open says where it is, in the tag and for a screen reader.
+    #[cfg(not(feature = "native-api"))]
+    #[test]
+    fn a_card_the_browser_cannot_open_says_it_is_in_the_desktop_app() {
+        assert_eq!(unavailable_tag(), "In the desktop app");
+        assert_eq!(
+            unavailable_label("Batch job"),
+            "Batch job, in the desktop app"
+        );
+        assert_eq!(
+            unavailable_label("Automations"),
+            "Automations, in the desktop app"
+        );
+        let web = Capabilities::web();
+        for card in [Card::Batch, Card::Automations] {
+            assert!(!enabled_for(card, &web), "{card:?} stays closed");
+        }
+    }
+
+    /// The Automations card describes flows, not the counters and dates of the Label data menu.
+    #[test]
+    fn the_automations_card_describes_flows_in_every_build() {
+        let card = CARDS
+            .iter()
+            .find(|c| c.card == Card::Automations)
+            .expect("card");
+        assert_eq!(
+            blurb_for(card, &Capabilities::web()),
+            "Print labels by itself when something happens, like a paid order."
+        );
+        assert!(!card.blurb.contains("Counters"));
+    }
+
+    /// The note and the link are drawn only where the browser build is.
+    #[test]
+    fn the_desktop_note_is_for_the_browser_build_only() {
+        assert_eq!(DESKTOP_DOWNLOAD_LINK, "Download the desktop app");
+        assert_eq!(
+            has_desktop_note(),
+            !cfg!(any(feature = "native-api", feature = "mobile"))
+        );
+    }
+
+    /// The notice that names where automations run no longer offers a hosted service.
+    #[test]
+    fn the_public_notice_does_not_offer_reyin_cloud() {
+        assert_eq!(
+            crate::PUBLIC_AUTOMATIONS_NOTICE,
+            "Automations run in the Reyin desktop app, not in the browser."
+        );
+        assert!(!crate::PUBLIC_AUTOMATIONS_NOTICE.contains("Cloud"));
     }
 }

@@ -143,34 +143,17 @@ pub fn is_global_ipv4(ip: Ipv4Addr) -> bool {
 /// (`::ffff:0:0/96`), IPv4-compatible (`::/96`), NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16`, the
 /// address in bits 16 to 47) and Teredo (`2001::/32`, the client address in the last 32 bits,
 /// inverted).
-#[must_use]
-pub fn embedded_ipv4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
-    let s = ip.segments();
-    let low = || {
-        let o = ip.octets();
-        Ipv4Addr::new(o[12], o[13], o[14], o[15])
-    };
-    if in_v6(ip, Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0, 0), 96)
-        || in_v6(ip, Ipv6Addr::UNSPECIFIED, 96)
-        || in_v6(ip, Ipv6Addr::new(0x64, 0xff9b, 0, 0, 0, 0, 0, 0), 96)
-    {
-        return Some(low());
-    }
-    if s[0] == 0x2002 {
-        let o = ip.octets();
-        return Some(Ipv4Addr::new(o[2], o[3], o[4], o[5]));
-    }
-    if s[0] == 0x2001 && s[1] == 0 {
-        let o = ip.octets();
-        return Some(Ipv4Addr::new(!o[12], !o[13], !o[14], !o[15]));
-    }
-    None
-}
+///
+/// The one copy lives in `reyin-channel` ([`reyin_channel::destination::embedded_v4_any`], for
+/// deny decisions only); this name is kept because `reyin-hooks` is publishable.
+pub use reyin_channel::destination::embedded_v4_any as embedded_ipv4;
 
 /// Whether an IPv6 address is globally reachable.
 #[must_use]
 pub fn is_global_ipv6(ip: Ipv6Addr) -> bool {
-    // An embedded IPv4 address must itself be globally reachable, whatever the form.
+    // An embedded IPv4 address must itself be globally reachable, whatever the form. This
+    // check carries the NAT64 refusal below: `64:ff9b::/96` is accepted only after its embedded
+    // address passed here. It needs all five forms, never only the mapped one.
     if let Some(v4) = embedded_ipv4(ip)
         && !is_global_ipv4(v4)
     {
@@ -195,7 +178,7 @@ pub fn is_global_ipv6(ip: Ipv6Addr) -> bool {
 /// the IPv4 address it names.
 #[must_use]
 pub fn is_globally_reachable(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
+    match reyin_channel::destination::unmap_v4(ip) {
         IpAddr::V4(v4) => is_global_ipv4(v4),
         IpAddr::V6(v6) => is_global_ipv6(v6),
     }

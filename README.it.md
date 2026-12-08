@@ -20,7 +20,7 @@ La copertura dei dispositivi non è uniforme. La guida alle [stampanti supportat
 
 ## Scaricare, compilare ed eseguire
 
-Reyin è distribuito come codice sorgente. Una versione può allegare anche binari già compilati: un'app macOS non firmata (si veda sotto), la libreria C per Linux (`.so` con il suo header) e l'editor desktop per Linux. Per questa versione alfa non esistono programmi di installazione, binari firmati né binari per Windows, e nulla è ancora pubblicato nei registri di pacchetti.
+Reyin è distribuito come codice sorgente. Una versione può allegare anche binari già compilati: un'app macOS non firmata (si veda sotto), la libreria C per Linux (`.so` con il suo header) e l'editor desktop per Linux. Per questa versione alfa non esistono programmi di installazione, binari firmati né binari per Windows. I crate Rust sono preparati per crates.io a partire da questa alfa (le note di rilascio dicono se una versione vi è pubblicata); i pacchetti per npm, PyPI e pub.dev non sono ancora pubblicati.
 
 1. **Ottenere il codice sorgente.** Clonare il repository. Quando una versione sarà pubblicata, il suo archivio del codice sorgente si potrà scaricare anche dalla [pagina delle versioni](https://github.com/Ayni-Commons/reyin/releases).
 
@@ -46,9 +46,50 @@ Reyin è distribuito come codice sorgente. Una versione può allegare anche bina
    cargo run --release --locked -p reyin-editor-ui --features desktop
    ```
 
-   Su Linux l'editor richiede i pacchetti di sviluppo di GTK e WebKitGTK della propria distribuzione.
+   Su Linux la compilazione richiede i pacchetti di sviluppo della propria distribuzione per WebKitGTK 4.1, GTK 3, libxdo, D-Bus, udev e OpenSSL. Su Debian e Ubuntu (l'elenco usato per compilare le release, su Debian 12):
+
+   ```sh
+   sudo apt install build-essential pkg-config clang cmake libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libdbus-1-dev libudev-dev libssl-dev
+   ```
 
 La guida [Getting started](docs/guides/getting-started.md) (in inglese) prosegue da qui. Al momento non è attiva un'integrazione continua ospitata per questo repository; i controlli sono locali, si veda [CONTRIBUTING.md](CONTRIBUTING.md) (in inglese). La documentazione tecnica è in inglese.
+
+## Editor Linux precompilato
+
+L'editor Linux allegato a una release è compilato per x86_64 e aarch64 e richiede glibc 2.35 o successiva e una sessione grafica desktop. Richiede inoltre tre librerie di runtime: WebKitGTK 4.1, GTK 3 e libxdo 3. Le installazioni desktop hanno spesso le prime due; le installazioni minime e da server di solito non ne hanno nessuna, e i pacchetti di GTK e WebKitGTK non installano libxdo. La libreria C per Linux richiede solo glibc 2.34 o successiva.
+
+### Promemoria per Linux
+
+| Distribuzione | Installare le librerie di runtime |
+|---|---|
+| Debian 12 e 13, Ubuntu 22.04 e 24.04 | `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libxdo3` |
+| Fedora 42 | `sudo dnf install webkit2gtk4.1 gtk3 libxdo` |
+| Arch Linux, openSUSE Tumbleweed | Non supportate dall'editor precompilato: forniscono libxdo 4, mentre l'editor richiede libxdo 3. [Compilare dai sorgenti](#scaricare-compilare-ed-eseguire). |
+| Debian 11, Ubuntu 20.04 e altri sistemi con glibc precedente alla 2.35 | Troppo vecchi per l'editor precompilato. [Compilare dai sorgenti](#scaricare-compilare-ed-eseguire). |
+
+Su ogni sistema supportato elencato i pacchetti sono stati installati e `ldd` ha trovato tutte le librerie di cui l'editor e la libreria C hanno bisogno, su x86_64 e aarch64; l'editor è stato anche avviato su Debian 13. Altre distribuzioni e derivate possono chiamare i pacchetti in modo diverso.
+
+```sh
+# Controllare la versione di glibc (la prima riga deve indicare 2.35 o successiva)
+ldd --version
+
+# Verificare i file scaricati, nella cartella che li contiene insieme a SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+
+# Estrarre e avviare (sostituire <version> e <arch> con quelli del file)
+tar -xzf reyin-editor-<version>-linux-<arch>.tar.gz
+./reyin-editor-<version>-linux-<arch>/reyin-editor
+
+# Elencare le librerie che mancano ancora (nessun output: non manca nulla)
+ldd ./reyin-editor-<version>-linux-<arch>/reyin-editor | grep "not found"
+```
+
+| Se l'editor si ferma con | Fare così |
+|---|---|
+| `libxdo.so.3: cannot open shared object file` | Installare `libxdo3` (Debian, Ubuntu) o `libxdo` (Fedora). |
+| `libwebkit2gtk-4.1.so.0` o `libgtk-3.so.0: cannot open shared object file` | Installare i pacchetti di WebKitGTK 4.1 e GTK 3 indicati nel promemoria. |
+| `` version `GLIBC_2.35' not found `` | Il sistema è troppo vecchio per l'editor precompilato; compilare dai sorgenti. |
+| `Failed to initialize GTK` | Manca una sessione grafica. Avviare l'editor da una sessione desktop. Per provarlo su una macchina senza schermo, installare `xvfb` (Debian, Ubuntu) o `xorg-x11-server-Xvfb` (Fedora) ed eseguirlo con `xvfb-run -a ./reyin-editor-<version>-linux-<arch>/reyin-editor`. |
 
 ## Build macOS non firmata
 

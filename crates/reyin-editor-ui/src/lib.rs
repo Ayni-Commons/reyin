@@ -8,12 +8,30 @@
 ))]
 compile_error!("wasm-public cannot be combined with native-api or desktop");
 
-const PUBLIC_AUTOMATIONS_NOTICE: &str = "Download the Reyin desktop app to run automations locally, or use Reyin Cloud for hosted automations.";
+// The iOS and Android app is the web kind of the editor compiled natively: never the browser
+// build, the desktop build or the native batch and automation screens. Checked on the
+// phone targets only, so a host `--all-features` run still builds (the desktop kind wins there).
+#[cfg(all(
+    any(target_os = "ios", target_os = "android"),
+    feature = "mobile",
+    any(feature = "web", feature = "desktop", feature = "native-api")
+))]
+compile_error!("mobile cannot be combined with web, desktop or native-api");
+
+// The build kinds of `build.rs` never hold together. `build.rs` sets at most one (`else if`),
+// so this guards a later edit of it rather than any feature choice.
+#[cfg(all(kind_browser, kind_mobile))]
+compile_error!("kind_browser and kind_mobile are exclusive");
+
+const PUBLIC_AUTOMATIONS_NOTICE: &str =
+    "Automations run in the Reyin desktop app, not in the browser.";
 
 mod actions;
 pub mod app_icon;
 mod app_toolbar;
 mod canvas;
+#[cfg(not(feature = "desktop"))]
+mod capture;
 mod context_menu;
 mod file_bar;
 mod fit;
@@ -25,6 +43,7 @@ pub mod page;
 // web build draws through the same `QueueApi` and view model as the desktop.
 mod screens;
 mod settings;
+mod settings_layout;
 mod settings_printers;
 mod shell;
 mod ui;
@@ -42,6 +61,10 @@ mod library;
 mod library_panel;
 mod menu_bar;
 mod mobile_menu;
+#[cfg(kind_mobile)]
+pub mod mobile_native;
+#[cfg(kind_mobile)]
+mod mobile_net;
 #[cfg(feature = "desktop")]
 mod native_menu;
 mod palette;
@@ -54,7 +77,63 @@ mod toolbar_layout;
 /// Launch the browser editor after checking whether this page can own the print queue.
 #[cfg(all(not(feature = "desktop"), target_arch = "wasm32"))]
 pub fn launch_web() {
-    print::web_queue::launch_with_queue_lock();
+    // The page address is read first and once, before anything reads storage.
+    let search = web_sys::window()
+        .and_then(|window| window.location().search().ok())
+        .unwrap_or_default();
+    if capture::init(&search).is_some() {
+        // A capture page keeps its queue in memory and takes no lock.
+        print::web_queue::launch_without_queue_lock();
+    } else {
+        print::web_queue::launch_with_queue_lock();
+    }
+}
+
+/// Whether the page runs in capture mode. The desktop build has no capture mode.
+#[cfg(not(feature = "desktop"))]
+pub(crate) fn capture_mode() -> bool {
+    capture::active()
+}
+
+/// Whether the page runs in capture mode. The desktop build has no capture mode.
+#[cfg(feature = "desktop")]
+pub(crate) const fn capture_mode() -> bool {
+    false
+}
+
+/// The theme a capture page asks for (`System` when it names none); `None` outside capture mode.
+#[cfg(not(feature = "desktop"))]
+pub(crate) fn capture_theme() -> Option<ui::tokens::ThemeChoice> {
+    capture::current().map(|capture| capture.theme.unwrap_or_default())
+}
+
+/// The theme a capture page asks for; the desktop build has no capture mode.
+#[cfg(feature = "desktop")]
+pub(crate) const fn capture_theme() -> Option<ui::tokens::ThemeChoice> {
+    None
+}
+
+/// Whether a capture page opens a demo label, which starts on the Design screen.
+#[cfg(not(feature = "desktop"))]
+fn opens_capture_demo() -> bool {
+    capture::demo::opens_demo()
+}
+
+/// Whether a capture page opens a demo label; the desktop build has no capture mode.
+#[cfg(feature = "desktop")]
+const fn opens_capture_demo() -> bool {
+    false
+}
+
+/// The capture-mode marker for the page (nothing outside capture mode and in the desktop build).
+#[cfg(not(feature = "desktop"))]
+fn capture_marker() -> Element {
+    rsx! { capture::DemoMarker {} }
+}
+
+#[cfg(feature = "desktop")]
+fn capture_marker() -> Element {
+    rsx! {}
 }
 mod printer_detect;
 mod props_panel;
@@ -133,9 +212,12 @@ fn sample_document() -> LabelDocument {
 
 /// The build surface this crate was compiled for (mirrors the `reyin-target` flag).
 pub fn surface() -> reyin_target::Surface {
-    // `desktop` wins when both features are on (the default `web` stays enabled).
+    // `desktop` wins when both features are on (the default `web` stays enabled); `kind_mobile`
+    // is set only without `desktop` (see `build.rs`).
     if cfg!(feature = "desktop") {
         reyin_target::Surface::Desktop
+    } else if cfg!(kind_mobile) {
+        reyin_target::Surface::Mobile
     } else if cfg!(feature = "web") {
         reyin_target::Surface::Web
     } else {
@@ -537,9 +619,16 @@ pub(crate) fn remembered_label() -> Option<(f64, Option<f64>, Option<u16>)> {
     Some((width, length, dpi))
 }
 
-/// The editor the app opens with: the sample label resized to the remembered
-/// size when the user asked to remember it, else the plain sample.
+/// The editor the app opens with: the bundled demo a capture page asked for, else the sample
+/// label resized to the remembered size when the user asked to remember it, else the plain
+/// sample.
 fn initial_editor() -> Editor {
+    // A demo is the starting label itself: it is not opened through the library or the recent
+    // files, so it adds nothing to them.
+    #[cfg(not(feature = "desktop"))]
+    if let Some(demo) = capture::demo::start_editor() {
+        return demo;
+    }
     let base = Editor::new(sample_document());
     match remembered_label() {
         Some((width, length, dpi)) => {
@@ -670,6 +759,11 @@ pub fn App() -> Element {
     // Start from the sample label, resized to the remembered size when the
     // Label menu's "Remember these settings" is on.
     let editor = use_signal(initial_editor);
+    // Capture mode: listeners and the font watch first; ready once the first render is committed.
+    #[cfg(not(feature = "desktop"))]
+    use_hook(capture::install);
+    #[cfg(not(feature = "desktop"))]
+    use_effect(capture::shell_committed);
     // The label the app starts with is the saved baseline: the unsaved dot
     // appears as soon as the user edits it.
     use_hook(move || crate::file_bar::mark_saved(&editor.peek()));
@@ -702,7 +796,7 @@ pub fn App() -> Element {
     // Welcome screen shows at startup the canvas is the screen under it, so
     // closing it lands there.
     let mut tab = use_signal(|| {
-        if *welcome::WELCOME_OPEN.peek() {
+        if *welcome::WELCOME_OPEN.peek() || opens_capture_demo() {
             Tab::Design
         } else {
             Tab::Presets
@@ -828,6 +922,9 @@ pub fn App() -> Element {
         {screens_style()}
         div {
             class: if cfg!(feature = "desktop") { "app" } else { "app web" },
+            // The phone app sets the language on its root element (no script): screen readers
+            // and the system's spelling check read it. The browser sets it on the document.
+            lang: if cfg!(kind_mobile) { Some(i18n::LANGUAGE().key()) } else { None },
             "data-layout": layout_mode().as_str(),
             style: "--toolbar-zoom:{toolbar_zoom}; --ui-scale:{f64::from(scale) / 100.0}; zoom:{f64::from(scale) / 100.0}",
             tabindex: "0",
@@ -928,7 +1025,7 @@ pub fn App() -> Element {
                         }
                     }
                 }
-                div { class: "screen", hidden: tab() != Tab::Design,
+                div { class: "screen", "data-testid": "screen-design", hidden: tab() != Tab::Design,
                     DesignTab {
                         editor,
                         selected,
@@ -943,7 +1040,7 @@ pub fn App() -> Element {
                     }
                 }
                 if print_opened() {
-                    div { class: "screen", hidden: tab() != Tab::Print,
+                    div { class: "screen", "data-testid": "screen-print", hidden: tab() != Tab::Print,
                         app_toolbar::ScreenToolbar { scope: "print", tab, print_opened }
                         print_tab::PrintTab {
                             editor,
@@ -956,6 +1053,7 @@ pub fn App() -> Element {
                 }
             }
         }
+        {capture_marker()}
         // Toasts are a live region outside the zoomed shell; they never take focus.
         ui::toast::ToastHost {}
         // Dialogs live outside the zoomed shell so the native dialog's backdrop,
@@ -1190,6 +1288,37 @@ fn DesignTab(
             shell::close_overlay();
         }
     });
+    // What the toolbar shows (Settings > Layout) and what has no room on it.
+    let bar_config = toolbar_layout::CONFIG();
+    let bar_room = toolbar_layout::room(
+        layout::effective_width_now(),
+        layout_mode().rail_docked(),
+        layout_mode().rail_docked() && shell::dock_occupied(Location::Left),
+        right_column,
+        u8::from(!cfg!(feature = "desktop") && !layout::full_header_now())
+            + u8::from(!layout_mode().rail_docked()),
+    );
+    let fit = bar_config.split_for(
+        bar_room,
+        !layout_mode().rail_docked(),
+        capabilities().batch.is_ready(),
+    );
+    let bar_class = fit.bar_class();
+    let toolbar_layout::Fit { shown, more, .. } = fit;
+    let view_shown: Vec<&'static str> = shown.iter().filter_map(|item| item.view_tool()).collect();
+    let show_actual = shown.contains(&toolbar_layout::Item::ZoomActual);
+    let zoom_actual = rsx! {
+        button {
+            id: "zoom-actual",
+            class: if zoom_choice() == ZOOM_ACTUAL { "tool active" } else { "tool" },
+            r#type: "button",
+            "aria-pressed": "{zoom_choice() == ZOOM_ACTUAL}",
+            "aria-label": "Actual size",
+            title: "Actual size: 1 mm on the label is 1 mm on screen (approximate)",
+            onclick: move |_| *menu_bar::ZOOM_CHOICE.write() = ZOOM_ACTUAL,
+            "1:1"
+        }
+    };
     let zoom_controls = rsx! {
         div { class: "zoom-group", role: "group", "aria-label": "Zoom",
             button {
@@ -1220,20 +1349,13 @@ fn DesignTab(
                 onclick: move |_| canvas::step_zoom(1, zoom * 100.0),
                 "+"
             }
-            button {
-                id: "zoom-actual",
-                class: if zoom_choice() == ZOOM_ACTUAL { "tool active" } else { "tool" },
-                r#type: "button",
-                "aria-pressed": "{zoom_choice() == ZOOM_ACTUAL}",
-                "aria-label": "Actual size",
-                title: "Actual size: 1 mm on the label is 1 mm on screen (approximate)",
-                onclick: move |_| *menu_bar::ZOOM_CHOICE.write() = ZOOM_ACTUAL,
-                "1:1"
-            }
+            if show_actual { {zoom_actual.clone()} }
         }
     };
     let toolbar = rsx! {
-        div { class: "canvas-toolbar",
+        div {
+            class: "{bar_class}",
+            "data-toolbar": if bar_config.compact { Some("compact") } else { None },
             if !cfg!(feature = "desktop") && !layout::full_header_now() {
                 mobile_menu::MobileMenuTrigger {}
             }
@@ -1247,43 +1369,47 @@ fn DesignTab(
                     "Tools"
                 }
             }
-            toolbar_layout::ToolbarSections {
-                canvas: rsx! {
-                    crate::ui::toolbar::Toolbar { label: "Canvas view",
-                        {palette::view_tools()}
-                    }
-                },
-                label: rsx! {
-                    label_menu::LabelButton { editor, selected }
-                    paper_picker::PaperButton { editor }
-                },
-                zoom: rsx! {
-                    if layout_mode().rail_docked() {
-                        {zoom_controls}
-                    } else {
-                        details {
-                            class: "zoom-menu",
-                            onkeydown: move |e| {
-                                if e.key() == Key::Escape {
-                                    e.stop_propagation();
-                                    let _ = document::eval("document.querySelector('.zoom-menu')?.removeAttribute('open')");
-                                }
-                            },
-                            summary { title: "Zoom", "{zoom_label(zoom_choice(), zoom)}" }
-                            div {
-                                class: "zoom-menu-body",
-                                // Pressing a zoom button closes the menu.
-                                onclick: move |_| {
-                                    let _ = document::eval("setTimeout(() => document.querySelector('.zoom-menu')?.removeAttribute('open'), 0)");
-                                },
-                                {zoom_controls}
+            if !view_shown.is_empty() {
+                crate::ui::toolbar::Toolbar { label: "Canvas view",
+                    {palette::view_tools(view_shown.clone())}
+                }
+            }
+            label_menu::LabelButton { editor, selected }
+            paper_picker::PaperButton { editor }
+            if shown.contains(&toolbar_layout::Item::Zoom) {
+                if layout_mode().rail_docked() {
+                    {zoom_controls.clone()}
+                } else {
+                    details {
+                        class: "zoom-menu",
+                        onkeydown: move |e| {
+                            if e.key() == Key::Escape {
+                                e.stop_propagation();
+                                let _ = document::eval("document.querySelector('.zoom-menu')?.removeAttribute('open')");
                             }
+                        },
+                        summary { title: "Zoom", "{zoom_label(zoom_choice(), zoom)}" }
+                        div {
+                            class: "zoom-menu-body",
+                            // Pressing a zoom button closes the menu.
+                            onclick: move |_| {
+                                let _ = document::eval("setTimeout(() => document.querySelector('.zoom-menu')?.removeAttribute('open'), 0)");
+                            },
+                            {zoom_controls}
                         }
                     }
-                    shell::PanelsMenu {}
-                },
-                output: rsx! { app_toolbar::ToolbarEnd { scope: "design", tab, print_opened } },
+                }
+            } else if show_actual {
+                {zoom_actual}
             }
+            if shown.contains(&toolbar_layout::Item::Panels) {
+                shell::PanelsMenu {}
+            }
+            app_toolbar::ToolbarActions { items: shown.clone(), editor, selected, tab, print_opened }
+            if !more.is_empty() {
+                app_toolbar::MoreMenu { items: more.clone(), editor, selected, tab, print_opened }
+            }
+            app_toolbar::ToolbarEnd { scope: "design", tab, print_opened }
         }
     };
     rsx! {
@@ -1953,7 +2079,15 @@ mod app_tests {
             );
         }
         assert!(!menu.contains(">Inspector</button>"));
-        assert!(closed.contains("design-toolbar-section toolbar-output"));
+        // One row of controls: no section dividers and no section wrappers.
+        assert!(closed.contains("class=\"toolbar-end\""));
+        assert!(!closed.contains("design-toolbar-section"));
+        assert!(!closed.contains("toolbar-divider"));
+        let (_, bar) = closed
+            .split_once("canvas-toolbar design-toolbar")
+            .expect("toolbar");
+        let bar = &bar[..bar.find("canvas-stage").unwrap_or(bar.len())];
+        assert!(!bar.contains("role=\"separator\""), "{bar}");
         assert!(!closed.contains(">Print output<"));
         let opened = design_screen(Some(true));
         assert!(
@@ -2237,6 +2371,32 @@ mod app_tests {
                 .resolve(&p.sample)
                 .unwrap_or_else(|e| panic!("{}: {e}", p.id));
             preview_png(&resolved).unwrap_or_else(|e| panic!("{}: {e}", p.id));
+        }
+    }
+}
+
+#[cfg(test)]
+mod build_kind_tests {
+    /// Restates the rule of `build.rs`, so it checks that the two copies agree and that
+    /// `surface()` follows the kind; it does not test the rule against the specification.
+    #[test]
+    fn build_kind_agrees_with_build_rs_and_surface() {
+        assert_eq!(
+            cfg!(kind_browser),
+            cfg!(all(target_arch = "wasm32", not(feature = "desktop")))
+        );
+        assert_eq!(
+            cfg!(kind_mobile),
+            cfg!(all(
+                feature = "mobile",
+                not(feature = "desktop"),
+                not(target_arch = "wasm32")
+            ))
+        );
+        if cfg!(kind_mobile) {
+            assert_eq!(super::surface(), reyin_target::Surface::Mobile);
+        } else {
+            assert_ne!(super::surface(), reyin_target::Surface::Mobile);
         }
     }
 }

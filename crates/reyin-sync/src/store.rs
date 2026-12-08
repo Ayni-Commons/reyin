@@ -87,6 +87,9 @@ pub struct StoredCounterBlock {
 /// The SQLite store: one connection, serialized by the caller.
 pub struct Store {
     connection: Connection,
+    /// The `<database>.lock` file a hub store holds locked for its whole life
+    /// (see [`Store::open_hub`]); `None` for client and in-memory stores.
+    _hub_lock: Option<std::fs::File>,
 }
 
 impl std::fmt::Debug for Store {
@@ -105,25 +108,54 @@ impl Store {
     }
 
     /// Open (or create) a file-backed store and run migrations.
+    ///
+    /// This takes no lock: it is the open for client databases. A hub store is
+    /// opened with [`Store::open_hub`].
     pub fn open(path: &Path) -> Result<Self, SyncError> {
         let connection = Connection::open(path).map_err(store_error)?;
-        Self::from_connection(connection)
+        Self::from_connection(connection, None)
+    }
+
+    /// Open (or create) a hub store: like [`Store::open`], and also take an
+    /// exclusive advisory lock on `<database>.lock` next to it, held for the
+    /// life of the returned `Store`.
+    ///
+    /// A hub keeps state in memory (the used-ticket ledger, pairing offers,
+    /// leases) that is only correct while one process owns the store, so a
+    /// second hub process on the same database must not start. The lock file is
+    /// created with mode 0600 and never truncated; the operating system drops
+    /// the lock when the process exits, and a leftover file is reused.
+    ///
+    /// # Errors
+    /// [`SyncError::Store`] when another process holds the lock, when the lock
+    /// cannot be taken at all (a platform or file system without advisory
+    /// locks; the hub then fails closed), or when the database cannot be opened.
+    pub fn open_hub(path: &Path) -> Result<Self, SyncError> {
+        let lock = acquire_hub_lock(path)?;
+        let connection = Connection::open(path).map_err(store_error)?;
+        Self::from_connection(connection, Some(lock))
     }
 
     /// Open an in-memory store for tests and short-lived daemons.
     pub fn open_in_memory() -> Result<Self, SyncError> {
         let connection = Connection::open_in_memory().map_err(store_error)?;
-        Self::from_connection(connection)
+        Self::from_connection(connection, None)
     }
 
-    fn from_connection(connection: Connection) -> Result<Self, SyncError> {
+    fn from_connection(
+        connection: Connection,
+        hub_lock: Option<std::fs::File>,
+    ) -> Result<Self, SyncError> {
         connection
             .pragma_update(None, "journal_mode", "WAL")
             .map_err(store_error)?;
         connection
             .pragma_update(None, "foreign_keys", "ON")
             .map_err(store_error)?;
-        let store = Self { connection };
+        let store = Self {
+            connection,
+            _hub_lock: hub_lock,
+        };
         store.migrate()?;
         store.migrate_legacy()?;
         Ok(store)
@@ -312,6 +344,44 @@ impl Store {
             )
             .map_err(store_error)?;
         Ok(())
+    }
+
+    /// Write several meta values in one transaction: all of them or none.
+    ///
+    /// # Errors
+    /// [`SyncError::Store`] when the transaction cannot start, a write fails or
+    /// the commit fails; nothing is written then.
+    pub fn set_metas(&self, entries: &[(&str, &[u8])]) -> Result<(), SyncError> {
+        let transaction = self
+            .connection
+            .unchecked_transaction()
+            .map_err(store_error)?;
+        for (key, value) in entries {
+            transaction
+                .execute(
+                    "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                     ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                    params![key, value],
+                )
+                .map_err(store_error)?;
+        }
+        transaction.commit().map_err(store_error)
+    }
+
+    /// Make every write of one meta key fail (tests of the all-or-nothing
+    /// ledger write).
+    #[cfg(test)]
+    pub(crate) fn fail_meta_writes_for_test(&self, key: &str) {
+        assert!(!key.contains('\''), "test keys are plain");
+        let sql = format!(
+            "CREATE TRIGGER fail_meta_insert BEFORE INSERT ON meta WHEN NEW.key = '{key}'
+             BEGIN SELECT RAISE(ABORT, 'injected write failure'); END;
+             CREATE TRIGGER fail_meta_update BEFORE UPDATE ON meta WHEN NEW.key = '{key}'
+             BEGIN SELECT RAISE(ABORT, 'injected write failure'); END;"
+        );
+        self.connection
+            .execute_batch(&sql)
+            .expect("install the failure trigger");
     }
 
     /// Append a change and return its cursor.
@@ -1099,6 +1169,61 @@ fn decode_record(bytes: &[u8]) -> Result<DeviceRecord, SyncError> {
     crate::codec::decode_record(bytes)
 }
 
+/// The lock file path of a hub database: `<database>.lock`.
+fn hub_lock_path(database: &Path) -> std::path::PathBuf {
+    let mut name = database.as_os_str().to_owned();
+    name.push(".lock");
+    std::path::PathBuf::from(name)
+}
+
+/// Why a lock file with this owner is refused for the effective user, if it is.
+#[cfg(unix)]
+fn lock_owner_problem(owner: u32, effective_user: u32) -> Option<&'static str> {
+    (owner != effective_user).then_some("the lock file is owned by another user")
+}
+
+fn acquire_hub_lock(database: &Path) -> Result<std::fs::File, SyncError> {
+    let path = hub_lock_path(database);
+    let refuse = |reason: &dyn std::fmt::Display| {
+        SyncError::Store(format!(
+            "cannot lock `{}`: {reason}; a hub store needs an exclusive lock",
+            path.display()
+        ))
+    };
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A symbolic link in the last component is refused, and a FIFO swapped
+        // in never blocks the open.
+        let flags = rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK;
+        options.mode(0o600).custom_flags(flags.bits().cast_signed());
+    }
+    let file = options.open(&path).map_err(|error| refuse(&error))?;
+    let metadata = file.metadata().map_err(|error| refuse(&error))?;
+    if !metadata.is_file() {
+        return Err(refuse(&"the lock path is not a regular file"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let Some(problem) =
+            lock_owner_problem(metadata.uid(), rustix::process::geteuid().as_raw())
+        {
+            return Err(refuse(&problem));
+        }
+    }
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(SyncError::Store(format!(
+            "another hub process holds `{}`",
+            path.display()
+        ))),
+        Err(std::fs::TryLockError::Error(error)) => Err(refuse(&error)),
+    }
+}
+
 fn store_error(error: rusqlite::Error) -> SyncError {
     SyncError::Store(error.to_string())
 }
@@ -1300,5 +1425,151 @@ mod tests {
         let store = Store::open(&path).unwrap();
         assert_eq!(store.meta("k").unwrap().unwrap(), b"v");
         assert_eq!(store.latest_cursor().unwrap(), 1);
+    }
+
+    #[test]
+    fn set_metas_writes_all_values_or_none() {
+        let store = store();
+        store.set_metas(&[("a", b"1"), ("b", b"2")]).unwrap();
+        assert_eq!(store.meta("a").unwrap().as_deref(), Some(&b"1"[..]));
+        assert_eq!(store.meta("b").unwrap().as_deref(), Some(&b"2"[..]));
+        store.fail_meta_writes_for_test("b");
+        assert!(store.set_metas(&[("a", b"3"), ("b", b"4")]).is_err());
+        assert_eq!(store.meta("a").unwrap().as_deref(), Some(&b"1"[..]));
+        assert_eq!(store.meta("b").unwrap().as_deref(), Some(&b"2"[..]));
+    }
+
+    #[test]
+    fn a_second_hub_open_of_the_same_database_fails_while_the_first_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("hub.sqlite");
+        let lock = dir.path().join("hub.sqlite.lock");
+        let first = Store::open_hub(&database).unwrap();
+        let error = Store::open_hub(&database).unwrap_err().to_string();
+        assert!(error.contains("another hub process holds"), "{error}");
+        assert!(error.contains("hub.sqlite.lock"), "{error}");
+        drop(first);
+        assert!(lock.exists(), "the lock file is left in place");
+        let second = Store::open_hub(&database).unwrap();
+        assert!(lock.exists());
+        drop(second);
+    }
+
+    #[test]
+    fn a_plain_open_of_a_hub_database_takes_no_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("hub.sqlite");
+        let client = Store::open(&database).unwrap();
+        assert!(
+            !dir.path().join("hub.sqlite.lock").exists(),
+            "Store::open creates no lock file"
+        );
+        // A plain open neither holds nor is blocked by the hub lock.
+        let hub = Store::open_hub(&database).unwrap();
+        let other_client = Store::open(&database).unwrap();
+        drop((client, hub, other_client));
+    }
+
+    #[test]
+    fn a_leftover_lock_file_is_reused_and_not_truncated() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("hub.sqlite");
+        let lock = dir.path().join("hub.sqlite.lock");
+        std::fs::write(&lock, b"left over").unwrap();
+        let hub = Store::open_hub(&database).unwrap();
+        assert_eq!(std::fs::read(&lock).unwrap(), b"left over");
+        drop(hub);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_hub_lock_file_has_mode_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("hub.sqlite");
+        let _hub = Store::open_hub(&database).unwrap();
+        let mode = std::fs::metadata(dir.path().join("hub.sqlite.lock"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_hub_lock_that_cannot_be_created_fails_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("hub.sqlite");
+        // A directory where the lock file belongs cannot be opened as a file.
+        std::fs::create_dir(dir.path().join("hub.sqlite.lock")).unwrap();
+        let error = Store::open_hub(&database).unwrap_err().to_string();
+        assert!(error.contains("cannot lock"), "{error}");
+        assert!(error.contains("needs an exclusive lock"), "{error}");
+        assert!(
+            !database.exists(),
+            "the database is not opened without the lock"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_hub_lock_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("hub.sqlite");
+        let target = dir.path().join("elsewhere");
+        std::fs::write(&target, b"").unwrap();
+        std::os::unix::fs::symlink(&target, dir.path().join("hub.sqlite.lock")).unwrap();
+        let error = Store::open_hub(&database).unwrap_err().to_string();
+        assert!(error.contains("cannot lock"), "{error}");
+        assert!(
+            !database.exists(),
+            "the database is not opened without the lock"
+        );
+        // A dangling link is refused too, and nothing is created at its target.
+        std::fs::remove_file(&target).unwrap();
+        assert!(Store::open_hub(&database).is_err());
+        assert!(!target.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_at_the_hub_lock_path_is_refused_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("hub.sqlite");
+        let lock = dir.path().join("hub.sqlite.lock");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&lock)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let error = Store::open_hub(&database).unwrap_err().to_string();
+        assert!(error.contains("not a regular file"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_lock_owner_must_be_the_effective_user() {
+        assert_eq!(lock_owner_problem(501, 501), None);
+        assert_eq!(
+            lock_owner_problem(0, 501),
+            Some("the lock file is owned by another user")
+        );
+        assert!(lock_owner_problem(501, 0).is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hub_lock_file_owned_by_another_user_is_refused() {
+        // Only root can create a file owned by someone else; elsewhere the
+        // check is covered by the owner comparison against the effective user.
+        if rustix::process::geteuid().as_raw() != 0 {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("hub.sqlite");
+        let lock = dir.path().join("hub.sqlite.lock");
+        std::fs::write(&lock, b"").unwrap();
+        std::os::unix::fs::chown(&lock, Some(65534), None).unwrap();
+        let error = Store::open_hub(&database).unwrap_err().to_string();
+        assert!(error.contains("owned by another user"), "{error}");
     }
 }

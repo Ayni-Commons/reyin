@@ -6,12 +6,16 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "The target abstraction and entry points."
+# Scaffolding, not a library for others: kept off crates.io.
+publish = false
 
 [features]
 default = []
 server = []
 desktop = []
 web = []
+# The iOS and Android app in the system web view.
+mobile = []
 
 [lints]
 workspace = true

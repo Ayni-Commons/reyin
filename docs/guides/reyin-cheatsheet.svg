@@ -39,7 +39,7 @@
 <text x="44" y="731" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyind --hub               print server + SQLite hub</text>
 <text x="44" y="752" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyind --hub-only          SQLite hub only</text>
 <text x="44" y="773" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">reyind --pdf-worker        per-document PDF child</text>
-<text x="44" y="794" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">--hub-auth-jwks PATH       JWT access tickets</text>
+<text x="44" y="794" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">hub admits its roster · auth_jwks is refused</text>
 <text x="44" y="815" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">--hub-admin-socket PATH    operator admin (0600)</text>
 <text x="44" y="836" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">data dir 0700 · control socket 0600 · token auth</text>
 <text x="44" y="857" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">service files: contrib/systemd · contrib/launchd</text>
@@ -52,7 +52,7 @@
 <text x="530" y="172" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">cargo add reyin</text>
 <text x="530" y="193" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">default: formats usb bluetooth tcp drivers-all</text>
 <text x="530" y="214" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">         pdf render templates qr blocking</text>
-<text x="530" y="235" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">opt-in: ipp-server sync hub hub-postgres sim</text>
+<text x="530" y="235" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">opt-in: ipp-server sync hub sim</text>
 <text x="530" y="256" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">Manager::builder().data_dir(..).transport(..)</text>
 <text x="530" y="277" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">blocking::Manager::from_builder(builder)</text>
 <text x="530" y="298" font-size="13" fill="#34405a" font-family="SFMono-Regular, Menlo, Consolas, monospace">printer.print(doc, opts)  // waits</text>

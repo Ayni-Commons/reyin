@@ -54,6 +54,7 @@
 
 pub mod builtin;
 mod context;
+pub mod demo;
 mod engine;
 mod error;
 mod expr;

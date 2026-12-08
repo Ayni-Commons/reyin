@@ -1,6 +1,8 @@
 [package]
 name = "reyin-driver-catprinter"
 description = "Cat printer (GB0x/MX0x) driver for Reyin."
+# Scaffolding, not a library for others: kept off crates.io.
+publish = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

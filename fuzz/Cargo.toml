@@ -32,7 +32,7 @@ reyin-templates = { path = "../crates/reyin-templates" }
 reyin-data = { path = "../crates/reyin-data", features = ["xlsx"] }
 reyin-alloc-probe = { path = "../crates/reyin-alloc-probe" }
 reyin-flow = { path = "../crates/reyin-flow" }
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 serde_json = "1"
 reyin-qr = { path = "../crates/reyin-qr" }
 reyin-sync = { path = "../crates/reyin-sync" }
@@ -274,13 +274,6 @@ bench = false
 [[bin]]
 name = "sync_frame"
 path = "fuzz_targets/sync_frame.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "sync_tickets"
-path = "fuzz_targets/sync_tickets.rs"
 test = false
 doc = false
 bench = false

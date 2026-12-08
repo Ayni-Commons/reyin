@@ -1,6 +1,7 @@
 [package]
 name = "reyin-hooks"
 description = "Reyin hooks: connection-owned secret stores, the zeroizing secret cache and the redaction types."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,8 +18,8 @@ default = []
 test-support = []
 
 [dependencies]
-reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.1" }
-reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.1" }
+reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.2" }
+reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.2" }
 reyin-model = { workspace = true }
 thiserror = "2"
 # Signature verification: maintained RustCrypto MAC and digest, strict base64 and

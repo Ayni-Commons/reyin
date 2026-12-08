@@ -35,6 +35,7 @@ use reyin_editor_core::screens::{
 use reyin_model::ids::PrinterId;
 use reyin_model::label::LabelDocument;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -147,6 +148,9 @@ pub struct PreviewHost {
     cancel: RefCell<Option<CancelToken>>,
     /// A start is in progress: a second press while it runs is refused.
     pub(super) starting: Cell<bool>,
+    /// Where the saved printers (as Print screen choices) come from: the settings, unless a test
+    /// names them, so no test of the batch depends on what another one stores.
+    saved_source: RefCell<SavedSource>,
     /// Test seam: holds the blocking part of a start until the test lets it go.
     #[cfg(test)]
     pub(super) start_hold: RefCell<Option<std::sync::Arc<super::start::StartHold>>>,
@@ -220,6 +224,41 @@ fn media_text(doc: &LabelDocument) -> Option<String> {
     })
 }
 
+/// Gives the printer choices saved on the Print screen.
+type SavedSource = Rc<dyn Fn() -> Vec<String>>;
+
+/// The saved choices in the settings: the one list of printers the person has set up
+/// (`print::prefs`, which owns it).
+fn settings_saved_choices() -> Vec<String> {
+    crate::print::prefs::known_printers()
+        .printers
+        .into_iter()
+        .map(|p| p.choice)
+        .collect()
+}
+
+/// The id the engine gives a printer registered by hand at an address (`kind:address`); a printer
+/// a search found has an id made from its serial or vendor instead.
+fn manual_id(address: &reyin::DeviceAddress) -> String {
+    let kind = serde_json::to_string(&address.kind)
+        .map(|s| s.trim_matches('"').to_string())
+        .unwrap_or_else(|_| "unknown".into());
+    format!("{kind}:{}", address.address)
+}
+
+/// The address and profile of each printer choice a batch can print to: the ones with an address
+/// and a profile the catalog still has, and not Bluetooth (the batch engine registers no Bluetooth
+/// provider, so it could never send to one).
+fn targets_of<'a>(choices: impl Iterator<Item = &'a str>) -> Vec<(reyin::DeviceAddress, String)> {
+    let catalog = reyin_profiles::Catalog::builtin();
+    choices
+        .filter(|c| !c.is_empty() && !super::queue::queue_refuses_bluetooth(c))
+        .filter_map(super::queue::known_printer)
+        .filter(|(_, profile)| catalog.device(profile).is_some())
+        .take(MAX_PRINTERS)
+        .collect()
+}
+
 fn map_fault(fault: PlanFault) -> ApiError {
     match fault {
         PlanFault::Data(DataError::Cancelled) => {
@@ -248,6 +287,7 @@ impl PreviewHost {
             latest: Cell::new(0),
             cancel: RefCell::new(None),
             starting: Cell::new(false),
+            saved_source: RefCell::new(Rc::new(settings_saved_choices)),
             #[cfg(test)]
             start_hold: RefCell::new(None),
             #[cfg(test)]
@@ -284,6 +324,19 @@ impl PreviewHost {
             .map(|(id, _)| id.clone())
     }
 
+    /// The printers saved on the Print screen that a batch can print to.
+    fn saved_targets(&self) -> Vec<(reyin::DeviceAddress, String)> {
+        let source = Rc::clone(&self.saved_source.borrow());
+        let choices = source();
+        targets_of(choices.iter().map(String::as_str))
+    }
+
+    /// Name the saved printers instead of reading the settings (tests).
+    #[cfg(test)]
+    pub(super) fn use_saved_printers(&self, choices: Vec<String>) {
+        *self.saved_source.borrow_mut() = Rc::new(move || choices.clone());
+    }
+
     /// The printers Reyin knows; with `look` the host first looks for printers on the computer.
     ///
     /// # Errors
@@ -295,16 +348,34 @@ impl PreviewHost {
     ) -> Result<Page<PrinterView>, ApiError> {
         let running = self.engine.get().await?;
         let listen = self.look_for.get();
+        // "Look for printers" is the engine's own search; the saved printers are added after it.
+        // The printers the person saved on the Print screen are offered here too: the engine's
+        // own list holds only what a search found, and a network printer is never found by one.
+        let saved = self.saved_targets();
+        let saved_addresses: Vec<reyin::DeviceAddress> =
+            saved.iter().map(|(address, _)| address.clone()).collect();
         let found = tokio::task::spawn_blocking(move || {
             if look {
                 // A look finds what is there now and adds it to what the journal knows.
                 let _ = running.manager().discover(listen);
+            }
+            for (address, profile) in saved {
+                // Naming the printer's address and profile again registers it once (the same id
+                // every time); one that cannot be registered is left out, not an error.
+                let _ = running.manager().add_manual(address, &profile);
             }
             running.manager().printers()
         })
         .await
         .map_err(|_| ApiError::new(ApiErrorKind::Unavailable))?
         .map_err(|_| ApiError::new(ApiErrorKind::Transport))?;
+        // The engine's journal keeps every printer ever registered by hand, so it must not become a
+        // second list of saved printers: one registered by hand that Settings no longer saves (it was
+        // removed) is not offered. What a search found is not by-hand and stays.
+        let found: Vec<_> = found
+            .into_iter()
+            .filter(|p| saved_addresses.contains(&p.address) || p.id.0 != manual_id(&p.address))
+            .collect();
         let views: Vec<PrinterView> = {
             let mut known = self.printers.borrow_mut();
             found

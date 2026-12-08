@@ -361,6 +361,257 @@ mod tests {
         vec![Arc::new(provider)]
     }
 
+    /// A simulated printer on a loopback TCP port, served the way the standalone `reyin-sim`
+    /// serves it (bytes in, replies out), so a print goes through the real network transport.
+    /// The accept thread is never joined: it lives until the test process ends (one idle
+    /// thread per call, which a test can afford).
+    fn tcp_simulator(device: SimDevice) -> u16 {
+        use reyin::TransportProvider as _;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        listener.set_nonblocking(true).expect("nonblocking");
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime");
+            runtime.block_on(async move {
+                let listener = tokio::net::TcpListener::from_std(listener).expect("listener");
+                loop {
+                    let Ok((mut stream, _)) = listener.accept().await else {
+                        return;
+                    };
+                    let provider = SimProvider::new();
+                    provider.add(device.clone());
+                    let Ok(link) = provider
+                        .open(&device.discovered().address, &Default::default())
+                        .await
+                    else {
+                        return;
+                    };
+                    let mut input = [0u8; 16 * 1024];
+                    while let Ok(count) = stream.read(&mut input).await {
+                        if count == 0 || link.write_all(&input[..count]).await.is_err() {
+                            break;
+                        }
+                        let mut reply = [0u8; 4096];
+                        while let Ok(count) = link.read(&mut reply, Duration::from_millis(1)).await
+                        {
+                            if count == 0 || stream.write_all(&reply[..count]).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        });
+        port
+    }
+
+    /// The choice the virtual-printer harness (`scripts/virtual-printer.py desktop-home`)
+    /// stores for a simulator at 127.0.0.1:PORT, written out here; the Print screen's own
+    /// encoding gives the same (`the_harness_choice_is_the_print_screen_encoding`) and so does
+    /// the script (`the_harness_script_settings_load_through_the_editors_reader`).
+    fn harness_choice(port: u16, profile: &str) -> String {
+        format!("n|tcp:127.0.0.1:{port}{FIELD}tcp{FIELD}127.0.0.1:{port}{FIELD}{profile}")
+    }
+
+    /// Run `scripts/virtual-printer.py desktop-home` into a scratch folder and read what it
+    /// wrote with the editor's own settings reader (the same files, under a test settings
+    /// root). Returns the printer the app would start with and the saved printers list.
+    #[cfg(unix)]
+    fn harness_script_settings(zpl: u16, tspl: u16) -> (String, crate::print::prefs::PrinterList) {
+        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scripts/virtual-printer.py");
+        let scratch = tempfile::tempdir().expect("scratch");
+        let home = scratch.path().join("home");
+        let output = std::process::Command::new("python3")
+            .arg("-I")
+            .arg(&script)
+            .arg("desktop-home")
+            .arg(&home)
+            .args(["--zpl", &zpl.to_string(), "--tspl", &tspl.to_string()])
+            .output()
+            .expect("python3 runs scripts/virtual-printer.py");
+        assert!(
+            output.status.success(),
+            "desktop-home failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        // Where the script writes for this platform (macOS, then Linux and others).
+        let written = ["Library/Application Support/Reyin", ".local/share/Reyin"]
+            .map(|folder| home.join(folder))
+            .into_iter()
+            .find(|folder| folder.is_dir())
+            .expect("the script wrote a settings folder");
+        let root = scratch.path().join("root");
+        std::fs::create_dir_all(root.join("Reyin")).expect("test root");
+        for name in [
+            "print-printer-settings.setting",
+            "print-last-printer.setting",
+        ] {
+            std::fs::copy(written.join(name), root.join("Reyin").join(name)).expect(name);
+        }
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::storage::set_test_root(Some(root));
+        let choice = crate::print::prefs::restored_printer_choice();
+        let list = crate::print::prefs::known_printers();
+        crate::storage::set_test_root(None);
+        (choice, list)
+    }
+
+    /// The settings files the harness script writes, read by the editor's own reader: the app
+    /// starts with the ZPL simulator, both simulators are saved printers filed under the key
+    /// the editor computes from their choice (a wrong key would blank the choice), and each
+    /// choice is the one the TCP test below prints with.
+    #[cfg(unix)]
+    #[test]
+    fn the_harness_script_settings_load_through_the_editors_reader() {
+        let (start, list) = harness_script_settings(9100, 9101);
+        assert_eq!(start, harness_choice(9100, "zebra-zd421-203"));
+        assert_eq!(list.printers.len(), 2, "{list:?}");
+        assert_eq!(list.default, "");
+        for (printer, (port, profile, nickname)) in list.printers.iter().zip([
+            (9100, "zebra-zd421-203", "Virtual ZPL printer (reyin-sim)"),
+            (9101, "generic-tspl-203", "Virtual TSPL printer (reyin-sim)"),
+        ]) {
+            assert_eq!(printer.choice, harness_choice(port, profile));
+            assert_eq!(
+                printer.key,
+                crate::print::prefs::printer_key(&printer.choice)
+            );
+            assert_eq!(printer.nickname, nickname);
+            assert!(crate::print::prefs::restorable(&printer.choice));
+        }
+    }
+
+    #[test]
+    fn the_harness_choice_is_the_print_screen_encoding() {
+        let address = reyin::DeviceAddress {
+            kind: reyin::TransportKind::Tcp,
+            address: "127.0.0.1:9100".to_string(),
+        };
+        let entry = PrinterEntry {
+            id: "tcp:127.0.0.1:9100".to_string(),
+            scan_bluetooth: false,
+            name: "Zebra ZD421".to_string(),
+            address: format!("{address:?}"),
+            needs_setup: false,
+            profile_id: "zebra-zd421-203".to_string(),
+            device: address,
+            ids: Default::default(),
+            candidates: Vec::new(),
+        };
+        assert_eq!(
+            encode_choice_for(&entry),
+            harness_choice(9100, "zebra-zd421-203")
+        );
+    }
+
+    /// The desktop route of the virtual-printer harness: the choice the harness stores reaches
+    /// a simulator over the real network transport, and the printed page is the label, dot for
+    /// dot.
+    #[test]
+    fn a_harness_choice_prints_over_tcp_and_the_page_equals_the_render() {
+        for (emulator, profile) in [
+            (Emulator::Zpl, "zebra-zd421-203"),
+            (Emulator::Tspl, "generic-tspl-203"),
+        ] {
+            let device = SimDevice::new(emulator, profile, "harness");
+            let port = tcp_simulator(device.clone());
+            let png = crate::preview_png(
+                &reyin_editor_core::Editor::new(crate::test_label_document(50_000, 35_000))
+                    .resolve(&reyin_editor_core::DataRecord::new())
+                    .expect("resolve"),
+            )
+            .expect("render");
+            let outcome = print(
+                &harness_choice(port, profile),
+                &png,
+                50_000,
+                35_000,
+                Adjust::default(),
+            )
+            .expect("print");
+            assert!(
+                matches!(outcome, Outcome::Printed { .. }),
+                "{profile}: {outcome:?}"
+            );
+            // The simulator thread may still be finishing the last bytes: wait for the page.
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let pages = loop {
+                let pages = device.printed();
+                if !pages.is_empty() || std::time::Instant::now() > deadline {
+                    break pages;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            };
+            assert_eq!(pages.len(), 1, "{profile}: one label");
+            let page = reyin::sim::dump::page_png(&pages[0]).expect("page png");
+            // a = the printed page, b = the editor's render of the label.
+            let comparison = reyin::sim::dump::compare_png(&page, &png, 128).expect("compare");
+            assert!(
+                comparison.equal(),
+                "{profile}: page vs render: {comparison:?}"
+            );
+            assert!(
+                comparison.black_a > 0,
+                "{profile}: the printed page is not blank"
+            );
+        }
+    }
+
+    /// Two saved network printers: the chooser lists both, and printing to the second one
+    /// reaches that simulator and not the first.
+    #[test]
+    fn printing_to_the_second_saved_printer_reaches_it() {
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let root = tempfile::tempdir().expect("settings root");
+        crate::storage::set_test_root(Some(root.path().to_path_buf()));
+        let first = SimDevice::new(Emulator::Zpl, "zebra-zd421-203", "one");
+        let second = SimDevice::new(Emulator::Tspl, "generic-tspl-203", "two");
+        let (port_one, port_two) = (tcp_simulator(first.clone()), tcp_simulator(second.clone()));
+        let choice_one = harness_choice(port_one, "zebra-zd421-203");
+        let choice_two = harness_choice(port_two, "generic-tspl-203");
+        assert!(crate::print::prefs::save_last_printer(&choice_one));
+        assert!(crate::print::prefs::save_last_printer(&choice_two));
+        let rows = crate::printer_picker::saved_rows();
+        crate::storage::set_test_root(None);
+        let choices: Vec<String> = rows
+            .iter()
+            .map(crate::printer_picker::encode_choice_for)
+            .collect();
+        assert!(choices.contains(&choice_one), "{choices:?}");
+        assert!(choices.contains(&choice_two), "{choices:?}");
+        let png = crate::preview_png(
+            &reyin_editor_core::Editor::new(crate::test_label_document(50_000, 35_000))
+                .resolve(&reyin_editor_core::DataRecord::new())
+                .expect("resolve"),
+        )
+        .expect("render");
+        // The chooser's row for the second printer, as the Print screen would send it.
+        let outcome = print(&choice_two, &png, 50_000, 35_000, Adjust::default()).expect("print");
+        assert!(matches!(outcome, Outcome::Printed { .. }), "{outcome:?}");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while second.printed().is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            second.printed().len(),
+            1,
+            "the second printer printed the label"
+        );
+        assert!(
+            first.printed().is_empty(),
+            "the first printer printed nothing"
+        );
+    }
+
     #[test]
     fn discovers_and_prints_on_the_simulator() {
         let printers = discover_with(sim()).expect("discover");

@@ -280,6 +280,38 @@ fn set_cached_state(jobs: &Mutex<BTreeMap<u32, CachedJob>>, job_id: u32, state: 
     }
 }
 
+/// The `job-state-reasons` keywords (RFC 8011 §5.3.8, PWG 5100.7) for a job
+/// the core refused or failed, so a client can tell why it did not print.
+fn failure_reasons(code: reyin_model::ErrorCode) -> Vec<String> {
+    use reyin_model::ErrorCode as E;
+    let reason = match code {
+        E::EUnsupportedFormat | E::EInvalidDocument | E::EDocumentTooLarge => {
+            "document-format-error"
+        }
+        E::EUnsupportedOption | E::EQrDoesNotFit | E::EQrVerifyFailed => {
+            "document-unprintable-error"
+        }
+        E::EMediaEmpty => "resources-are-not-ready",
+        E::ECoverOpen
+        | E::ERibbonOut
+        | E::EPrinterOffline
+        | E::ETransportTimeout
+        | E::ETransportGone
+        | E::ETransportBusy
+        | E::ETransportPipe => "printer-stopped",
+        _ => "aborted-by-system",
+    };
+    vec![reason.to_string()]
+}
+
+/// Mark a cached job aborted and record why.
+fn abort_cached(jobs: &Mutex<BTreeMap<u32, CachedJob>>, job_id: u32, code: reyin_model::ErrorCode) {
+    if let Some(cached) = jobs.lock().expect("job cache lock").get_mut(&job_id) {
+        cached.info.state = JobState::Aborted;
+        cached.info.reasons = failure_reasons(code);
+    }
+}
+
 /// A JobSink that submits documents to a core printer through a worker task.
 pub struct CoreQueueSink {
     printer: Printer,
@@ -487,6 +519,7 @@ impl JobSink for CoreQueueSink {
             state: JobState::Pending,
             name: document.name,
             owner: document.user,
+            reasons: Vec::new(),
         };
         self.jobs.lock().expect("job cache lock").insert(
             job_id,
@@ -520,18 +553,32 @@ impl JobSink for CoreQueueSink {
                     }
                     let wait_jobs = Arc::clone(&jobs);
                     tokio::spawn(async move {
-                        if let Ok(snapshot) = job.wait().await
-                            && let Some(cached) =
+                        if let Ok(snapshot) = job.wait().await {
+                            let state = map_state(snapshot.state);
+                            if state == JobState::Aborted {
+                                let code =
+                                    snapshot.error.unwrap_or(reyin_model::ErrorCode::EInternal);
+                                tracing::warn!(
+                                    job_id,
+                                    code = ?code,
+                                    "ipp job aborted: the printer could not print it"
+                                );
+                                abort_cached(&wait_jobs, job_id, code);
+                            } else if let Some(cached) =
                                 wait_jobs.lock().expect("job cache lock").get_mut(&job_id)
-                        {
-                            cached.info.state = map_state(snapshot.state);
+                            {
+                                cached.info.state = state;
+                            }
                         }
                     });
                 }
-                Err(_) => {
-                    if let Some(cached) = jobs.lock().expect("job cache lock").get_mut(&job_id) {
-                        cached.info.state = JobState::Aborted;
-                    }
+                Err(error) => {
+                    tracing::warn!(
+                        job_id,
+                        code = ?error.code,
+                        "ipp job refused: the core would not take it"
+                    );
+                    abort_cached(&jobs, job_id, error.code);
                 }
             }
         });
@@ -814,6 +861,52 @@ mod tests {
     }
 
     #[test]
+    fn failure_reasons_name_why_a_job_did_not_print() {
+        use reyin_model::ErrorCode as E;
+        assert_eq!(
+            failure_reasons(E::EUnsupportedFormat),
+            ["document-format-error"]
+        );
+        assert_eq!(
+            failure_reasons(E::EUnsupportedOption),
+            ["document-unprintable-error"]
+        );
+        assert_eq!(failure_reasons(E::EMediaEmpty), ["resources-are-not-ready"]);
+        assert_eq!(
+            failure_reasons(E::EQrDoesNotFit),
+            ["document-unprintable-error"]
+        );
+        assert_eq!(
+            failure_reasons(E::EPermissionRequired),
+            ["aborted-by-system"]
+        );
+        assert_eq!(failure_reasons(E::EPrinterOffline), ["printer-stopped"]);
+        assert_eq!(failure_reasons(E::EInternal), ["aborted-by-system"]);
+    }
+
+    #[test]
+    fn an_aborted_job_keeps_its_reason_in_the_cache() {
+        let jobs = Mutex::new(BTreeMap::from([(
+            3,
+            CachedJob {
+                info: JobInfo {
+                    job_id: 3,
+                    state: JobState::Pending,
+                    name: String::new(),
+                    owner: None,
+                    reasons: Vec::new(),
+                },
+                job: None,
+            },
+        )]));
+        abort_cached(&jobs, 3, reyin_model::ErrorCode::EInvalidDocument);
+        let cache = jobs.lock().unwrap();
+        let info = &cache[&3].info;
+        assert_eq!(info.state, JobState::Aborted);
+        assert_eq!(info.reasons, ["document-format-error"]);
+    }
+
+    #[test]
     fn hold_and_release_transitions_refresh_the_cached_state() {
         let jobs = Mutex::new(BTreeMap::from([(
             7,
@@ -823,6 +916,7 @@ mod tests {
                     state: JobState::Pending,
                     name: "fixture".into(),
                     owner: None,
+                    reasons: Vec::new(),
                 },
                 job: None,
             },

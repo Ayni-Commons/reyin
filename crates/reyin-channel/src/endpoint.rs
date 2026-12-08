@@ -220,7 +220,7 @@ impl EndpointPolicy {
 
 /// Unmap an IPv4-mapped IPv6 address to IPv4; every other address is unchanged.
 fn canonical_ip(ip: IpAddr) -> IpAddr {
-    ip.to_canonical()
+    crate::destination::unmap_v4(ip)
 }
 
 /// Parse the endpoint text with the strict grammar of the module docs. Does not

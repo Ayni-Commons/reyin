@@ -1,6 +1,7 @@
 [package]
 name = "reyin-flow"
 description = "Reyin automation flows: the definition model, the strict file parser, the validator and the capability summary."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

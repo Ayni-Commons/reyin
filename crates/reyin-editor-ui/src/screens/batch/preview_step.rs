@@ -649,7 +649,7 @@ pub(crate) fn PreviewStepView(
         PreviewLoad::NoPrinters => rsx! {
             div { class: "batch-banner warning", role: "status", id: "pv-no-printers",
                 p { class: "batch-banner-text", "Reyin does not know a printer yet." }
-                p { class: "batch-muted", "Switch a printer on and press Look for printers. Printers you set up in the Print tab can be added there." }
+                p { class: "batch-muted", "Set up a printer on the Print screen, or switch one on and press Look for printers." }
             }
         },
         PreviewLoad::Locked => rsx! {

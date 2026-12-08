@@ -124,6 +124,10 @@ impl DarkStyle {
 pub(crate) static DARK_STYLE: GlobalSignal<DarkStyle> = Signal::global(load_dark_style);
 
 fn load_dark_style() -> DarkStyle {
+    // A capture page reads no saved preference: the default style, whatever was stored.
+    if crate::capture_mode() {
+        return DarkStyle::default();
+    }
     dark_style_from(crate::storage::read_setting(DARK_STYLE_SETTING).as_deref())
 }
 
@@ -143,6 +147,11 @@ pub(crate) fn set_dark_style(style: DarkStyle) {
 pub(crate) static THEME: GlobalSignal<ThemeChoice> = Signal::global(load_theme);
 
 fn load_theme() -> ThemeChoice {
+    // A capture page takes its theme from the address (as an enum, in memory only) and reads
+    // nothing stored.
+    if let Some(choice) = crate::capture_theme() {
+        return choice;
+    }
     crate::storage::read_setting(SETTING)
         .as_deref()
         .and_then(ThemeChoice::parse)
@@ -184,7 +193,7 @@ mq.addEventListener('change', apply);
 /// Every non-primitive token declared in the first :root block of
 /// styles/tokens.css, in file order. The token file is the source of truth; the
 /// test below fails when this list and the file drift apart.
-pub(crate) const SEMANTIC_TOKENS: [&str; 65] = [
+pub(crate) const SEMANTIC_TOKENS: [&str; 66] = [
     "--surface-page",
     "--surface-panel",
     "--surface-raised",
@@ -236,6 +245,7 @@ pub(crate) const SEMANTIC_TOKENS: [&str; 65] = [
     "--text-section",
     "--text-body",
     "--text-control",
+    "--text-input-touch",
     "--text-meta",
     "--text-caption",
     "--text-tick",
@@ -255,6 +265,44 @@ pub(crate) const SEMANTIC_TOKENS: [&str; 65] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn a_capture_page_takes_its_theme_from_memory_and_applies_nothing_stored() {
+        use crate::capture::{Capture, set_for_test};
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::storage::write_setting(SETTING, "light");
+        crate::storage::write_setting(DARK_STYLE_SETTING, "ink");
+        let dark = Capture {
+            demo: None,
+            theme: Some(ThemeChoice::Dark),
+        };
+        set_for_test(Some(dark));
+        assert_eq!(load_theme(), ThemeChoice::Dark);
+        assert_eq!(load_dark_style(), DarkStyle::default());
+        set_for_test(Some(Capture {
+            theme: None,
+            ..dark
+        }));
+        assert_eq!(
+            load_theme(),
+            ThemeChoice::System,
+            "no theme asked for: the browser decides"
+        );
+        // Reading changed nothing that is stored.
+        assert_eq!(
+            crate::storage::read_setting(SETTING).as_deref(),
+            Some("light")
+        );
+        // Without capture mode the stored choice applies as before.
+        set_for_test(None);
+        assert_eq!(load_theme(), ThemeChoice::Light);
+        assert_eq!(load_dark_style(), DarkStyle::parse("ink").expect("ink"));
+        crate::storage::write_setting(SETTING, "");
+        crate::storage::write_setting(DARK_STYLE_SETTING, "");
+    }
 
     #[test]
     fn system_resolves_through_the_media_query() {

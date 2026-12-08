@@ -4,8 +4,13 @@
 //! possible (Design, Templates and Print), so Print is always in the same place.
 
 use crate::Tab;
-use crate::ui::icons::{ChevronLeft, Home, Settings};
+use crate::actions::Action;
+use crate::menu_bar::Cmd;
+use crate::toolbar_layout::{self, Item};
+use crate::ui::icons::{ChevronLeft, Home, MoreDots, Print, Redo, Save, Settings, Stack, Undo};
+use crate::ui::menu::{MenuEntry, MenuList, MenuRow};
 use dioxus::prelude::*;
+use reyin_editor_core::Editor;
 
 const HOME_LABEL: &str = "Home";
 const SETTINGS_LABEL: &str = "Settings";
@@ -67,8 +72,10 @@ pub(crate) fn HomeButton(scope: &'static str) -> Element {
 }
 
 /// Settings and Print, the right end of the toolbar. Neither ever collapses.
-/// Print is one plain button: it has no drop-down beside it (Batch job is reached from the File menu, the Welcome card and
-/// "Use with data" in the variables panel).
+/// Print is one plain button: it has no drop-down beside it. Batch job is
+/// reached from the File menu, the Welcome card, "Use with data" in the
+/// variables panel and, when it is turned on in Settings > Layout, its own
+/// separate button on the Design toolbar.
 #[component]
 pub(crate) fn ToolbarEnd(
     scope: &'static str,
@@ -123,6 +130,225 @@ pub(crate) fn ScreenToolbar(
             }
             span { class: "canvas-toolbar-spacer" }
             ToolbarEnd { scope, tab, print_opened }
+        }
+    }
+}
+
+/// The name the printer chip shows: the printer used last, else the default
+/// printer, else "No printer". The chip only shows it; the Print screen is
+/// where it is changed.
+pub(crate) fn print_target_name() -> String {
+    let list = crate::print::prefs::known_printers();
+    crate::print::prefs::last_used_key()
+        .and_then(|key| list.get(&key).cloned())
+        .or_else(|| list.default_printer().cloned())
+        .map(|printer| printer.shown_name())
+        .unwrap_or_else(|| "No printer".to_owned())
+}
+
+/// Whether Batch job can be used in this build and on this host.
+#[cfg(feature = "native-api")]
+fn batch_ready() -> bool {
+    crate::capabilities().batch.is_ready()
+}
+
+/// What one command button or More row does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Act {
+    Cmd(Cmd),
+    View(&'static str),
+    ZoomActual,
+    PrintTarget,
+}
+
+fn run(
+    act: Act,
+    editor: Signal<Editor>,
+    selected: Signal<Option<usize>>,
+    tab: Signal<Tab>,
+    print_opened: Signal<bool>,
+) {
+    match act {
+        Act::Cmd(cmd) => crate::menu_bar::run_cmd(cmd, editor, selected, tab, print_opened),
+        Act::View(tool) => crate::palette::apply_view_tool(tool),
+        Act::ZoomActual => *crate::menu_bar::ZOOM_CHOICE.write() = crate::ZOOM_ACTUAL,
+        Act::PrintTarget => press_print(tab, print_opened),
+    }
+}
+
+/// The command buttons an optional item puts on the bar: the DOM id, the
+/// accessible name, what it does.
+fn command_buttons(item: Item) -> Vec<(&'static str, &'static str, Cmd)> {
+    match item {
+        Item::UndoRedo => vec![
+            ("toolbar-undo", "Undo", Cmd::Do(Action::Undo)),
+            ("toolbar-redo", "Redo", Cmd::Do(Action::Redo)),
+        ],
+        Item::Save => vec![("toolbar-save", "Save", Cmd::Save)],
+        Item::SaveTemplate => vec![(
+            "toolbar-save-template",
+            "Save as template",
+            Cmd::SaveTemplate,
+        )],
+        #[cfg(feature = "native-api")]
+        Item::Batch if batch_ready() => vec![("toolbar-batch", "Batch job", Cmd::GoBatch)],
+        _ => Vec::new(),
+    }
+}
+
+/// The More menu rows of one optional item.
+fn more_rows(item: Item) -> Vec<(MenuEntry, Act)> {
+    let view = crate::palette::view_tool_items(*crate::canvas::snap::SNAP.peek());
+    if let Some(tool) = toolbar_layout::view_tool_id(item) {
+        return view
+            .into_iter()
+            .filter(|t| t.id == tool)
+            .map(|t| {
+                let entry = if t.pressed {
+                    MenuEntry::checked(t.label, "")
+                } else {
+                    MenuEntry::command(t.label, "")
+                };
+                (entry, Act::View(tool))
+            })
+            .collect();
+    }
+    match item {
+        Item::ZoomActual => vec![(MenuEntry::command("Actual size (1:1)", ""), Act::ZoomActual)],
+        Item::PrintTarget => vec![(
+            MenuEntry::command("Choose the printer…", ""),
+            Act::PrintTarget,
+        )],
+        _ => command_buttons(item)
+            .into_iter()
+            .map(|(_, label, cmd)| (MenuEntry::command(label, ""), Act::Cmd(cmd)))
+            .collect(),
+    }
+}
+
+/// The optional command buttons that are on the bar: Undo and Redo, Save, Save
+/// as template, the printer chip and Batch job. Each calls the same command as
+/// its menu row and takes its disabled state and reason from the menu bar.
+#[component]
+pub(crate) fn ToolbarActions(
+    items: Vec<Item>,
+    editor: Signal<Editor>,
+    selected: Signal<Option<usize>>,
+    tab: Signal<Tab>,
+    print_opened: Signal<bool>,
+) -> Element {
+    let ctx = crate::menu_bar::context(editor, selected, tab);
+    let buttons: Vec<_> = items
+        .iter()
+        .flat_map(|item| command_buttons(*item))
+        .map(|(id, label, cmd)| {
+            let on = crate::menu_bar::enabled(cmd, ctx);
+            let reason = crate::menu_bar::disabled_reason(cmd, ctx);
+            (id, label, cmd, on, if on { label } else { reason })
+        })
+        .collect();
+    let chip = items.contains(&Item::PrintTarget).then(print_target_name);
+    rsx! {
+        for (id, label, cmd, on, title) in buttons {
+            button {
+                key: "{id}",
+                id: "{id}",
+                class: "icon-button toolbar-action",
+                r#type: "button",
+                "aria-label": "{label}",
+                title: "{title}",
+                disabled: !on,
+                onclick: move |_| run(Act::Cmd(cmd), editor, selected, tab, print_opened),
+                match cmd {
+                    Cmd::Do(Action::Undo) => rsx! { Undo {} },
+                    Cmd::Do(Action::Redo) => rsx! { Redo {} },
+                    Cmd::Save => rsx! { Save {} },
+                    _ => rsx! { Stack {} },
+                }
+            }
+        }
+        if let Some(name) = chip {
+            button {
+                id: "toolbar-print-target",
+                class: "toolbar-chip",
+                r#type: "button",
+                "aria-label": "Printer: {name}. Open Print to change it",
+                title: "Printer: {name}. Open Print to change it",
+                onclick: move |_| press_print(tab, print_opened),
+                Print {}
+                span { class: "toolbar-text", "{name}" }
+            }
+        }
+    }
+}
+
+/// The More menu: the optional items the bar has no room for, as menu rows
+/// with the same commands.
+#[component]
+pub(crate) fn MoreMenu(
+    items: Vec<Item>,
+    editor: Signal<Editor>,
+    selected: Signal<Option<usize>>,
+    tab: Signal<Tab>,
+    print_opened: Signal<bool>,
+) -> Element {
+    let mut open = use_signal(|| false);
+    let ctx = crate::menu_bar::context(editor, selected, tab);
+    let rows: Vec<(MenuEntry, Act)> = items
+        .iter()
+        .flat_map(|item| more_rows(*item))
+        .map(|(entry, act)| match act {
+            Act::Cmd(cmd) if !crate::menu_bar::enabled(cmd, ctx) => (
+                MenuEntry::blocked(entry.label, crate::menu_bar::disabled_reason(cmd, ctx)),
+                act,
+            ),
+            _ => (entry, act),
+        })
+        .collect();
+    if rows.is_empty() {
+        return rsx! {};
+    }
+    let menu_rows: Vec<MenuRow> = rows
+        .iter()
+        .map(|(entry, _)| MenuRow::Entry(*entry))
+        .collect();
+    let acts: Vec<Act> = rows.iter().map(|(_, act)| *act).collect();
+    rsx! {
+        div { class: "toolbar-more",
+            button {
+                id: "toolbar-more",
+                class: "toolbar-more-trigger",
+                r#type: "button",
+                "aria-haspopup": "menu",
+                "aria-expanded": "{open()}",
+                "aria-label": "More tools",
+                title: "More tools",
+                onclick: move |_| open.toggle(),
+                MoreDots {}
+            }
+            if open() {
+                div { class: "toolbar-more-menu",
+                    MenuList {
+                        id: "toolbar-more-menu",
+                        label: "More tools",
+                        rows: menu_rows,
+                        on_pick: move |index: usize| {
+                            open.set(false);
+                            if let Some(act) = acts.get(index) {
+                                run(*act, editor, selected, tab, print_opened);
+                            }
+                        },
+                        on_close: move |_| {
+                            open.set(false);
+                            crate::library_panel::focus_after_render("toolbar-more");
+                        },
+                    }
+                }
+                div {
+                    class: "menu-backdrop",
+                    onmousedown: move |e| { e.prevent_default(); open.set(false); },
+                }
+            }
         }
     }
 }
@@ -235,5 +461,95 @@ mod tests {
         }
         let mut dom = VirtualDom::new(app);
         assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn each_optional_button_runs_its_menu_command_and_batch_needs_a_ready_host() {
+        let ids = |item| {
+            command_buttons(item)
+                .into_iter()
+                .map(|(id, _, cmd)| (id, cmd))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(Item::UndoRedo),
+            [
+                ("toolbar-undo", Cmd::Do(Action::Undo)),
+                ("toolbar-redo", Cmd::Do(Action::Redo))
+            ]
+        );
+        assert_eq!(ids(Item::Save), [("toolbar-save", Cmd::Save)]);
+        assert_eq!(
+            ids(Item::SaveTemplate),
+            [("toolbar-save-template", Cmd::SaveTemplate)]
+        );
+        // The web build has no Batch job, and a native host that is still
+        // checking does not offer it either.
+        #[cfg(not(feature = "native-api"))]
+        assert!(ids(Item::Batch).is_empty());
+        #[cfg(feature = "native-api")]
+        {
+            fn app() -> Element {
+                use_hook(|| {
+                    *crate::screens::state::CAPS.write() =
+                        reyin_editor_core::screens::Capabilities::desktop_checking();
+                    assert!(command_buttons(Item::Batch).is_empty());
+                    *crate::screens::state::CAPS.write() =
+                        reyin_editor_core::screens::Capabilities {
+                            batch: reyin_editor_core::screens::Availability::Ready,
+                            automation: reyin_editor_core::screens::Availability::Ready,
+                        };
+                    assert_eq!(command_buttons(Item::Batch)[0].2, Cmd::GoBatch);
+                });
+                rsx! {}
+            }
+            VirtualDom::new(app).rebuild_in_place();
+        }
+        // A More row runs the same command as the button.
+        fn rows_app() -> Element {
+            use_hook(|| {
+                let rows = more_rows(Item::Save);
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].1, Act::Cmd(Cmd::Save));
+                assert_eq!(more_rows(Item::ViewGrid)[0].1, Act::View("grid"));
+            });
+            rsx! {}
+        }
+        VirtualDom::new(rows_app).rebuild_in_place();
+    }
+
+    #[test]
+    fn the_buttons_keep_their_names_and_the_more_menu_says_it_is_a_menu() {
+        fn app() -> Element {
+            let tab = use_signal(|| Tab::Design);
+            let print_opened = use_signal(|| false);
+            let editor = use_signal(|| Editor::new(crate::test_label_document(40_000, 30_000)));
+            let selected = use_signal(|| None);
+            let items = vec![
+                Item::UndoRedo,
+                Item::Save,
+                Item::SaveTemplate,
+                Item::PrintTarget,
+            ];
+            rsx! {
+                div { "data-toolbar": "compact",
+                    ToolbarActions { items: items.clone(), editor, selected, tab, print_opened }
+                    MoreMenu { items, editor, selected, tab, print_opened }
+                }
+            }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        for name in ["Undo", "Redo", "Save", "Save as template"] {
+            assert!(
+                html.contains(&format!("aria-label=\"{name}\"")),
+                "{name}: {html}"
+            );
+        }
+        assert!(html.contains("id=\"toolbar-print-target\""), "{html}");
+        assert!(html.contains("Open Print to change it"), "{html}");
+        assert!(html.contains("aria-haspopup=\"menu\""), "{html}");
+        assert!(html.contains("aria-label=\"More tools\""), "{html}");
     }
 }

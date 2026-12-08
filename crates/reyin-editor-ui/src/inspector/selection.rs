@@ -46,6 +46,13 @@ pub(crate) fn published_or_single(selected: Option<usize>, published: &[usize]) 
     }
 }
 
+/// How many elements the canvas has selected when that is more than one and the
+/// shell's primary is among them; `None` otherwise (then nothing is said).
+pub(crate) fn selected_beyond_primary(selected: Option<usize>, canvas: &[usize]) -> Option<usize> {
+    let primary = selected?;
+    (canvas.len() > 1 && canvas.contains(&primary)).then_some(canvas.len())
+}
+
 /// Keep only indices that still address an element, de-duplicated and sorted.
 pub(crate) fn valid(ed: &Editor, indices: &[usize]) -> Vec<usize> {
     let len = ed.document().elements.len();
@@ -167,6 +174,16 @@ impl FrameField {
 mod tests {
     use super::*;
     use reyin_model::units::Um;
+
+    #[test]
+    fn the_panel_names_the_selection_size_only_when_several_are_selected() {
+        assert_eq!(selected_beyond_primary(Some(1), &[0, 1, 2]), Some(3));
+        // One element, none, or a primary the canvas set does not hold: nothing to say.
+        assert_eq!(selected_beyond_primary(Some(1), &[1]), None);
+        assert_eq!(selected_beyond_primary(Some(1), &[]), None);
+        assert_eq!(selected_beyond_primary(None, &[0, 1]), None);
+        assert_eq!(selected_beyond_primary(Some(5), &[0, 1]), None);
+    }
 
     fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect {

@@ -12,6 +12,10 @@
 .dart_tool/
 # Library packages do not check in pubspec.lock
 /bindings/dart/*/pubspec.lock
+!bindings/dart/reyin_types/pubspec.lock
 # Generated diagram viewer
 docs/diagrams/viewer.html
 __pycache__/
+
+# Left behind by packaging/ios/build.sh if it is killed
+*.before-ios-build

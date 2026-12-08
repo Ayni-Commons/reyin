@@ -1,10 +1,10 @@
 Pod::Spec.new do |s|
   s.name             = 'reyin'
-  s.version          = '0.1.0-alpha.1'
+  s.version          = '0.1.0-alpha.2'
   s.summary          = 'Reyin Flutter plugin'
   s.description      = 'The full Reyin printing API: USB/BLE/SPP/NSD host backends, renderer, templates, QR, IPP server and sync.'
   s.homepage         = 'https://github.com/Ayni-Commons/reyin'
-  s.license          = { :type => 'Apache-2.0' }
+  s.license          = { :type => 'MIT OR Apache-2.0', :file => '../LICENSE' }
   s.author           = { 'reyin' => 'reyin@example.com' }
   s.source           = { :path => '.' }
   s.source_files     = 'Classes/**/*'

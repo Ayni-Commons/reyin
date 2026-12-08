@@ -371,12 +371,16 @@ fn note_choice(printer: &mut KnownPrinter, choice: &str) {
     printer.name = name_of_choice(choice);
 }
 
-/// The printer's name for a stored choice, as the Print screen says it.
+/// The printer's name for a stored choice, as the Print screen says it, except that a print
+/// server is named by its address: a name it listed is untrusted text and is never saved.
 fn name_of_choice(choice: &str) -> String {
     if choice.is_empty() {
         return String::new();
     }
-    clean_name(&crate::print::discovery::printer_display(choice), MAX_NAME)
+    clean_name(
+        &crate::print::discovery::printer_display_stored(choice),
+        MAX_NAME,
+    )
 }
 
 /// File a use of `choice`: the printer moves to the newest place with how to
@@ -1772,5 +1776,33 @@ mod tests {
         set_mode(0o755);
         crate::storage::set_test_root(None);
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A name a print server listed is shown on the Print screen but never filed: the stored
+    /// printer list names the server by its address, and nothing of the name is in its text.
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn a_fetched_printer_name_never_reaches_the_saved_list() {
+        use crate::print::server_printer;
+        let choice = "127.0.0.1:8632";
+        server_printer::clear();
+        server_printer::publish("http://127.0.0.1:8632/print", "Zebra ZD421");
+        assert_eq!(
+            crate::print::discovery::printer_display(choice),
+            "Zebra ZD421 (print server)"
+        );
+        let mut list = PrinterList::default();
+        file_use(&mut list, choice, None);
+        assert_eq!(list.printers.len(), 1);
+        assert_eq!(list.printers[0].name, "Print server (127.0.0.1:8632)");
+        assert!(
+            !list_to_json(&list).contains("Zebra"),
+            "{}",
+            list_to_json(&list)
+        );
+        // Reading it back works out the same words from the choice, never from stored text.
+        let back = list_from_json(&list_to_json(&list));
+        assert_eq!(back.printers[0].name, "Print server (127.0.0.1:8632)");
+        server_printer::clear();
     }
 }

@@ -4,16 +4,19 @@ build-backend = "maturin"
 
 [project]
 name = "reyin"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Reyin Python binding: print labels to thermal printers"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "Apache-2.0" }
+license = { text = "MIT OR Apache-2.0" }
 keywords = ["label", "printer", "thermal", "zpl", "qr"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 3 - Alpha",
     "License :: OSI Approved :: Apache Software License",
-    "Operating System :: OS Independent",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",

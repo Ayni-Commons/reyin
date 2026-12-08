@@ -1132,7 +1132,11 @@ fn change_from_value(value: Value) -> Result<ChangeRecord, SyncError> {
     })
 }
 
-pub(crate) fn decode_record(bytes: &[u8]) -> Result<DeviceRecord, SyncError> {
+/// Decode a stored device record.
+///
+/// The returned [`DeviceRecord`] is **unverified**: the caller must verify it
+/// against the workspace root key before trusting any field.
+pub fn decode_record(bytes: &[u8]) -> Result<DeviceRecord, SyncError> {
     let mut cursor = Cursor::new(bytes);
     let value: Value = ciborium::de::from_reader(&mut cursor)
         .map_err(|error| SyncError::InvalidData(format!("record decode: {error}")))?;

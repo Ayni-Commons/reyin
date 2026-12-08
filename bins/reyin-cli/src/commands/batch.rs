@@ -468,12 +468,18 @@ async fn prepare(global: &Global, sub: &ArgMatches) -> Result<Prepared, Exit> {
         .ok_or_else(|| usage("--template is required"))?;
     let (template_id, doc) = load_template(template_arg)?;
 
-    // The mapping: a file, a saved preset or an accepted proposal; never a guess.
+    // The mapping: a file, a saved preset or an accepted proposal; never a guess. A preset
+    // also brings the file's default locale (`source.locale`); a column's own wins.
+    let mut file_locale = None;
     let mapping = if let Some(path) = sub.get_one::<std::path::PathBuf>("mapping") {
         let bytes = read_bounded(path, "mapping preset")?;
-        MappingPreset::parse(&bytes)?.mapping
+        let preset = MappingPreset::parse(&bytes)?;
+        file_locale = preset.source.locale;
+        preset.mapping
     } else if let Some(id) = sub.get_one::<String>("preset") {
-        preset_store(global).load(&PresetId::new(id)?)?.mapping
+        let preset = preset_store(global).load(&PresetId::new(id)?)?;
+        file_locale = preset.source.locale;
+        preset.mapping
     } else if sub.get_flag("accept-proposal") {
         let presets = preset_store(global).load_all().unwrap_or_default();
         let mut options = ProposeOptions::default();
@@ -508,6 +514,7 @@ async fn prepare(global: &Global, sub: &ArgMatches) -> Result<Prepared, Exit> {
 
     let mut vopts = ValidateOptions::default();
     vopts.untrusted = true;
+    vopts.locale = file_locale;
     let records = reyin_data::map(&table, &mapping, &doc.variables, &vopts)?;
 
     let manager = device::manager(global, None).await?;
@@ -583,6 +590,9 @@ fn invalid_json(rows: &[InvalidRow]) -> Vec<Value> {
                 "source_line": r.source_line,
                 "kind": format!("{:?}", r.issue.kind),
                 "code": code_name(&r.issue.code),
+                "data_code": r.issue.data_code,
+                "variable": r.issue.variable,
+                "message": safe::text(&r.issue.message),
             })
         })
         .collect()
@@ -622,6 +632,17 @@ fn plan_json(plan: &BatchPlan) -> Value {
     })
 }
 
+/// What to change when a number or date needs a locale and none is declared.
+fn locale_hint(variable: Option<&str>) -> String {
+    let column = variable.map_or_else(
+        || "that column".to_owned(),
+        |v| format!("the column of `{}`", safe::text(v)),
+    );
+    format!(
+        "hint: {column} holds numbers or dates that read differently by country (1.50 or 1,50). Say which: add \"locale\": \"en\" (or pt-BR, de, fr, es) to its binding in the --mapping file; a \"locale\" under \"source\" in that file sets it for every column"
+    )
+}
+
 fn human_plan(plan: &BatchPlan) -> String {
     use std::fmt::Write as _;
     let p = plan.preview();
@@ -632,7 +653,31 @@ fn human_plan(plan: &BatchPlan) -> String {
         p.selected, p.ready, p.invalid, p.physical_labels, p.chunks
     );
     for row in &p.invalid_rows {
-        let _ = writeln!(out, "row {}: {}", row.row_no, code_name(&row.issue.code));
+        let code = row
+            .issue
+            .data_code
+            .clone()
+            .unwrap_or_else(|| code_name(&row.issue.code));
+        let _ = writeln!(
+            out,
+            "row {}: {code}: {}",
+            row.row_no,
+            safe::text(&row.issue.message)
+        );
+    }
+    let mut hinted = std::collections::BTreeSet::new();
+    for row in &p.invalid_rows {
+        if row.issue.data_code.as_deref() == Some("E-LOCALE-REQUIRED")
+            && hinted.insert(row.issue.variable.clone())
+        {
+            let _ = writeln!(out, "{}", locale_hint(row.issue.variable.as_deref()));
+        }
+    }
+    if p.ready == 0 && p.selected > 0 {
+        let _ = writeln!(
+            out,
+            "no row can be printed; fix the rows above and plan again"
+        );
     }
     for s in &p.sample {
         let texts: Vec<String> = s
@@ -727,6 +772,83 @@ fn counts_json(c: &RowCounts) -> Value {
     })
 }
 
+/// A chunk job of the batch that waits, and what a person does about it.
+struct PausedJob {
+    job: String,
+    why: String,
+    next: String,
+}
+
+/// What a person must do for a paused chunk job: the job id and the reason are named, because
+/// `batch resume` alone only pauses the batch again while the job still waits.
+fn describe_pause(batch: &BatchId, job: &str, reason: Option<&reyin::PauseReason>) -> PausedJob {
+    use reyin::{PauseReason, StateReason};
+    let resume = format!("then run `reyin job resume {job}` and `reyin batch resume {batch}`");
+    let again = "the last label sent may print again";
+    let (why, next) = match reason {
+        Some(PauseReason::Printer { reasons }) => {
+            let out = reasons
+                .iter()
+                .any(|r| matches!(r, StateReason::MediaEmpty | StateReason::MediaNeeded));
+            let why = if out {
+                "the printer is out of labels or paper".to_owned()
+            } else {
+                let names: Vec<&str> = reasons.iter().map(StateReason::as_str).collect();
+                format!("the printer reports: {}", names.join(", "))
+            };
+            let fix = if out { "load labels" } else { "fix that" };
+            (why, format!("{fix}, {resume} ({again})"))
+        }
+        Some(PauseReason::Offline) => (
+            "the printer could not be reached".to_owned(),
+            format!("check the printer and its link, {resume} ({again})"),
+        ),
+        Some(PauseReason::HostRestarted) => {
+            ("the program restarted during the job".to_owned(), resume)
+        }
+        Some(PauseReason::NeedsUser {
+            doubtful_from,
+            doubtful_to,
+        }) => (
+            format!("labels {doubtful_from} to {doubtful_to} may or may not have printed"),
+            format!(
+                "look at the printer, then run `reyin batch resolve {batch} --from first-unconfirmed` (reprints them), `--from label=N` or `--from skip`"
+            ),
+        ),
+        Some(PauseReason::UserHold) => ("the job is on hold".to_owned(), resume),
+        _ => ("the job is paused".to_owned(), resume),
+    };
+    PausedJob {
+        job: job.to_owned(),
+        why,
+        next,
+    }
+}
+
+/// The paused chunk jobs of a batch, read from the journal.
+async fn paused_jobs(manager: &Manager, id: &BatchId) -> Vec<PausedJob> {
+    let filter = reyin::JobFilter {
+        states: vec![reyin::JobState::Paused],
+        ..reyin::JobFilter::default()
+    };
+    let Ok(jobs) = manager.jobs(filter).await else {
+        return Vec::new();
+    };
+    jobs.iter()
+        .filter(
+            |j| matches!(&j.origin, reyin::JobOrigin::Batch { batch, .. } if batch == id.as_str()),
+        )
+        .map(|j| describe_pause(id, &j.id.0.to_string(), j.pause_reason.as_ref()))
+        .collect()
+}
+
+/// How a run ended: its state, its row counts and how the drive loop stopped.
+struct Outcome<'a> {
+    state: BatchState,
+    counts: RowCounts,
+    ended: &'a Ended,
+}
+
 /// Print the end of a run and return its exit code.
 ///
 /// Exit codes: 0 every row printed or skipped by the range; 1 some row failed, was invalid or
@@ -734,12 +856,21 @@ fn counts_json(c: &RowCounts) -> Value {
 async fn report(
     global: &Global,
     store: &CoreStore,
+    manager: &Manager,
     id: &BatchId,
-    state: BatchState,
-    counts: RowCounts,
-    ended: &Ended,
+    outcome: Outcome<'_>,
     plan: Option<&BatchPlan>,
 ) -> ExitCode {
+    let Outcome {
+        state,
+        counts,
+        ended,
+    } = outcome;
+    let paused = if matches!(ended, Ended::Paused | Ended::Interrupted) {
+        paused_jobs(manager, id).await
+    } else {
+        Vec::new()
+    };
     let mut rows: Vec<(u32, String)> = Vec::new();
     if let Some(plan) = plan {
         for r in &plan.preview().invalid_rows {
@@ -775,6 +906,7 @@ async fn report(
             "counts": counts_json(&counts),
             "origin": plan.map_or("unattended", origin_name),
             "rows": rows.iter().map(|(n, c)| json!({"row_no": n, "code": c})).collect::<Vec<_>>(),
+            "paused_jobs": paused.iter().map(|p| json!({"job": p.job, "why": p.why, "next": p.next})).collect::<Vec<_>>(),
             "exit": code,
         }));
     } else {
@@ -785,14 +917,21 @@ async fn report(
         for (n, c) in &rows {
             println!("row {n}: {c}");
         }
-        match ended {
-            Ended::Paused => {
-                println!("the batch is paused; continue with `reyin batch resume {id}`")
+        for p in &paused {
+            println!("job {} is paused: {}; {}", p.job, p.why, p.next);
+        }
+        let lead = match ended {
+            Ended::Interrupted => "interrupted: the batch is paused",
+            _ => "the batch is paused",
+        };
+        if matches!(ended, Ended::Paused | Ended::Interrupted) {
+            if paused.is_empty() {
+                println!("{lead}; continue with `reyin batch resume {id}`");
+            } else {
+                println!(
+                    "{lead}; follow the step above first, `reyin batch resume {id}` alone only pauses it again"
+                );
             }
-            Ended::Interrupted => println!(
-                "interrupted: the batch is paused; continue with `reyin batch resume {id}`"
-            ),
-            Ended::Finished => {}
         }
     }
     ExitCode::from(code)
@@ -941,7 +1080,19 @@ async fn run_prepared(
         let ended = drive_to_end(&mut runner).await?;
         (ended, runner.state(), runner.counts())
     };
-    Ok(report(global, &store, &id, state, counts, &ended, Some(&plan)).await)
+    Ok(report(
+        global,
+        &store,
+        &manager,
+        &id,
+        Outcome {
+            state,
+            counts,
+            ended: &ended,
+        },
+        Some(&plan),
+    )
+    .await)
 }
 
 // ---- stored batches ---------------------------------------------------------------------------
@@ -1146,10 +1297,13 @@ async fn stored_inner(
             Ok(report(
                 global,
                 &store,
+                manager,
                 &id,
-                runner.state(),
-                runner.counts(),
-                &ended,
+                Outcome {
+                    state: runner.state(),
+                    counts: runner.counts(),
+                    ended: &ended,
+                },
                 None,
             )
             .await)

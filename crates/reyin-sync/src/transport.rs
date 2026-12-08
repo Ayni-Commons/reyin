@@ -37,7 +37,6 @@ use crate::codec::Frame;
 use crate::error::SyncError;
 use crate::hub::{Hub, Session};
 use crate::ids::DeviceId;
-use crate::tenant::{TenantManager, WorkspaceCreation};
 
 /// Maximum WebSocket message size (one protocol frame plus envelope).
 pub const MAX_MESSAGE_BYTES: usize = crate::codec::MAX_FRAME_BYTES + 1024;
@@ -412,7 +411,9 @@ const MAX_CONNECTIONS: usize = 256;
 const MAX_FRAMES_PER_SECOND: u32 = 50;
 const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 const PING_INTERVAL: Duration = Duration::from_secs(30);
-const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a connection may take to finish its TLS and WebSocket upgrade, and
+/// to send its first frame after the upgrade.
+pub const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
 const PAIRING_WAIT: Duration = Duration::from_secs(600);
 /// Path every sync WebSocket must use.
 pub const SYNC_PATH: &str = "/sync";
@@ -521,7 +522,7 @@ impl HubServer {
     /// Serve plaintext connections (tests and loopback deployments). A listener
     /// that is not on a loopback address is refused (CH-11); use `serve_tls`.
     pub async fn serve(self: Arc<Self>, listener: TcpListener) -> io::Result<()> {
-        require_plaintext_loopback(&listener)?;
+        check_plaintext_listener(&listener)?;
         let mut tasks = tokio::task::JoinSet::new();
         loop {
             let accepted = tokio::select! {
@@ -634,13 +635,9 @@ impl HubServer {
             let Some(Frame::Ticket { jwt }) = ticket else {
                 return Err(SyncError::Auth("hub access ticket required".into()));
             };
-            let key = self
-                .hub
-                .device_ed25519(device)
-                .ok_or_else(|| SyncError::Auth("device is not in the roster".into()))?;
             let _purpose = self
                 .hub
-                .verify_ticket(&jwt, &key, self.hub.current_time())?;
+                .verify_ticket(&jwt, device, self.hub.current_time())?;
         }
         self.unlink_pending(device);
         // A reconnect takes over the device: the stale link is evicted so the
@@ -704,10 +701,7 @@ impl HubServer {
                         }
                         Err(error) => {
                             let _ = transport
-                                .send(&Frame::Error {
-                                    code: error_code(&error),
-                                    message: error.to_string(),
-                                })
+                                .send(&error_frame(&error))
                                 .await;
                             if matches!(error, SyncError::Auth(_)) {
                                 return Err(error);
@@ -867,8 +861,16 @@ impl HubServer {
 }
 
 /// Accept one sync WebSocket with the required path and subprotocol.
+///
+/// The request path must be [`SYNC_PATH`] (otherwise HTTP 404) and the client
+/// must offer the [`SYNC_PROTOCOL`] subprotocol (otherwise HTTP 400). Messages
+/// are capped at [`MAX_MESSAGE_BYTES`], and the upgrade must finish within
+/// [`FIRST_FRAME_TIMEOUT`].
+///
+/// This helper makes no access decision: the caller owns its connection cap,
+/// TLS, the timeouts after the upgrade and authentication, as [`HubServer`] does.
 #[allow(clippy::result_large_err)]
-async fn accept_sync_socket<S>(stream: S) -> Result<WebSocketTransport<S>, SyncError>
+pub async fn accept_sync_socket<S>(stream: S) -> Result<WebSocketTransport<S>, SyncError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -904,152 +906,21 @@ where
     Ok(WebSocketTransport { socket })
 }
 
-/// Maximum concurrent workspace-creation connections.
-pub const MAX_TENANT_CONNECTIONS: usize = 64;
-
-/// A multi-tenant creation endpoint: it accepts `workspace_create` only.
-///
-/// After creation the deployment serves the workspace with a normal
-/// [`HubServer`] opened from [`TenantManager::open_hub`]. This endpoint never
-/// accepts member frames and holds no workspace key.
-pub struct TenantServer {
-    manager: Arc<TenantManager>,
-    slots: Arc<Semaphore>,
-}
-
-impl std::fmt::Debug for TenantServer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("TenantServer(..)")
-    }
-}
-
-impl TenantServer {
-    /// Wrap a tenant manager with a connection cap.
-    pub fn new(manager: Arc<TenantManager>) -> Arc<Self> {
-        Arc::new(Self {
-            manager,
-            slots: Arc::new(Semaphore::new(MAX_TENANT_CONNECTIONS)),
-        })
-    }
-
-    /// Serve plaintext connections (tests and loopback deployments). A listener
-    /// that is not on a loopback address is refused (CH-11); use `serve_tls`.
-    pub async fn serve(self: Arc<Self>, listener: TcpListener) -> io::Result<()> {
-        require_plaintext_loopback(&listener)?;
-        let mut tasks = tokio::task::JoinSet::new();
-        loop {
-            let accepted = tokio::select! {
-                accepted = listener.accept() => accepted,
-                Some(_) = tasks.join_next(), if !tasks.is_empty() => continue,
-            };
-            let (stream, _peer) = accepted?;
-            let Ok(permit) = Arc::clone(&self.slots).acquire_owned().await else {
-                break;
-            };
-            let server = Arc::clone(&self);
-            tasks.spawn(async move {
-                let _ = server.connection(stream).await;
-                drop(permit);
-            });
-        }
-        Ok(())
-    }
-
-    /// Serve TLS connections with the given rustls server configuration.
-    pub async fn serve_tls(
-        self: Arc<Self>,
-        listener: TcpListener,
-        tls: Arc<rustls::ServerConfig>,
-    ) -> io::Result<()> {
-        let acceptor = TlsAcceptor::from(tls);
-        let mut tasks = tokio::task::JoinSet::new();
-        loop {
-            let accepted = tokio::select! {
-                accepted = listener.accept() => accepted,
-                Some(_) = tasks.join_next(), if !tasks.is_empty() => continue,
-            };
-            let (stream, _peer) = accepted?;
-            let Ok(permit) = Arc::clone(&self.slots).acquire_owned().await else {
-                break;
-            };
-            let server = Arc::clone(&self);
-            let acceptor = acceptor.clone();
-            tasks.spawn(async move {
-                let upgraded =
-                    tokio::time::timeout(FIRST_FRAME_TIMEOUT, acceptor.accept(stream)).await;
-                if let Ok(Ok(stream)) = upgraded {
-                    let _ = server.connection(stream).await;
-                }
-                drop(permit);
-            });
-        }
-        Ok(())
-    }
-
-    async fn connection<S>(&self, stream: S) -> Result<(), SyncError>
-    where
-        S: AsyncRead + AsyncWrite + Unpin,
-    {
-        let mut transport = accept_sync_socket(stream).await?;
-        let nonce: [u8; 32] = crate::ids::random_key();
-        transport.send(&Frame::Challenge { nonce }).await?;
-        let first = tokio::time::timeout(FIRST_FRAME_TIMEOUT, transport.recv())
-            .await
-            .map_err(|_| SyncError::connection("first frame timed out"))??;
-        let Some(Frame::WorkspaceCreate {
-            workspace,
-            record,
-            record_sig,
-            proof,
-            ticket,
-        }) = first
-        else {
-            let error = SyncError::Auth(
-                "a multi-tenant hub only accepts workspace_create before authentication"
-                    .to_string(),
-            );
-            let _ = transport
-                .send(&Frame::Error {
-                    code: error_code(&error),
-                    message: error.to_string(),
-                })
-                .await;
-            return Err(error);
-        };
-        let creation = WorkspaceCreation {
-            workspace,
-            record,
-            record_sig,
-            proof,
-            ticket,
-        };
-        match self.manager.create_workspace(creation, &nonce) {
-            Ok(created) => {
-                transport
-                    .send(&Frame::WorkspaceCreated {
-                        workspace: created.workspace,
-                    })
-                    .await?;
-                Ok(())
-            }
-            Err(error) => {
-                let _ = transport
-                    .send(&Frame::Error {
-                        code: error_code(&error),
-                        message: error.to_string(),
-                    })
-                    .await;
-                Err(error)
-            }
-        }
-    }
-}
-
 fn http_error(status: StatusCode, message: &str) -> ErrorResponse {
     Response::builder()
         .status(status)
         .body(Some(message.to_string()))
         .expect("valid error response")
+}
+
+/// The `error` frame for a [`SyncError`], with its wire code (`E_AUTH`,
+/// `E_INVALID`, `E_STORE`, `E_CONNECTION`, `E_UNSUPPORTED`, `E_CRYPTO` or
+/// `E_INSECURE_CHANNEL`) and the error's message.
+pub fn error_frame(error: &SyncError) -> Frame {
+    Frame::Error {
+        code: error_code(error),
+        message: error.to_string(),
+    }
 }
 
 fn error_code(error: &SyncError) -> String {
@@ -1114,9 +985,13 @@ async fn bind_checked(address: &str, tls_configured: bool) -> io::Result<TcpList
     TcpListener::bind(address).await
 }
 
-/// A plaintext listener must be on a loopback address; checked again at serve
-/// time so that a listener bound by other code cannot carry plaintext remotely.
-fn require_plaintext_loopback(listener: &TcpListener) -> io::Result<()> {
+/// Refuse a plaintext listener that is not on a loopback address.
+///
+/// The `serve` functions run this again at serve time so that a listener bound
+/// by other code cannot carry plaintext remotely; an endpoint built on
+/// [`accept_sync_socket`] calls it before serving plaintext. The error carries
+/// the registry code `E_INSECURE_CHANNEL`.
+pub fn check_plaintext_listener(listener: &TcpListener) -> io::Result<()> {
     let address = listener.local_addr()?;
     EndpointPolicy::check_bind(address, false).map_err(channel_io_error)
 }

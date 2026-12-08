@@ -1,15 +1,26 @@
 #!/usr/bin/env python3
-"""Check vendored GTK/GLib diagnostics without native GTK libraries or devices.
+"""Check the vendored crates.
 
-Copies preserve production dependencies. Upstream native integration dev-deps are
-omitted only in temporary host-unit-test copies; this is not a Linux GTK build.
+1. Every copy in vendor/ is the verified crates.io archive plus its exact patch: the archive
+   in the local Cargo registry cache must have the SHA-256 recorded in provenance.json, and
+   that archive with vendor/patches/<package>.patch applied must have the same files with the
+   same content as the copy (file modes and empty directories are not compared).
+   Reviewed pins recorded in provenance.json must match Cargo.lock.
+2. Vendored GTK/GLib diagnostics, without native GTK libraries or devices. Copies preserve
+   production dependencies. Upstream native integration dev-deps are omitted only in temporary
+   host-unit-test copies; this is not a Linux GTK build.
+
+`--copies-only` runs step 1 alone (no cargo build).
 """
 from pathlib import Path
+import hashlib
 import os
 import json
 import re
 import shutil
 import subprocess
+import sys
+import tarfile
 import tempfile
 import tomllib
 
@@ -59,7 +70,65 @@ def lock_production_dependencies(directory):
                 raise RuntimeError(f'Test resolution differs from production lock: {identity[:2]}')
 
 
+def registry_archive(package):
+    cargo_home = Path(os.environ.get('CARGO_HOME', Path.home() / '.cargo'))
+    found = sorted((cargo_home / 'registry' / 'cache').glob(f'*/{package}.crate'))
+    return found[0] if found else None
+
+
+def tree_bytes(root):
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob('*'))
+        if path.is_file() and not path.is_symlink()
+    }
+
+
+def check_copies():
+    lock = tomllib.loads((ROOT / 'Cargo.lock').read_text())['package']
+    for entry in json.loads((ROOT / 'vendor' / 'provenance.json').read_text()):
+        package = entry['package']
+        archive = registry_archive(package)
+        if archive is None:
+            # Cargo never fetches the archive of a patched crate. A copy marked "required" must
+            # be checkable here (the archive is fetched once, by hand, when the copy is made);
+            # the others are checked whenever their archive is in the cache.
+            if entry.get('archive_check') == 'required':
+                name, version = package.rsplit('-', 1)
+                raise RuntimeError(
+                    f'{package}.crate is not in the Cargo registry cache. Fetch it once with\n'
+                    f'  curl -fsSL https://static.crates.io/crates/{name}/{package}.crate '
+                    f'-o "${{CARGO_HOME:-$HOME/.cargo}}/registry/cache/index.crates.io-1949cf8c6b5b557f/{package}.crate"\n'
+                    'and run this check again: it verifies the SHA-256 in vendor/provenance.json.')
+            print(f'{package}: archive not in the local registry cache; copy check skipped', flush=True)
+            continue
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if digest != entry['sha256']:
+            raise RuntimeError(f'{package}: registry archive SHA-256 {digest} differs from provenance.json')
+        with tempfile.TemporaryDirectory(prefix='reyin-vendor-copy-') as scratch:
+            with tarfile.open(archive, 'r:gz') as tar:
+                tar.extractall(scratch, filter='data')
+            upstream = Path(scratch) / package
+            patch = ROOT / 'vendor' / 'patches' / f'{package}.patch'
+            result = subprocess.run(['patch', '-s', '-p1', '-d', str(upstream), '-i', str(patch)],
+                                    text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            if result.returncode:
+                raise RuntimeError(f'{package}: the patch does not apply to the archive:\n{result.stdout}')
+            want, have = tree_bytes(upstream), tree_bytes(ROOT / 'vendor' / package)
+            if want != have:
+                differ = sorted(set(want) ^ set(have)) + sorted(k for k in set(want) & set(have) if want[k] != have[k])
+                raise RuntimeError(f'{package}: the copy is not archive + patch: {differ[:10]}')
+        for pin in entry.get('reviewed_pins', []):
+            locked = [p for p in lock if p['name'] == pin['package'] and p['version'] == pin['version']]
+            if len(locked) != 1 or locked[0].get('checksum') != pin['checksum']:
+                raise RuntimeError(f'{package}: reviewed pin {pin["package"]} {pin["version"]} is not in Cargo.lock with its checksum')
+        print(f'{package}: archive SHA-256 verified; copy = archive + patch', flush=True)
+
+
 def main():
+    check_copies()
+    if '--copies-only' in sys.argv[1:]:
+        return
     print('Pinned toolchain: ' + TOOLCHAIN, flush=True)
     os.environ.setdefault('CARGO_TARGET_DIR', str(ROOT / 'target' / 'vendor-checks'))
     with tempfile.TemporaryDirectory(prefix='reyin-vendor-diagnostics-') as scratch:

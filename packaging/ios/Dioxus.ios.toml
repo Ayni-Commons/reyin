@@ -1,0 +1,34 @@
+# The iOS app settings `dx` reads when `build.sh` builds the editor for the simulator.
+#
+# This is not `crates/reyin-editor-ui/Dioxus.toml`: checkouts keep their own, uncommitted copy of
+# that file for the desktop bundle, and a committed one would replace it. `build.sh` puts this
+# file in that place for the length of one build and restores the other afterwards.
+#
+# The identifier is a development-only placeholder; the release identifier is the maintainer's
+# choice and replaces it here, in one place, before any distribution.
+
+[application]
+name = "Reyin"
+
+[bundle]
+identifier = "net.reyin.dev.editor"
+publisher = "Reyin"
+
+[ios]
+identifier = "net.reyin.dev.editor"
+deployment_target = "17.0"
+
+[ios.plist]
+CFBundleDisplayName = "Reyin"
+# One window scene and the scene life cycle: apps built with the iOS 27 SDK are stopped at launch
+# without it.
+UIApplicationSceneManifest = { UIApplicationSupportsMultipleScenes = false, UISceneConfigurations = { UIWindowSceneSessionRoleApplication = [{ UISceneConfigurationName = "Default Configuration" }] } }
+# The launch screen key makes the app use the whole screen.
+UILaunchScreen = {}
+# Saved labels go to Documents, which the Files app shows.
+UIFileSharingEnabled = true
+LSSupportsOpeningDocumentsInPlace = true
+# Shown the first time the app reaches a printer or print server on the local network.
+NSLocalNetworkUsageDescription = "Reyin connects to label printers and print servers on your network to print your labels."
+# No URL types, document types, user activity types or associated domains: other apps cannot
+# hand the app anything (adding one needs a security review).

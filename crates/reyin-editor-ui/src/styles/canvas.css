@@ -126,6 +126,12 @@
    Bold is a stroke and italic a slant on each word: neither changes how wide the
    text is, so the caret does not drift. */
 .canvas-text-mirror { position:absolute; inset:0; width:100%; height:100%; box-sizing:border-box; z-index:2; margin:0; padding:2px; border:2px solid transparent; border-radius:2px; overflow:hidden; visibility:hidden; pointer-events:none; user-select:none; white-space:pre-wrap; overflow-wrap:break-word; color:var(--canvas-ink); background:var(--canvas-surface); font:400 var(--text-body)/1.15 var(--font-ui); }
+/* Touch: the typing box starts at the touch input size, because iOS Safari zooms the page when a box
+   under 16 px takes focus and focus happens before the script sets the label's own size on the box
+   and on the layer behind it (both inline, and both still the same size as each other). */
+@media (pointer:coarse) {
+  .canvas-text-edit-input, .canvas-text-mirror { font-size:var(--text-input-touch); }
+}
 .canvas-text-mirror.invert { color:var(--canvas-surface); background:var(--canvas-ink); }
 .canvas-text-editor.styled .canvas-text-mirror { visibility:visible; }
 .canvas-text-editor.styled .canvas-text-edit-input { color:transparent; background:transparent; caret-color:var(--canvas-ink); }

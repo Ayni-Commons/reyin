@@ -127,6 +127,20 @@ pub(crate) fn true_size_mm(width_um: i32, length_um: i32, image: Option<(u32, u3
     (width, width * f64::from(ih) / f64::from(iw))
 }
 
+/// The CSS `image-rendering` for the label image drawn `css_width` pixels wide.
+///
+/// Nearest-neighbour (`pixelated`) is right only while every printer dot gets at least one
+/// pixel. At real size a 203 or 300 dpi raster is drawn at about 96 dpi, so it is shrunk by two
+/// or three, and nearest-neighbour then keeps one dot row in two or three and drops the rest:
+/// a thin text stroke can vanish. Shrinking uses the smooth filter, which averages every row.
+pub(crate) fn image_rendering(image_width_px: u32, css_width: f64) -> &'static str {
+    if f64::from(image_width_px) <= css_width {
+        "pixelated"
+    } else {
+        "auto"
+    }
+}
+
 /// What the QR module readout says about one symbol.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ModuleReadout {

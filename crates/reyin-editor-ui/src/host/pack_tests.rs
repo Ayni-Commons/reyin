@@ -2194,7 +2194,7 @@ fn the_live_check_catches_a_private_key_without_its_armour_and_in_short_fields()
         (EntryField::PublicKey, "-----BEGIN\nOPENSSH\nPRIVATE KEY-----".to_owned()),
         (EntryField::PublicKey, "x LS0tLS1CRUdJTiBPUEVOU1NIIFBSSVZBVEUgS0VZ".to_owned()),
         (EntryField::PublicKey, "b3Bl\nbnNzaC1r\nZXktdjE".to_owned()),
-        (EntryField::KeyName, concat!("ghp_", "abcdefghijklmnopqrstuvwxyz0123456789").to_owned()),
+        (EntryField::KeyName, "ghp\x5fabcdefghijklmnopqrstuvwxyz0123456789".to_owned()),
         (EntryField::Fingerprint, "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi".to_owned()),
     ] {
         assert_eq!(

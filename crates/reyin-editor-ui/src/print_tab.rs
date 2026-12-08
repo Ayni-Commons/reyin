@@ -7,7 +7,10 @@ use reyin_editor_core::Editor;
 use reyin_editor_core::store::{PrinterPreset, UserLibrary};
 use reyin_model::units::Um;
 
-use crate::print::discovery::{PrinterPicker, choice_ready, printer_display, profile_ranges};
+use crate::print::discovery::{
+    PrinterPicker, choice_ready, listing_revision, printer_display, printer_display_stored,
+    profile_ranges,
+};
 use crate::print::one::{self, AreaCheck, PrintInputs, PrinterFacts, SettingField};
 use crate::print::options::{self, choice_is_bluetooth};
 use crate::print::prefs;
@@ -204,7 +207,8 @@ pub(crate) fn queue_job(
     reyin_editor_core::queue::NewJob {
         name: document.name.clone(),
         printer: choice.to_string(),
-        printer_name: selected_printer(choice),
+        // Stored with the job: a print server is named by its address, never by a fetched name.
+        printer_name: printer_display_stored(choice),
         width_um: rendered.width_um,
         // The picture carries 0 for continuous stock; the queue says "no length".
         length_um: (rendered.length_um > 0).then_some(rendered.length_um),
@@ -446,6 +450,7 @@ pub(crate) fn PrintFooter(
                 div { class: "print-foot-left", {children} }
                 button {
                     id: "print-primary-action",
+                    "data-testid": "print-send",
                     class: "primary print-go",
                     r#type: "button",
                     disabled: blocked,
@@ -514,6 +519,8 @@ pub fn PrintTab(
     // picker itself announces discovery and profile changes.
     use_effect(move || {
         let chosen = choice();
+        // A print server's printer name can arrive after the choice was made.
+        let _ = listing_revision();
         live.set(if chosen.is_empty() {
             "No printer selected.".to_string()
         } else {
@@ -551,7 +558,12 @@ pub fn PrintTab(
     });
 
     // Drawn only while this screen is showing, and only when the label changes.
-    let label_memo = use_memo(move || active().then(|| render(&editor.read(), printer_dpi())));
+    let label_memo = use_memo(move || {
+        // Capture mode counts the render as pending work until its frame is committed.
+        #[cfg(not(feature = "desktop"))]
+        let _pending = crate::capture::pending_through_frame();
+        active().then(|| render(&editor.read(), printer_dpi()))
+    });
     let label = label_memo().unwrap_or_else(|| Err("Drawing…".to_string()));
     let checks_memo = use_memo(move || {
         if !active() {
@@ -586,6 +598,8 @@ pub fn PrintTab(
     let settings_summary = options::summary_for(support, options_draft.read().sent_adjust(support));
     let bluetooth = cfg!(feature = "desktop") && choice_is_bluetooth(&chosen_now);
     let printing = status().is_busy();
+    // Drawn again when a print server's printer name arrives (`print::server_printer`).
+    let _ = listing_revision();
     let printer_name = selected_printer(&chosen_now);
     let state = one::printer_state(PrinterFacts {
         // A chosen printer whose profile was removed is still "chosen" for the
@@ -1043,6 +1057,7 @@ pub fn PrintTab(
                     span { class: "field-label", id: "print-printer-label", "Printer" }
                     button {
                         id: "print-printer-select",
+                        "data-testid": "print-printer",
                         class: "printer-select",
                         r#type: "button",
                         disabled: printing,
@@ -1470,6 +1485,11 @@ pub(crate) fn LabelPreview(
     );
     let w = realsize::mm_to_px(width_mm, scale);
     let h = realsize::mm_to_px(length_mm, scale);
+    let rendering = realsize::image_rendering(
+        realsize::png_size(&rendered.png).map_or(0, |(iw, _)| iw),
+        // The drawn width is the zoomed shell's, which the caller's `scale` may exceed.
+        w * f64::from(crate::view_scale::UI_SCALE().max(1)) / 100.0,
+    );
     let ticks = realsize::ruler_ticks(width_mm);
     let (top, right) = (
         realsize::mm_to_px(guard.top, scale),
@@ -1483,7 +1503,7 @@ pub(crate) fn LabelPreview(
         div { class: "real-scroll", tabindex: "0", role: "group", "aria-label": "{group_label}",
             div { class: "real-size", style: "width:{w}px",
                 div { class: "real-label", style: "width:{w}px;height:{h}px;background:{paper_bg}",
-                    img { class: "real-img", alt: "{alt}", src: "{src}", style: "{ink_css}" }
+                    img { class: "real-img", alt: "{alt}", src: "{src}", style: "image-rendering:{rendering};{ink_css}" }
                     if !bare {
                         div { class: "real-guard", "aria-hidden": "true", style: "top:{top}px;right:{right}px;bottom:{bottom}px;left:{left}px" }
                     }
@@ -1527,7 +1547,8 @@ fn make_printer_preset(
     }
     let size = &editor.document().media.size;
     let name = name.trim();
-    let shown = printer_display(choice);
+    // Stored with the setup: a print server is named by its address, never by a fetched name.
+    let shown = printer_display_stored(choice);
     Some(PrinterPreset {
         name: if name.is_empty() {
             shown.clone()
@@ -1724,6 +1745,70 @@ pub(crate) fn PrinterSetupView(on_close: EventHandler<()>) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rows of the printed raster that hold ink.
+    fn inked_rows(png: &[u8]) -> Vec<bool> {
+        let img = image::load_from_memory(png).expect("png").to_luma8();
+        (0..img.height())
+            .map(|y| (0..img.width()).any(|x| img.get_pixel(x, y)[0] < 128))
+            .collect()
+    }
+
+    #[test]
+    fn the_real_size_preview_keeps_every_dot_row_of_small_text() {
+        // The library's printed raster of a small-text label at 203 dpi, drawn at real size at
+        // 100%: the browser shrinks it, so nearest-neighbour would sample only some dot rows.
+        let mut ed = Editor::new(crate::test_label_document(50_000, 30_000));
+        crate::palette::add(&mut ed, crate::palette::Kind::Text).expect("add text");
+        let rendered = render(&ed, Some(203)).expect("renders");
+        let (iw, ih) = realsize::png_size(&rendered.png).expect("png size");
+        let (wmm, lmm) =
+            realsize::true_size_mm(rendered.width_um, rendered.length_um, Some((iw, ih)));
+        let css_w = realsize::mm_to_px(wmm, 100);
+        let css_h = realsize::mm_to_px(lmm, 100).round() as u32;
+        let rows = inked_rows(&rendered.png);
+        let inked = rows.iter().filter(|r| **r).count();
+        assert!(inked > 0, "the label has ink");
+        // What `pixelated` shows: one source row per screen row.
+        let sampled: std::collections::BTreeSet<usize> = (0..css_h)
+            .map(|y| ((f64::from(y) + 0.5) * f64::from(ih) / f64::from(css_h)) as usize)
+            .filter(|y| rows.get(*y).copied().unwrap_or(false))
+            .collect();
+        assert!(sampled.len() < inked, "nearest-neighbour drops inked rows");
+        // The preview therefore shrinks with the smooth filter, which averages every row.
+        assert_eq!(realsize::image_rendering(iw, css_w), "auto");
+        // Enlarged (one dot per pixel or more), it stays crisp.
+        assert_eq!(
+            realsize::image_rendering(iw, f64::from(iw) * 2.0),
+            "pixelated"
+        );
+    }
+
+    #[test]
+    fn the_real_size_image_is_drawn_smooth_at_100_percent() {
+        #[component]
+        fn Probe() -> Element {
+            let mut ed = Editor::new(crate::test_label_document(50_000, 30_000));
+            crate::palette::add(&mut ed, crate::palette::Kind::Text).expect("add text");
+            let rendered = render(&ed, Some(203)).expect("renders");
+            let guard = realsize::Guard {
+                top: 3.0,
+                right: 3.0,
+                bottom: 3.0,
+                left: 3.0,
+            };
+            rsx! { LabelPreview { rendered, alt: "label".to_string(), guard, scale: 100 } }
+        }
+        let mut dom = dioxus::prelude::VirtualDom::new(Probe);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(
+            html.contains("image-rendering:auto"),
+            "{}",
+            &html[..html.len().min(400)]
+        );
+        assert!(!html.contains("image-rendering:pixelated"));
+    }
 
     #[test]
     fn a_setup_draft_commits_only_when_it_names_a_printer() {
@@ -2294,6 +2379,36 @@ mod tests {
             !check.contains("unwrap_or(false)"),
             "an error must not read as 'not sending'"
         );
+    }
+
+    /// A print server's listed name is shown but never stored: the queued job and the saved
+    /// setup name the server by its address.
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn a_fetched_printer_name_never_reaches_a_stored_job_or_setup() {
+        use crate::print::server_printer;
+        let editor = Editor::new(crate::test_label_document(50_000, 30_000));
+        let rendered = render(&editor, Some(203)).expect("renders");
+        server_printer::clear();
+        server_printer::publish("http://127.0.0.1:8632/print", "Zebra ZD421");
+        assert_eq!(
+            selected_printer("127.0.0.1:8632"),
+            "Zebra ZD421 (print server)",
+            "shown"
+        );
+        let job = queue_job(
+            &editor,
+            None,
+            "127.0.0.1:8632",
+            1,
+            Adjust::default(),
+            rendered,
+        );
+        assert_eq!(job.printer_name, "Print server (127.0.0.1:8632)");
+        let preset = make_printer_preset("", "127.0.0.1:8632", &editor, "0").expect("preset");
+        assert_eq!(preset.printer_name, "Print server (127.0.0.1:8632)");
+        assert_eq!(preset.name, "Print server (127.0.0.1:8632)");
+        server_printer::clear();
     }
 
     #[test]

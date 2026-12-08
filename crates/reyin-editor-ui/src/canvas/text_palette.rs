@@ -553,6 +553,7 @@ pub(super) fn TextPalette(
             id: "canvas-text-palette", class: "canvas-text-palette",
             role: "group", "aria-label": "Text formatting",
             onmousedown: move |event| event.stop_propagation(),
+            onpointerdown: move |event| event.stop_propagation(),
             ondoubleclick: move |event| event.stop_propagation(),
             div { class: "text-palette-row",
                 select {

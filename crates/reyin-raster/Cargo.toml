@@ -1,6 +1,7 @@
 [package]
 name = "reyin-raster"
 description = "Packed 1-bit raster payloads for the Reyin connector."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

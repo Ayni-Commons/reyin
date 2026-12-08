@@ -3,13 +3,13 @@
 Print labels from Node.js (and Electron) on Linux, macOS and Windows through the
 Reyin engine, with the `reyin` CLI bundled in the same package.
 
-This package is built from [reyin-core](https://github.com/Ayni-Commons/reyin).
+This package is built from the [reyin](https://github.com/Ayni-Commons/reyin) repository.
 It is **not published to npm yet**; build and pack it locally as shown below.
 
 ## Install (local build)
 
 Requires Node.js 18.20+ and a Rust toolchain (the workspace pins 1.99.1 via
-`rust-toolchain.toml`). From a checkout of reyin-core:
+`rust-toolchain.toml`). From a checkout of reyin:
 
     cd bindings/node
     npm install
@@ -162,4 +162,4 @@ Supported targets: `darwin-arm64`, `linux-x64-gnu`, `linux-arm64-gnu`,
     npm run test:package
 
 The simulator is used everywhere; no physical printer is required. Hardware
-behaviour is verified separately in reyin-core's interop record.
+behaviour is verified separately in the reyin interop record.

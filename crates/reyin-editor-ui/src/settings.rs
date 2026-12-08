@@ -45,6 +45,7 @@ pub(crate) enum Section {
     General,
     Appearance,
     Editing,
+    Layout,
     Language,
     Printers,
     Data,
@@ -53,10 +54,11 @@ pub(crate) enum Section {
 
 impl Section {
     /// Every section, in the order of the list.
-    pub(crate) const ALL: [Section; 7] = [
+    pub(crate) const ALL: [Section; 8] = [
         Section::General,
         Section::Appearance,
         Section::Editing,
+        Section::Layout,
         Section::Language,
         Section::Printers,
         Section::Data,
@@ -69,6 +71,7 @@ impl Section {
             Section::General => "General",
             Section::Appearance => "Appearance",
             Section::Editing => "Editing",
+            Section::Layout => "Layout",
             Section::Language => "Language",
             Section::Printers => "Printers",
             Section::Data => "Data",
@@ -82,6 +85,7 @@ impl Section {
             Section::General => "settings-nav-general",
             Section::Appearance => "settings-nav-appearance",
             Section::Editing => "settings-nav-editing",
+            Section::Layout => "settings-nav-layout",
             Section::Language => "settings-nav-language",
             Section::Printers => "settings-nav-printers",
             Section::Data => "settings-nav-data",
@@ -233,10 +237,9 @@ fn ThemeOption(choice: ThemeChoice, current: ThemeChoice) -> Element {
     }
 }
 
-/// General: what the app does when it starts, and the workspace layout.
+/// General: what the app does when it starts. The workspace layout is in Layout.
 #[component]
 fn GeneralPane(editor: Signal<Editor>) -> Element {
-    let mut layout_reset = use_signal(|| false);
     let remember = crate::REMEMBER_LABEL();
     let remembered = crate::remembered_label_text();
     rsx! {
@@ -262,23 +265,6 @@ fn GeneralPane(editor: Signal<Editor>) -> Element {
         }
         if let Some(size) = remembered {
             p { id: "settings-remembered-size", class: "field-hint", role: "status", "Remembered size: {size}" }
-        }
-        div { class: "settings-action",
-            button {
-                id: "settings-reset-layout",
-                r#type: "button",
-                onclick: move |_| {
-                    crate::menu_bar::reset_layout();
-                    layout_reset.set(true);
-                },
-                "Reset the workspace layout"
-            }
-            p { class: "field-hint", "Closes the side panels and expands every group in the side panels. Your settings stay as they are." }
-            p { class: "field-hint", role: "status",
-                if layout_reset() {
-                    "The workspace layout was reset."
-                }
-            }
         }
     }
 }
@@ -565,6 +551,7 @@ pub(crate) fn SettingsDialog(editor: Signal<Editor>) -> Element {
                             Section::General => rsx! { GeneralPane { editor } },
                             Section::Appearance => rsx! { AppearancePane {} },
                             Section::Editing => rsx! { EditingPane {} },
+                            Section::Layout => rsx! { crate::settings_layout::LayoutPane {} },
                             Section::Language => rsx! { LanguagePane {} },
                             Section::Printers => rsx! { crate::settings_printers::PrintersPane {} },
                             Section::Data => rsx! {
@@ -850,7 +837,7 @@ mod tests {
                 "{section:?}: {html}"
             );
         }
-        assert_eq!(html.matches("class=\"settings-nav-item\"").count(), 7);
+        assert_eq!(html.matches("class=\"settings-nav-item\"").count(), 8);
         assert!(html.contains(">Done</button>"), "{html}");
         assert!(html.contains(">Reset all settings</button>"), "{html}");
     }
@@ -868,17 +855,50 @@ mod tests {
     }
 
     #[test]
-    fn general_has_the_startup_choices_and_the_layout_reset() {
+    fn general_has_the_startup_choices_and_layout_has_the_layout_reset() {
         let html = rendered(|| open_settings_at(Section::General));
-        let pane = pane(&html);
-        assert!(pane.contains(">General</h3>"), "{pane}");
-        assert!(pane.contains("Show Welcome at startup"), "{pane}");
-        assert!(pane.contains("settings-show-welcome"), "{pane}");
-        assert!(pane.contains("Open Element Properties and Layers by default"));
-        assert!(pane.contains("settings-panels-default"), "{pane}");
-        assert!(pane.contains("id=\"settings-reset-layout\""), "{pane}");
-        assert!(pane.contains("Reset the workspace layout"), "{pane}");
-        assert!(!pane.contains("The workspace layout was reset."), "{pane}");
+        let general = pane(&html);
+        assert!(general.contains(">General</h3>"), "{general}");
+        assert!(general.contains("Show Welcome at startup"), "{general}");
+        assert!(general.contains("settings-show-welcome"), "{general}");
+        assert!(general.contains("Open Element Properties and Layers by default"));
+        assert!(general.contains("settings-panels-default"), "{general}");
+        assert!(
+            !general.contains("id=\"settings-reset-layout\""),
+            "{general}"
+        );
+        let html = rendered(|| open_settings_at(Section::Layout));
+        let layout = pane(&html);
+        assert!(layout.contains(">Layout</h3>"), "{layout}");
+        assert!(layout.contains("id=\"settings-reset-layout\""), "{layout}");
+        assert!(layout.contains("Reset the workspace layout"), "{layout}");
+        assert!(
+            !layout.contains("The workspace layout was reset."),
+            "{layout}"
+        );
+        // A checkbox per optional toolbar item and one for compact mode; the
+        // core controls have none.
+        for item in crate::toolbar_layout::Item::ALL {
+            assert!(
+                layout.contains(&format!("settings-toolbar-{}", item.id())),
+                "{item:?}: {layout}"
+            );
+        }
+        assert!(layout.contains("settings-toolbar-compact"), "{layout}");
+        for core in [
+            "settings-toolbar-print\"",
+            "settings-toolbar-settings",
+            "settings-toolbar-paper",
+        ] {
+            assert!(!layout.contains(core), "{core}");
+        }
+        // The rail order: move buttons for every tile, and a reset.
+        assert!(
+            layout.contains("aria-label=\"Move Templates up\""),
+            "{layout}"
+        );
+        assert!(layout.contains("id=\"settings-rail-reset\""), "{layout}");
+        assert!(layout.contains("id=\"settings-rail-status\""), "{layout}");
     }
 
     #[test]

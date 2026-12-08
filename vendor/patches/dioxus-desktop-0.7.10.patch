@@ -1,0 +1,63 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -191,13 +191,6 @@
+ version = "2.6"
+ features = ["const-generics"]
+ 
+-[dependencies.tao]
+-version = "0.34.0"
+-features = [
+-    "rwh_05",
+-    "rwh_05",
+-]
+-
+ [dependencies.thiserror]
+ version = "2.0.12"
+ 
+@@ -265,7 +258,18 @@
+ [target.'cfg(target_os = "android")'.dependencies.tungstenite]
+ version = "0.28.0"
+ features = ["rustls"]
++
++[target.'cfg(not(target_os = "ios"))'.dependencies.tao]
++version = "0.34.0"
++features = [
++    "rwh_05",
++    "rwh_05",
++]
+ 
++[target.'cfg(target_os = "ios")'.dependencies.tao]
++version = "0.37.1"
++features = ["rwh_05"]
++
+ [target.'cfg(target_os = "ios")'.dependencies.objc]
+ version = "0.2.7"
+ 
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -276,6 +276,10 @@
+         if let Some(temp) = msg.params().as_object() {
+             if temp.contains_key("href") {
+                 if let Some(href) = temp.get("href").and_then(|v| v.as_str()) {
++                    // Reyin: on iOS and Android the page may not open the system browser.
++                    #[cfg(any(target_os = "ios", target_os = "android"))]
++                    let _ = href;
++                    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                     if let Err(err) = webbrowser::open(href) {
+                         tracing::error!("Failed to open URL: {}", err);
+                     }
+--- a/src/webview.rs
++++ b/src/webview.rs
+@@ -383,7 +383,11 @@
+                     || var.starts_with("https://")
+                     || var.starts_with("mailto:")
+                 {
+-                    _ = webbrowser::open(&var);
++                    // Reyin: on iOS and Android the page may not open the system browser.
++                    #[cfg(not(any(target_os = "ios", target_os = "android")))]
++                    {
++                        _ = webbrowser::open(&var);
++                    }
+                     return false;
+                 }
+ 

@@ -95,7 +95,7 @@
       "rotation": 0,
       "locked": false,
       "hidden": false,
-      "printIf": "promo",
+      "printIf": null,
       "text": "PROMO",
       "font": null,
       "sizePt": 9.0,

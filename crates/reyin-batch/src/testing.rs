@@ -147,6 +147,7 @@ struct Core {
     copies_seen: BTreeMap<u32, u32>,
     records_available: bool,
     resumes: Vec<(u32, ResumeFrom)>,
+    reject_resume: Option<ErrorCode>,
     lookup_fails: u32,
     ack_lost: u32,
     next_id: u128,
@@ -173,6 +174,7 @@ impl SimCore {
                 copies_seen: BTreeMap::new(),
                 records_available: true,
                 resumes: Vec::new(),
+                reject_resume: None,
                 lookup_fails: 0,
                 ack_lost: 0,
                 next_id: 1,
@@ -368,6 +370,12 @@ impl SimCore {
         lock(&self.core).resumes.clone()
     }
 
+    /// Make every later `resume_job` fail with `code` (the printer is not ready, say); the job
+    /// stays paused.
+    pub fn reject_resumes(&self, code: ErrorCode) {
+        lock(&self.core).reject_resume = Some(code);
+    }
+
     /// Make the next `n` submissions fail with `code` (no job is created).
     pub fn reject_next_submits(&self, n: usize, code: ErrorCode) {
         lock(&self.core).reject.extend(std::iter::repeat_n(code, n));
@@ -524,6 +532,9 @@ impl RunnerHost for SimCore {
         {
             let mut c = lock(&self.core);
             let c = &mut *c;
+            if let Some(code) = c.reject_resume {
+                return Err(Error::new(code, "core refused the resume"));
+            }
             let j = c
                 .jobs
                 .iter_mut()
@@ -532,7 +543,12 @@ impl RunnerHost for SimCore {
             if j.state != JobState::Paused
                 || !matches!(
                     j.pause,
-                    Some(PauseReason::NeedsUser { .. } | PauseReason::HostRestarted)
+                    Some(
+                        PauseReason::NeedsUser { .. }
+                            | PauseReason::HostRestarted
+                            | PauseReason::Printer { .. }
+                            | PauseReason::Offline
+                    )
                 )
             {
                 return Err(Error::new(ErrorCode::EJobNotFound, "the job is not paused"));

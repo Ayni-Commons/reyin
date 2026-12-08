@@ -3,10 +3,9 @@ description: >-
   Data classes for the Reyin file formats (label documents, media profiles,
   device profiles), generated from the JSON Schemas in `schemas/` and
   serialized with json_serializable. Pure Dart, no Flutter, no native code.
-version: 0.1.0-alpha.1
+version: 0.1.0-alpha.2
 homepage: https://github.com/Ayni-Commons/reyin
 repository: https://github.com/Ayni-Commons/reyin
-publish_to: none
 
 environment:
   sdk: ^3.12.0

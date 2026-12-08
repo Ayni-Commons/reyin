@@ -178,52 +178,48 @@
 .rail-section { display: flex; flex-direction: column; gap: 2px; flex: none; }
 .rail-section + .rail-section { margin-top: auto; padding-top: var(--space-1); border-top: 1px solid var(--border-subtle); }
 .rail-section > .rail-tile { flex: none; }
-.rail-tile > .rail-tool, .rail-tile > select { width: 100%; }
-.rail-tile > select { font-size: var(--text-tick); }
-.rail-customize { width: 100%; min-width: 0; padding-inline: 1px; font-size: var(--text-tick); }
-/* A divider between two toolbar sections: a wide, invisible grip around a thin
-   line. The line thickens on hover and keyboard focus and takes the action
-   colour while it is dragged, so it is clear what moves. */
-.resize-divider { touch-action: none; user-select: none; -webkit-user-select: none; }
-.resize-divider:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.toolbar-divider { position: absolute; inset: 0 0 0 auto; width: 16px; cursor: col-resize; }
-.toolbar-divider::before {
-    content: "";
-    position: absolute;
-    inset: var(--space-1) auto var(--space-1) 50%;
-    width: 1px;
-    border-radius: 1px;
-    background: var(--border-control);
-    transition: background-color 120ms ease, width 120ms ease, margin 120ms ease;
-}
-.toolbar-divider:hover::before,
-.toolbar-divider:focus-visible::before { width: 3px; margin-left: -1px; background: var(--border-strong); }
-.toolbar-divider.dragging::before { width: 3px; margin-left: -1px; background: var(--action-primary); }
-@media (prefers-reduced-motion: reduce) {
-    .toolbar-divider::before { transition: none; }
-}
-.design-toolbar-sections,
-.design-toolbar-controls {
-    display: flex;
+.rail-tile > .rail-tool { width: 100%; }
+/* The Design toolbar is one row of controls with no section dividers. It never
+   wraps while the rail is docked: optional items that do not fit move into the More menu (decided in
+   toolbar_layout.rs), and the core controls never shrink. */
+:root:is([data-layout="wide"], [data-layout="medium"]) .design-toolbar {
+    flex-wrap: nowrap;
+    min-width: 0;
     gap: var(--space-1);
-    flex-wrap: wrap;
-    min-width: 0;
+}
+/* Only when even the core controls, Zoom and Panels cannot share one row. */
+:root:is([data-layout="wide"], [data-layout="medium"]) .design-toolbar.may-wrap { flex-wrap: wrap; }
+.design-toolbar > * { flex: none; }
+.design-toolbar > .toolbar-end { margin-inline-start: auto; }
+.design-toolbar .label-button { align-items: center; }
+.toolbar-chip {
+    display: inline-flex;
     align-items: center;
+    gap: var(--space-1);
+    max-width: 18ch;
+    min-height: 24px;
 }
-.design-toolbar-sections { flex: 1 1 100%; align-items: stretch; }
-.design-toolbar-section {
-    flex-basis: auto;
-    min-width: 0;
-    position: relative;
-    max-width: 100%;
-    padding-inline: var(--space-1) calc(16px + var(--toolbar-section-space, 25px));
-    display: grid;
-    align-content: end;
-    gap: 2px;
+.toolbar-chip > .toolbar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toolbar-more { position: relative; }
+.toolbar-more-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    min-height: 24px;
+    padding-inline: 0;
 }
-.design-toolbar-caption { color: var(--text-secondary); font-size: var(--text-tick); }
-.design-toolbar-controls > .toolbar-end { margin-left: 0; }
-.design-toolbar-controls .label-button { align-items: center; }
+.toolbar-more-menu {
+    position: absolute;
+    z-index: 91;
+    inset: calc(100% + var(--space-1)) 0 auto auto;
+    min-width: max-content;
+}
+/* Compact mode: icons only. Every button keeps its accessible name and title. */
+.design-toolbar[data-toolbar="compact"] .tool-label,
+.design-toolbar[data-toolbar="compact"] .toolbar-text,
+.design-toolbar[data-toolbar="compact"] .label-button-caption,
+.design-toolbar.short-caption .label-button-caption { display: none; }
 
 /* The desktop toolbar spans the docks so opening a panel cannot squeeze it. */
 .app:not(.web) .design-workspace {
@@ -244,16 +240,10 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-small);
 }
-.app:not(.web) .design-workspace > .canvas-toolbar,
-.app:not(.web) .design-toolbar-sections,
-.app:not(.web) .design-toolbar-controls {
+.app:not(.web) .design-workspace > .canvas-toolbar {
     flex-wrap: nowrap;
 }
-.app:not(.web) .design-toolbar-section {
-    min-width: max-content;
-}
 
-.design-toolbar-section.toolbar-output { margin-inline-start: auto; padding-inline-end: 0; }
 .design-panels-menu { position: relative; flex: none; }
 .design-panels-choices {
     position: absolute;
@@ -276,3 +266,11 @@
 @media (prefers-reduced-motion: reduce) {
     .dock-target { transition: none; }
 }
+
+/* Only when even the core controls, Zoom and Panels cannot share one row: the
+   bar may wrap (this also beats the desktop no-wrap rule above), and the
+   label size shrinks with an ellipsis before anything is cut off. */
+.app .design-workspace .canvas-toolbar.design-toolbar.may-wrap { flex-wrap: wrap; }
+.design-toolbar.may-wrap > .label-menu { flex: 0 1 auto; min-width: 0; }
+.design-toolbar.may-wrap .label-button { max-width: 100%; min-width: 0; }
+.design-toolbar.may-wrap .label-button-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

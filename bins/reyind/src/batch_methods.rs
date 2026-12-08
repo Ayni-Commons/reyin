@@ -833,6 +833,9 @@ fn plan_data(plan: BatchPlan) -> PlanData {
                 "source_line": r.source_line,
                 "kind": format!("{:?}", r.issue.kind),
                 "code": r.issue.code.as_str(),
+                "data_code": r.issue.data_code,
+                "variable": r.issue.variable,
+                "message": r.issue.message,
             })
         })
         .collect();
@@ -1002,11 +1005,15 @@ async fn start(s: Arc<State>, call: Call) -> Result<Reply, HandlerError> {
         Err(e) => return Err(e.into()),
     };
     if !data.startable {
-        return Err(
-            ApiError::assigned(-32034, "the plan has a blocking finding")
-                .with_reyin_code("E_UNSUPPORTED_OPTION")
-                .into(),
-        );
+        let none_ready = data.summary["counts"]["ready"] == 0;
+        let text = if none_ready {
+            "no row of the plan can be printed; see the invalid rows"
+        } else {
+            "the plan has a blocking finding"
+        };
+        return Err(ApiError::assigned(-32034, text)
+            .with_reyin_code("E_UNSUPPORTED_OPTION")
+            .into());
     }
     if data.invalid_count > 0 && !accept_invalid {
         return Err(ApiError::assigned(

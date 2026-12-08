@@ -502,6 +502,28 @@ async fn hostile_matrix_allow_mode_brother_ql() {
 
 // ---- the unsafe driver and the sealed local origin (BAT-62, BAT-63, BAT-78) ------------
 
+/// A plan with no printable row is refused by `start_batch`; no batch is stored.
+#[tokio::test(start_paused = true)]
+async fn a_plan_with_no_ready_row_creates_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let rig = open(dir.path(), Emulator::Zpl, PROFILE_ZPL, zpl()).await;
+    let mut recs = records(&benign(2));
+    for r in &mut recs.records {
+        r.insert("asset_id".into(), serde_json::json!("bad\u{0}"));
+    }
+    let p = plan(&rig, spec_of(recs, &rig.printer, 1, 10)).await;
+    assert_eq!(p.preview().ready, 0);
+    assert_eq!(p.preview().invalid, 2);
+    assert!(!p.preview().startable);
+    let store = CoreStore::new(&rig.manager);
+    let err = store
+        .start_batch(&p, BatchState::Running)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::EUnsupportedOption);
+    assert!(store.log().load_unfinished().await.unwrap().is_empty());
+}
+
 #[tokio::test(start_paused = true)]
 async fn unsafe_driver_blocks_plan_and_chunk_path() {
     let dir = tempfile::tempdir().unwrap();

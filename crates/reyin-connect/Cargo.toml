@@ -1,6 +1,7 @@
 [package]
 name = "reyin-connect"
 description = "Connector to a remote Reyin print relay."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,16 +9,16 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-reyin = { path = "../reyin", version = "0.1.0-alpha.1", default-features = false, features = ["formats"] }
+reyin = { path = "../reyin", version = "0.1.0-alpha.2", default-features = false, features = ["formats"] }
 chacha20poly1305 = "0.10"
 ciborium = "0.2"
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 hkdf = "0.12"
 rand_core = { version = "0.6", features = ["getrandom"] }
-reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.1" }
+reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.2" }
 reyin-model.workspace = true
-reyin-raster = { path = "../reyin-raster", version = "0.1.0-alpha.1" }
+reyin-raster = { path = "../reyin-raster", version = "0.1.0-alpha.2" }
 rustls-pki-types = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -26,18 +27,18 @@ thiserror = "2"
 tokio = { version = "1", features = ["net", "rt", "macros", "io-util", "time", "sync", "fs"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 url = "2"
-x25519-dalek = { version = "2", features = ["static_secrets"] }
+x25519-dalek = { version = "3", features = ["static_secrets"] }
 zeroize = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 hex = "0.4"
 reyin-model = { workspace = true, features = ["testing"] }
-reyin = { version = "0.1.0-alpha.1", path = "../reyin", default-features = false, features = ["sim", "drivers-zpl", "formats"] }
-reyin-driver-zpl = { version = "0.1.0-alpha.1", path = "../reyin-driver-zpl" }
+reyin = { path = "../reyin", default-features = false, features = ["sim", "drivers-zpl", "formats"] }
+reyin-driver-zpl = { path = "../reyin-driver-zpl" }
 # Test-only fixture crate is workspace-private (publish = false); versionless so
 # Cargo strips it from the published manifest.
 reyin-fixtures = { path = "../reyin-fixtures" }
-reyin-sim = { version = "0.1.0-alpha.1", path = "../reyin-sim" }
+reyin-sim = { path = "../reyin-sim" }
 tempfile = "3"
 # Test-only: a fake wss relay with a throwaway certificate. This is the only
 # place TLS 1.2 is compiled in on purpose: tests build a TLS 1.2-only relay to

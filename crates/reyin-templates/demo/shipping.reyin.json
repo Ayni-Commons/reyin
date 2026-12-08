@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6K",
+  "name": "Demo shipping label",
+  "media": {
+    "size": {
+      "width": 100000,
+      "length": 150000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "sender",
+      "kind": {
+        "type": "multiline",
+        "maxLen": null
+      },
+      "label": "From (multiline)",
+      "required": true,
+      "default": "Sample Supply Co.\n1 Example Road, Demo Town"
+    },
+    {
+      "key": "recipient",
+      "kind": {
+        "type": "multiline",
+        "maxLen": null
+      },
+      "label": "Recipient",
+      "required": true,
+      "default": "Alex Example\n42 Sample Lane\nDemo City 00000"
+    },
+    {
+      "key": "tracking_no",
+      "kind": {
+        "type": "text",
+        "maxLen": 25
+      },
+      "label": "Tracking number (at most 25 characters fit the barcode)",
+      "required": true,
+      "default": "DEMO-000123"
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "sender-block",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 60000,
+        "h": 14000
+      },
+      "text": "{{sender}}",
+      "sizePt": 9,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "recipient-block",
+      "frame": {
+        "x": 2540,
+        "y": 24000,
+        "w": 95000,
+        "h": 36000
+      },
+      "text": "{{recipient}}",
+      "sizePt": 14,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "barcode",
+      "id": "tracking-barcode",
+      "frame": {
+        "x": 2540,
+        "y": 76000,
+        "w": 94900,
+        "h": 16000
+      },
+      "symbology": "code128",
+      "data": "{{tracking_no}}",
+      "moduleUm": 254,
+      "heightUm": 12000,
+      "humanReadable": "below"
+    },
+    {
+      "type": "date",
+      "id": "ship-date",
+      "frame": {
+        "x": 2540,
+        "y": 138000,
+        "w": 45000,
+        "h": 5000
+      },
+      "format": "dd MMM yyyy",
+      "style": {
+        "sizePt": 9,
+        "weight": 400,
+        "align": "left"
+      }
+    }
+  ],
+  "meta": {
+    "created": "2026-03-02T09:00:00Z",
+    "modified": "2026-03-02T09:00:00Z",
+    "tags": [
+      "demo"
+    ]
+  }
+}

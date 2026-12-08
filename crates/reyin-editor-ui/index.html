@@ -20,10 +20,46 @@
          load, so a dark-preferring system never flashes a light screen. The app
          keeps the same attribute in step afterwards (ui/tokens.rs). */
       (function () {
+        /* Capture mode: the same exact-match
+           rules as `parse_capture` in src/capture.rs, for `capture` and `theme` only. Returns
+           null when capture mode is off, else the theme asked for ('light', 'dark' or ''). The
+           search string of a page is ASCII (the browser percent-encodes it), so its length is
+           its length in bytes. */
+        function captureTheme(search) {
+          var query = search.charAt(0) === '?' ? search.slice(1) : search;
+          if (query === '' || query.length > 256) return null;
+          var captureFirst = null, captureAgrees = true, themeSeen = false, theme = '';
+          var parts = query.split('&');
+          for (var i = 0; i < parts.length; i++) {
+            var at = parts[i].indexOf('=');
+            if (at < 0) continue;
+            var rawName = parts[i].slice(0, at), rawValue = parts[i].slice(at + 1);
+            if (rawName.length > 32) continue;
+            var name, value = null, tooLong = rawValue.length > 32;
+            try { name = decodeURIComponent(rawName); } catch (e) { continue; }
+            if (!tooLong) { try { value = decodeURIComponent(rawValue); } catch (e) { continue; } }
+            if (name === 'capture') {
+              var isOne = !tooLong && value === '1';
+              if (captureFirst === null) captureFirst = isOne;
+              else if (!isOne) captureAgrees = false;
+            } else if (name === 'theme' && !themeSeen) {
+              themeSeen = true;
+              theme = !tooLong && (value === 'light' || value === 'dark') ? value : '';
+            }
+          }
+          return captureFirst === true && captureAgrees ? theme : null;
+        }
         try {
+          var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var asked = captureTheme(window.location.search);
+          if (asked !== null) {
+            /* A capture page reads nothing stored. */
+            var shown = asked === '' ? (dark ? 'dark' : 'light') : asked;
+            document.documentElement.setAttribute('data-theme', shown);
+            return;
+          }
           var stored = localStorage.getItem('reyin.theme');
           var choice = stored === 'light' || stored === 'dark' ? stored : 'system';
-          var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
           var resolved = choice === 'system' ? (dark ? 'dark' : 'light') : choice;
           document.documentElement.setAttribute('data-theme', resolved);
           var style = (localStorage.getItem('reyin.dark-style') || '').trim().toLowerCase();

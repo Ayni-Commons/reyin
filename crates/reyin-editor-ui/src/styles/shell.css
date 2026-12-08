@@ -51,6 +51,15 @@ button:disabled { opacity:.5; cursor:default; }
 
 input, select, textarea { font:inherit; padding:7px 9px; border-radius:var(--radius-control); border:1px solid var(--border-subtle); background:var(--surface-panel); color:var(--text-primary); max-width:100%; min-width:0; box-sizing:border-box; }
 
+/* iOS Safari zooms the page when a text box with a font under 16 px takes focus, and leaves it
+   zoomed. On touch devices every text box, list and text area is therefore at least 16 px; the
+   desktop sizes are unchanged and the viewport keeps pinch zoom. `!important` because several
+   screens set their own control size. The in-place typing box on the canvas is left out: it draws
+   the element's text at its on-screen size, and its caret must stay over the layer behind it. */
+@media (pointer:coarse) {
+  :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button],[type=submit]), select, textarea):not(.canvas-text-edit-input) { font-size:var(--text-input-touch) !important; }
+}
+
 /* Native option lists: name both colours so the OS list never inherits a transparent
    popup and unreadable text in either theme. */
 option { background:var(--surface-panel); color:var(--text-primary); }
@@ -631,3 +640,5 @@ dialog.sheet:not([open]) { display:none; }
 .label-size-presets .chip { min-height:var(--control-h-compact); padding:0 var(--space-2); border:1px solid var(--border-control); border-radius:var(--radius-small); background:var(--surface-panel); color:var(--text-primary); font:500 var(--text-caption)/20px var(--font-mono); cursor:pointer; }
 .label-size-presets .chip.on { background:var(--surface-selected); border-color:var(--action-primary); font-weight:700; }
 .label-settings .field-control > input { min-height:var(--control-h); }
+/* Capture mode on a page that is not a loopback origin: nothing done here is kept. */
+.capture-marker { position:fixed; top:var(--space-2); right:var(--space-2); z-index:150; padding:2px var(--space-2); border:1px solid var(--border-subtle); border-radius:var(--radius-small); background:var(--surface-raised); color:var(--text-secondary); font:500 var(--text-meta)/20px var(--font-ui); pointer-events:none; }

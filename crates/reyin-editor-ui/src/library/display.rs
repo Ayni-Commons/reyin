@@ -99,6 +99,34 @@ pub(crate) fn calibration_last(presets: &mut [Preset]) {
     presets.sort_by_key(is_calibration);
 }
 
+/// Where a template stands in the short "Most used templates" list when no printer or recent
+/// choice decides: parcel and shelf labels first, the rest next, key and password labels last
+/// (they are for one job and should not be the first thing a new person sees).
+pub(crate) fn everyday_rank(preset: &Preset) -> u8 {
+    let topics = topics_of(preset);
+    if topics.contains(&Topic::Shipping) || topics.contains(&Topic::Retail) {
+        0
+    } else if topics == [Topic::Keys] {
+        2
+    } else {
+        1
+    }
+}
+
+/// The order of the templates that follow the recent ones in "Most used templates". With a
+/// detected printer (its printable width in micrometres): by how well the label width suits the
+/// print head, labels wider than it last, key labels after everything else. Without one:
+/// parcel and shelf labels, the rest, key labels. The sort is stable, so ties keep library order.
+pub(crate) fn order_rest(rest: &mut [Preset], printer_width_um: Option<i32>) {
+    match printer_width_um {
+        Some(head) => rest.sort_by_key(|p| {
+            let width = p.width().0;
+            (everyday_rank(p) == 2, width > head, width.abs_diff(head))
+        }),
+        None => rest.sort_by_key(everyday_rank),
+    }
+}
+
 /// Whether a preset fits the printer in the browser or only needs resizing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FitBadge {
@@ -325,5 +353,54 @@ mod tests {
             Some("c".into())
         );
         assert!(effective_printer(None, None, &catalog).is_none());
+    }
+
+    #[test]
+    fn key_labels_do_not_lead_the_most_used_templates() {
+        let templates = || -> Vec<Preset> {
+            builtin_presets()
+                .into_iter()
+                .filter(|p| p.source == reyin_editor_core::library::PresetSource::Template)
+                .collect()
+        };
+        assert!(
+            templates().iter().any(|p| everyday_rank(p) == 2),
+            "the library has key labels"
+        );
+        // No printer: parcel and shelf labels lead, key labels follow everything else.
+        let mut rest = templates();
+        order_rest(&mut rest, None);
+        calibration_last(&mut rest);
+        let first: Vec<&str> = rest.iter().take(4).map(|p| p.id.as_str()).collect();
+        assert!(
+            rest.iter().take(2).all(|p| everyday_rank(p) == 0),
+            "parcel and shelf labels lead: {first:?}"
+        );
+        assert!(
+            rest.iter().take(4).all(|p| everyday_rank(p) < 2),
+            "{first:?}"
+        );
+        // A detected printer: the best fitting width leads, key labels still come after the rest.
+        let mut rest = templates();
+        let head = rest
+            .iter()
+            .find(|p| everyday_rank(p) == 1)
+            .expect("an everyday template")
+            .width()
+            .0;
+        order_rest(&mut rest, Some(head));
+        let first_key = rest
+            .iter()
+            .position(|p| everyday_rank(p) == 2)
+            .expect("keys");
+        assert!(
+            rest[first_key..].iter().all(|p| everyday_rank(p) == 2),
+            "key labels last with a printer too"
+        );
+        assert_eq!(
+            rest[0].width().0,
+            head,
+            "the width that fits the head leads"
+        );
     }
 }

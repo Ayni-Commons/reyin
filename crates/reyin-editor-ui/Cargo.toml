@@ -1,6 +1,6 @@
 [package]
 name = "reyin-editor-ui"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 # An application crate whose public/ and assets/ folders hold brand assets that are not under this licence
@@ -10,32 +10,34 @@ description = "Dioxus editor UI — label canvas and panels."
 
 [dependencies]
 dioxus = "0.7"
-reyin-editor-core = { path = "../reyin-editor-core", version = "0.1.0-alpha.1" }
+reyin-editor-core = { path = "../reyin-editor-core", version = "0.1.0-alpha.2" }
 base64 = "0.22"
 # The print queue contract's `PictureJob` carries `Bytes` (already in the lockfile).
 bytes = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 reyin-model = { workspace = true }
-reyin-target = { path = "../reyin-target", version = "0.1.0-alpha.1" }
+reyin-target = { path = "../reyin-target", version = "0.1.0-alpha.2" }
 serde_json = "1"
 # SHA-256 of what a confirmation is bound to (already in the lockfile).
 sha2 = "0.10"
 # The pure parts of the print pipeline, shared by the browser (no reyin-core there) and the tests.
-reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.1" }
-reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.1" }
-reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.1", default-features = false }
-reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.1" }
-reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.1" }
+reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.2" }
+reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.2" }
+reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.2", default-features = false }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.2" }
+# The bundled demo documents of capture mode (`reyin_templates::demo`); already in the graph through `reyin-editor-core`.
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.2", default-features = false }
+reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.2" }
 time = "0.3"
 url = "2"
-reyin-fake = { path = "../reyin-fake", version = "0.1.0-alpha.1", optional = true }
+reyin-fake = { path = "../reyin-fake", version = "0.1.0-alpha.2", optional = true }
 # `data`, `batch` and `control-client` are the facade parts of the batch and automation screens
 # (feature `native-api`); `desktop` implies them.
-reyin = { path = "../reyin", version = "0.1.0-alpha.1", optional = true, features = ["blocking", "sim", "data", "batch", "control-client"] }
+reyin = { path = "../reyin", version = "0.1.0-alpha.2", optional = true, features = ["blocking", "sim", "data", "batch", "control-client"] }
 # `LocalUserStart` for the one place that builds a person's start of a batch (`src/host/origin.rs`).
-reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.2", optional = true, default-features = false }
 # Only `reyin-core`, `reyin-cli` and this crate may name it (deny.toml wrappers, the `mint` and `build` tests).
-reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.1", optional = true }
+reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.2", optional = true }
 # Wipes the text of a table built from the entry form.
 zeroize = { version = "1", optional = true }
 tokio = { version = "1", optional = true, default-features = false, features = ["rt", "sync", "time"] }
@@ -50,6 +52,21 @@ dirs = { version = "6", optional = true }
 webbrowser = { version = "1.2", optional = true, features = ["hardened"] }
 # Desktop: the system "open file" dialog for File > Open (already in the lockfile via dioxus-desktop).
 rfd = { version = "0.17", optional = true, default-features = false }
+# Mobile (feature `mobile`): the print-server client is `hyper`'s HTTP/1.1
+# handshake on a stream Rust connected itself (same client features as `reyin-hooks`; already in the
+# lockfile); `reyin-channel` holds the shared local-destination check; port 9100 and Bluetooth LE go
+# through the transport crates (`reyin-transport-ble` links `btleplug` on desktop systems only).
+hyper = { version = "1", optional = true, default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", optional = true, default-features = false, features = ["tokio"] }
+reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.2", optional = true }
+http-body-util = { version = "0.1", optional = true }
+reyin-transport-tcp = { path = "../reyin-transport-tcp", version = "0.1.0-alpha.2", optional = true }
+reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.2", optional = true }
+
+# Mobile: the native host (the only crate of the app with native glue), linked into the iOS and
+# Android app only.
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+reyin-mobile-host = { path = "../reyin-mobile-host", version = "0.1.0-alpha.2", optional = true }
 
 # The open flags of a pack file the person chose (no link followed, no wait on a pipe) and the
 # temporary files of an export (already in the lockfile through `reyin-data`).
@@ -61,7 +78,7 @@ getrandom = { version = "0.3", features = ["wasm_js"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["Window", "Document", "HtmlInputElement", "Request", "RequestInit", "Response", "Headers", "Storage"] }
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlInputElement", "Request", "RequestInit", "Response", "Headers", "Storage", "Location", "Element", "EventTarget", "AbortController", "AbortSignal", "RequestMode", "RequestCredentials", "RequestCache", "ReferrerPolicy", "RequestRedirect", "ReadableStream", "ReadableStreamDefaultReader"] }
 
 [dev-dependencies]
 # Tests record what the desktop pipeline sends to a simulated printer.
@@ -86,3 +103,7 @@ wasm-public = ["web"]
 # The batch and automation screens and their host adapters (no webview, builds on a headless host).
 native-api = ["dep:reyin", "dep:reyin-core", "dep:reyin-local-origin", "dep:tokio", "dep:dirs", "dep:zeroize", "dep:libc"]
 desktop = ["native-api", "dioxus/desktop", "reyin-target/desktop", "dep:reyin-fake", "dep:rfd", "dep:webbrowser"]
+# The iOS and Android app: the web kind of the editor compiled natively in the system
+# web view. Build with `--no-default-features --features mobile`; never with `web`, `desktop` or
+# `native-api` (a `compile_error!` guard on iOS and Android). No behaviour yet.
+mobile = ["dioxus/mobile", "reyin-target/mobile", "dep:tokio", "tokio/net", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:reyin-channel", "dep:reyin-transport-tcp", "dep:reyin-transport-ble", "dep:reyin-mobile-host", "dep:libc"]

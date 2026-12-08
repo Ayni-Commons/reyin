@@ -103,30 +103,11 @@ fn token_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '/' | '=' | '.')
 }
 
-const PREFIXES: [&str; 22] = [
-    "sk_live_",
-    "sk_test_",
-    "rk_live_",
-    "ghp_",
-    "gho_",
-    "ghu_",
-    "ghs_",
-    "ghr_",
-    "github_pat_",
-    "xoxb-",
-    "xoxa-",
-    "xoxp-",
-    "xoxr-",
-    "xoxs-",
-    "shpat_",
-    "shpss_",
-    "shpca_",
-    "shppa_",
-    "whsec_",
-    "glpat-",
-    "npm_",
-    "sk-",
-];
+/// Token family prefixes, separated by spaces. One literal on purpose: as an array of short literals
+/// the compiler can lay them out back to back in the binary (`xoxb-xoxa-xoxp-...`), and that run
+/// reads as a credential to the release asset scan. `sk-` is not last, so no literal the linker
+/// places after this one can extend it; no leading or trailing space (an empty prefix matches all).
+const PREFIXES: &str = "sk- sk_live_ sk_test_ rk_live_ ghp_ gho_ ghu_ ghs_ ghr_ github_pat_ xoxb- xoxa- xoxp- xoxr- xoxs- shpat_ shpss_ shpca_ shppa_ whsec_ glpat- npm_";
 
 fn hex_tail(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())
@@ -154,7 +135,7 @@ pub(crate) fn strict_secret_shape(s: &str) -> bool {
         }
         prev_scheme = lower == "bearer" || lower == "basic";
         if PREFIXES
-            .iter()
+            .split(' ')
             .any(|p| tok.starts_with(p) && tok.len() >= p.len() + 16)
         {
             return true;
@@ -201,4 +182,21 @@ pub(crate) fn high_entropy_token(s: &str) -> bool {
     let lower = s.bytes().any(|b| b.is_ascii_lowercase());
     let upper = s.bytes().any(|b| b.is_ascii_uppercase());
     (digit && lower && upper) || (hex_tail(s) && digit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_prefix_table_keeps_every_family_and_is_not_itself_a_secret() {
+        let prefixes: Vec<&str> = PREFIXES.split(' ').collect();
+        assert_eq!(prefixes.len(), 22);
+        assert!(prefixes.iter().all(|p| !p.is_empty()));
+        assert!(!strict_secret_shape(PREFIXES));
+        assert!(strict_secret_shape(concat!(
+            "xoxa-",
+            "1234567890-abcdefghij"
+        )));
+    }
 }

@@ -1,6 +1,7 @@
 [package]
 name = "reyin"
 description = "Reyin facade crate: the public Rust API."
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -47,7 +48,6 @@ control-client = ["dep:tokio", "dep:serde_json", "dep:zeroize", "dep:libc", "dep
 # `default`; a release build does not have them.
 test-util = ["reyin-batch?/test-util"]
 hub = ["sync"]
-hub-postgres = ["hub", "reyin-sync/hub-postgres"]
 drivers-zpl = ["dep:reyin-driver-zpl"]
 drivers-tspl = ["dep:reyin-driver-tspl"]
 drivers-escpos = ["dep:reyin-driver-escpos"]
@@ -60,41 +60,41 @@ drivers-brother-pt = ["dep:reyin-driver-brother-pt"]
 
 [dependencies]
 reyin-model.workspace = true
-reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.1", default-features = false }
+reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.2", default-features = false }
 tracing = "0.1"
 tokio = { version = "1", optional = true, default-features = false, features = ["rt", "rt-multi-thread", "sync", "time", "net", "macros", "io-util"] }
-reyin-transport-usb = { path = "../reyin-transport-usb", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-transport-bt-classic = { path = "../reyin-transport-bt-classic", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-transport-tcp = { path = "../reyin-transport-tcp", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-pdf = { path = "../reyin-pdf", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-ipp = { path = "../reyin-ipp", version = "0.1.0-alpha.1", optional = true }
-reyin-sync = { path = "../reyin-sync", version = "0.1.0-alpha.1", optional = true }
+reyin-transport-usb = { path = "../reyin-transport-usb", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-transport-bt-classic = { path = "../reyin-transport-bt-classic", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-transport-tcp = { path = "../reyin-transport-tcp", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-pdf = { path = "../reyin-pdf", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-ipp = { path = "../reyin-ipp", version = "0.1.0-alpha.2", optional = true }
+reyin-sync = { path = "../reyin-sync", version = "0.1.0-alpha.2", optional = true }
 uuid = { version = "1", features = ["v5"], optional = true }
 rusqlite = { version = "0.41", features = ["bundled"], optional = true }
 sha2 = { version = "0.10", optional = true }
 libc = { version = "0.2", optional = true }
-reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.1", optional = true }
-reyin-hooks = { path = "../reyin-hooks", version = "0.1.0-alpha.1", optional = true }
-reyin-batch = { path = "../reyin-batch", version = "0.1.0-alpha.1", optional = true, features = ["core"] }
-reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.2", optional = true }
+reyin-hooks = { path = "../reyin-hooks", version = "0.1.0-alpha.2", optional = true }
+reyin-batch = { path = "../reyin-batch", version = "0.1.0-alpha.2", optional = true, features = ["core"] }
+reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.2", optional = true, default-features = false }
 time = { version = "0.3", optional = true }
 bytes = { version = "1", optional = true }
 serde_json = { version = "1", optional = true }
 zeroize = { version = "1", optional = true }
-reyin-sim = { path = "../reyin-sim", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-driver-zpl = { path = "../reyin-driver-zpl", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-driver-escpos = { path = "../reyin-driver-escpos", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-driver-brother-ql = { path = "../reyin-driver-brother-ql", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-driver-brother-pt = { path = "../reyin-driver-brother-pt", version = "0.1.0-alpha.1", optional = true }
-reyin-driver-dymo = { path = "../reyin-driver-dymo", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-driver-epl = { path = "../reyin-driver-epl", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-driver-cpcl = { path = "../reyin-driver-cpcl", version = "0.1.0-alpha.1", optional = true, default-features = false }
-reyin-driver-niimbot = { path = "../reyin-driver-niimbot", version = "0.1.0-alpha.1", optional = true, default-features = false }
+reyin-sim = { path = "../reyin-sim", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-driver-zpl = { path = "../reyin-driver-zpl", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-driver-escpos = { path = "../reyin-driver-escpos", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-driver-brother-ql = { path = "../reyin-driver-brother-ql", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-driver-brother-pt = { path = "../reyin-driver-brother-pt", version = "0.1.0-alpha.2", optional = true }
+reyin-driver-dymo = { path = "../reyin-driver-dymo", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-driver-epl = { path = "../reyin-driver-epl", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-driver-cpcl = { path = "../reyin-driver-cpcl", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-driver-niimbot = { path = "../reyin-driver-niimbot", version = "0.1.0-alpha.2", optional = true, default-features = false }
 
 # The user id of this process (feature `control-client`); the same crate and features as the daemon uses.
 [target.'cfg(unix)'.dependencies]
@@ -105,13 +105,13 @@ rustix = { version = "1", optional = true, default-features = false, features = 
 # an unpublishable dev cycle. Versionless means Cargo strips it from the
 # published manifest (workspace tests still use the path dependency).
 reyin-ffi = { path = "../reyin-ffi" }
-reyin-ipp = { path = "../reyin-ipp", version = "0.1.0-alpha.1" }
+reyin-ipp = { path = "../reyin-ipp" }
 # The test proofs of `reyin-batch` (feature `test-util`) build a plan whose origin is a local
 # file, to pin the service's origin check. Versionless like `reyin-ffi`: stripped on publish.
 reyin-batch = { path = "../reyin-batch", features = ["core", "test-util"] }
 reyin-fixtures.workspace = true
-reyin-driver-zpl = { path = "../reyin-driver-zpl", version = "0.1.0-alpha.1", default-features = false }
-reyin-sim = { path = "../reyin-sim", version = "0.1.0-alpha.1", default-features = false }
+reyin-driver-zpl = { path = "../reyin-driver-zpl", default-features = false }
+reyin-sim = { path = "../reyin-sim", default-features = false }
 tempfile = "3"
 serde_json = "1"
 # The flow engine drives the SQLite stores in their scenario tests (feature `flow`).

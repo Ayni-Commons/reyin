@@ -43,7 +43,11 @@ fn render() -> String {
 #[test]
 fn menus_and_welcome_golden() {
     // The shortcut hints differ in the desktop build; this golden is the web build's.
-    if cfg!(any(feature = "desktop", feature = "wasm-public")) {
+    if cfg!(any(
+        feature = "desktop",
+        feature = "wasm-public",
+        feature = "native-api"
+    )) {
         return;
     }
     let text = render();
@@ -71,9 +75,9 @@ fn the_public_editor_guides_people_to_automation_without_exposing_a_route() {
         .iter()
         .find(|info| info.card == welcome::Card::Automations)
         .expect("Automations guidance card");
-    let notice = welcome::blurb_for(card, &caps);
-    assert!(notice.contains("desktop app"));
-    assert!(notice.contains("Reyin Cloud"));
+    assert!(welcome::blurb_for(card, &caps).contains("something happens"));
+    assert!(crate::PUBLIC_AUTOMATIONS_NOTICE.contains("desktop app"));
+    assert!(!crate::PUBLIC_AUTOMATIONS_NOTICE.contains("Cloud"));
 }
 
 /// The web page registers no drag-and-drop listener: that wiring exists only in the native build.

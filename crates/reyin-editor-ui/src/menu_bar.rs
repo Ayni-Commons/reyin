@@ -182,6 +182,17 @@ fn add_workspace_entries(menus: &mut [Menu], capabilities: &Capabilities) {
 #[cfg(not(feature = "native-api"))]
 fn add_workspace_entries(_menus: &mut [Menu], _capabilities: &Capabilities) {}
 
+/// The title of the menu that holds Edit variables, Insert a counter and Insert a date. In the
+/// desktop app it is the Automations menu (flows come first); the browser has no flows, and
+/// "Automations" there would name counters and dates, so it says what the menu holds.
+pub(crate) const fn variables_menu_title() -> &'static str {
+    if cfg!(feature = "native-api") {
+        "Automations"
+    } else {
+        "Label data"
+    }
+}
+
 /// The menus every build has.
 fn base_menus() -> Vec<Menu> {
     use Action::*;
@@ -291,11 +302,7 @@ fn base_menus() -> Vec<Menu> {
             ],
         },
         Menu {
-            title: if cfg!(all(feature = "wasm-public", not(feature = "native-api"))) {
-                "Label data"
-            } else {
-                "Automations"
-            },
+            title: variables_menu_title(),
             items: vec![
                 e("Edit variables…", "", Cmd::EditVariables),
                 e("Insert a counter", "", Cmd::Insert(Kind::Counter)),
@@ -645,7 +652,9 @@ pub(crate) fn run_cmd(
             crate::canvas::flush_text_edit();
             #[cfg(feature = "desktop")]
             spawn(crate::file_bar::open_with_dialog());
-            #[cfg(not(feature = "desktop"))]
+            #[cfg(kind_mobile)]
+            spawn(crate::file_bar::open_with_native_picker());
+            #[cfg(not(any(feature = "desktop", kind_mobile)))]
             crate::file_bar::open_web_picker();
         }
         Cmd::SaveTemplate => {
@@ -869,11 +878,7 @@ mod tests {
                 "Arrange",
                 "View",
                 "Printers",
-                if cfg!(all(feature = "wasm-public", not(feature = "native-api"))) {
-                    "Label data"
-                } else {
-                    "Automations"
-                },
+                variables_menu_title(),
                 "Help"
             ]
         );
@@ -1481,5 +1486,43 @@ mod tests {
         assert!(enabled(Cmd::RecentBatches, ready));
         assert_eq!(disabled_reason(Cmd::RecentBatches, ready), "");
         assert!(enabled(Cmd::GoBatch, c) && enabled(Cmd::GoAutomations, c));
+    }
+
+    /// The menu that holds Edit variables, Insert a counter and Insert a date is called
+    /// "Label data" in the browser, where "Automations" would name counters and dates.
+    #[test]
+    fn the_variables_menu_is_named_for_what_it_holds() {
+        assert_eq!(
+            variables_menu_title(),
+            if cfg!(feature = "native-api") {
+                "Automations"
+            } else {
+                "Label data"
+            }
+        );
+        let m = menus();
+        let menu = m
+            .iter()
+            .find(|menu| menu.title == variables_menu_title())
+            .expect("the menu");
+        let labels: Vec<_> = menu
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Entry { label, .. } => Some(*label),
+                Item::Sep => None,
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Edit variables\u{2026}",
+                "Insert a counter",
+                "Insert a date"
+            ]
+        );
+        if !cfg!(feature = "native-api") {
+            assert!(m.iter().all(|menu| menu.title != "Automations"));
+        }
     }
 }

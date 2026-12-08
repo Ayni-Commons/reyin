@@ -123,6 +123,7 @@ const p = window.__reyinQueueFocus; if (p && document.contains(p)) p.focus();",
     rsx! {
         dialog {
             id: "queue-sheet",
+            "data-testid": "print-queue",
             class: "sheet sheet-queue",
             "aria-labelledby": "queue-title",
             oncancel: move |e| {

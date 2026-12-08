@@ -1,0 +1,19 @@
+[package]
+name = "reyin-mobile-host"
+description = "The native host of the Reyin mobile editor: the bridge to Swift and Kotlin."
+# Linked only into the iOS and Android app; not a library for others: kept off crates.io.
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+build = "build.rs"
+
+# It implements `reyin_target::NativeHost` over the bridge. It never depends on the editor.
+[dependencies]
+reyin-target = { path = "../reyin-target", version = "0.1.0-alpha.2" }
+serde_json = "1"
+
+[lints]
+workspace = true

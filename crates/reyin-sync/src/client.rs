@@ -375,13 +375,14 @@ impl SyncClient {
         self.roster.values().cloned().collect()
     }
 
-    /// The frame that registers this workspace on a multi-tenant hub.
+    /// The frame that registers this workspace on a hosted multi-tenant creation
+    /// endpoint (not part of this crate; the single-workspace hub refuses it).
     ///
     /// Only the workspace root device may create its workspace remotely. The
     /// proof covers the hub nonce and the self-signed admin record, and the
     /// creation ticket (see SyncClient::set_ticket) binds the request to this
-    /// device key. The local workspace and keys are not modified: the hub only
-    /// records the roster root and opens the tenant store.
+    /// device key. The local workspace and keys are not modified: the endpoint
+    /// only records the roster root and opens the workspace's hub store.
     pub fn workspace_create_frame(
         &self,
         nonce: &[u8; 32],

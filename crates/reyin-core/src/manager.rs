@@ -268,6 +268,7 @@ impl Manager {
     /// - `E_UNSUPPORTED_OPTION`: the printer cannot print this media (the verdict).
     /// - `E_NOT_FOUND`, `E_PROFILE_NOT_FOUND`, `E_DRIVER_NOT_FOUND`: the printer, its profile or
     ///   its driver is unknown, so the answer cannot be given; this is not a verdict.
+    #[cfg(feature = "render")]
     pub async fn media_fits(
         &self,
         id: &PrinterId,

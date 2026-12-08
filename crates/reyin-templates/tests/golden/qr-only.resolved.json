@@ -44,10 +44,10 @@
       "type": "qr",
       "id": "main-qr",
       "frame": {
-        "x": 2540,
+        "x": 4500,
         "y": 2540,
-        "w": 35000,
-        "h": 35000
+        "w": 31000,
+        "h": 31000
       },
       "rotation": 0,
       "locked": false,
@@ -67,14 +67,14 @@
       "id": "caption-line",
       "frame": {
         "x": 2540,
-        "y": 37500,
+        "y": 34000,
         "w": 35000,
-        "h": 100
+        "h": 3500
       },
       "rotation": 0,
       "locked": false,
       "hidden": false,
-      "printIf": "caption",
+      "printIf": null,
       "text": "reyin.example.com/b/9f2c",
       "font": null,
       "sizePt": 6.0,

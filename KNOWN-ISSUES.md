@@ -20,13 +20,11 @@ What exists today:
 
 What to do: do not run the daemon under an account that also runs software you do not trust; do not expose its ports beyond the machine unless you have read the [daemon guide](docs/guides/daemon.md); on Linux servers prefer the service-user mode.
 
-### Dependency advisory RUSTSEC-2026-0620 (open, under review)
+### Dependency advisory RUSTSEC-2026-0620 (resolved by upgrade)
 
-The dependency tree contains `curve25519-dalek` 4.1.3, which is named by advisory RUSTSEC-2026-0620. The advisory concerns that crate's AVX-512 code path on x86-64, which can compute wrong results for some operations.
+Advisory RUSTSEC-2026-0620 names the AVX-512 code path of `curve25519-dalek` (all versions up to 5.0.0), which can compute wrong results for some operations on an attacker-chosen point. Earlier alpha builds contained version 4.1.3 through the signature and key-exchange crates `ed25519-dalek` 2 and `x25519-dalek` 2, and for 4.1.3 the advisory text says that code path needs a nightly compiler together with AVX-512 support in the CPU; the shipped builds use the pinned stable toolchain. Nightly-built fuzz and sanitizer runs could have used it; they are not shipped. From 5.x the AVX-512 code can also be compiled on a stable compiler when the AVX-512 target features are enabled (for example `-C target-cpu=native`); in 5.1.0 that is the patched code.
 
-Our current reading is that this code path is compiled only with a nightly Rust compiler, while this repository pins a stable toolchain in `rust-toolchain.toml`, so builds made with the pinned toolchain should not contain it. This reading has not been confirmed by a test on AVX-512 hardware. The fixed release of the crate is a major version that also requires major updates of related crates, and that migration has not been done.
-
-Until it is, `cargo deny check` reports this advisory. If you build with a nightly compiler for an x86-64 processor with AVX-512, treat signature verification as affected.
+The dependency tree now uses `ed25519-dalek` 3.0.0, `x25519-dalek` 3.0.0 and `curve25519-dalek` 5.1.0, the patched release, and `cargo deny check` reports no advisory. The tests pass with the new versions; the AVX-512 path itself has not been exercised on AVX-512 hardware.
 
 ### Other open security work
 
@@ -34,6 +32,12 @@ The threat model lists protections that are designed but not built yet. Do not a
 
 - PDF input is not sandboxed. Source comments and build checks call this limit AR-1. The optional PDFium fallback of developer builds runs in a worker process under the same user, which isolates crashes and nothing more. Treat PDFs from untrusted sources with care.
 - The daemon's network features (webhooks, remote control, the IPP queue beyond the local machine) are meant for the local machine or a trusted network. Read the [daemon guide](docs/guides/daemon.md) before you change the defaults.
+- With the default settings, the IPP print server accepts only printer addresses that use `localhost`, `127.0.0.1` or `[::1]`; another name for this computer, such as its network name, is refused. Use one of the three, as the [daemon guide](docs/guides/daemon.md) shows.
+
+## Editor
+
+- Bluetooth printers saved in Settings are not offered in the batch printer list, because batch runs do not print over Bluetooth yet. Network printers saved in Settings are offered.
+- The prebuilt Linux editor needs libxdo 3. Arch Linux and openSUSE Tumbleweed ship libxdo 4, so the prebuilt editor does not start there; build it from source. See the Linux cheat sheet in the [README](README.md#linux-cheat-sheet).
 
 ## Hardware and platforms
 
@@ -43,7 +47,8 @@ The threat model lists protections that are designed but not built yet. Do not a
 
 ## Project
 
-- Nothing is published to crates.io, npm, PyPI or pub.dev yet. Build from source.
+- npm, PyPI and pub.dev packages are not published yet; build those bindings from source. The Rust crates are prepared for crates.io from this alpha on.
 - No signed binaries or installers are provided.
 - Interfaces, command-line options and file formats can change between alpha releases without a migration path.
+- The dependency audit records (`cargo vet`, in `supply-chain/`) are incomplete: unreviewed crates are listed as exemptions, and exemptions for crates that parse untrusted input or do cryptography are waiting for a maintainer decision. `cargo vet --locked` does not pass until then.
 - Hosted continuous integration is not run at present. Releases are checked with the local commands in `scripts/ci-local.sh`.

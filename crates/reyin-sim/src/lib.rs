@@ -25,6 +25,7 @@ pub mod brother;
 mod catprinter;
 mod cpcl;
 mod device;
+pub mod dump;
 mod dymo;
 mod engine;
 mod epl;

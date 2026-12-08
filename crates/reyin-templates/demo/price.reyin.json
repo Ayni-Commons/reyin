@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6M",
+  "name": "Demo price tag",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 35000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "product",
+      "kind": {
+        "type": "text",
+        "maxLen": 50
+      },
+      "label": "Product",
+      "required": true,
+      "default": "Sample canvas tote"
+    },
+    {
+      "key": "price",
+      "kind": {
+        "type": "number",
+        "pattern": "#,##0.00"
+      },
+      "label": "Price",
+      "required": true,
+      "default": 24.9
+    },
+    {
+      "key": "sku",
+      "kind": {
+        "type": "text",
+        "maxLen": 10
+      },
+      "label": "SKU (at most 10 characters fit the barcode)",
+      "required": true,
+      "default": "DEMO-0042"
+    },
+    {
+      "key": "promo",
+      "kind": {
+        "type": "boolean"
+      },
+      "label": "Promo",
+      "required": false,
+      "default": true
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "price",
+      "frame": {
+        "x": 22540,
+        "y": 2540,
+        "w": 25000,
+        "h": 10000
+      },
+      "text": "{{number price \"#,##0.00\"}}",
+      "sizePt": 20,
+      "weight": 700,
+      "align": "right",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "promo-flag",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 20000,
+        "h": 6000
+      },
+      "printIf": "promo",
+      "text": "PROMO",
+      "sizePt": 9,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "product-name",
+      "frame": {
+        "x": 2540,
+        "y": 13000,
+        "w": 45000,
+        "h": 8000
+      },
+      "text": "{{product}}",
+      "sizePt": 10,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "barcode",
+      "id": "sku-barcode",
+      "frame": {
+        "x": 2540,
+        "y": 22000,
+        "w": 44000,
+        "h": 8000
+      },
+      "symbology": "code128",
+      "data": "{{sku}}",
+      "moduleUm": 254,
+      "heightUm": 8000,
+      "humanReadable": "none"
+    }
+  ],
+  "meta": {
+    "created": "2026-03-02T09:00:00Z",
+    "modified": "2026-03-02T09:00:00Z",
+    "tags": [
+      "demo"
+    ]
+  }
+}

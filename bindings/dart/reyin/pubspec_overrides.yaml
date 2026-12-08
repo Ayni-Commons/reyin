@@ -1,0 +1,5 @@
+# Local development only: use the sibling checkout instead of the registry.
+# `dart pub publish` leaves this file out of the package.
+dependency_overrides:
+  reyin_types:
+    path: ../reyin_types

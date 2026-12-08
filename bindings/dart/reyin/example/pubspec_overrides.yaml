@@ -1,0 +1,4 @@
+# Local development only: use the sibling checkout instead of the registry.
+dependency_overrides:
+  reyin_types:
+    path: ../../reyin_types

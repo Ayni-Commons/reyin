@@ -63,6 +63,7 @@ impl UsbError {
     /// The message shown to the user.
     pub(crate) fn message(&self) -> String {
         match self {
+            UsbError::Unsupported if cfg!(kind_mobile) => "A phone or tablet cannot print to a USB printer. Print through a print server on your network instead.".to_string(),
             UsbError::Unsupported => "This browser cannot print directly to a USB printer. Use Chrome or Edge on a computer (Safari and Firefox do not support it).".to_string(),
             UsbError::Insecure => "Printing directly to USB needs a secure page: open this app over https:// or at localhost.".to_string(),
             UsbError::Cancelled => "No printer was chosen.".to_string(),
@@ -380,7 +381,11 @@ mod tests {
             UsbError::Other("x".into()),
         ];
         let messages: Vec<String> = all.iter().map(UsbError::message).collect();
-        assert!(messages[0].contains("Chrome or Edge"));
+        if cfg!(kind_mobile) {
+            assert!(messages[0].contains("print server"));
+        } else {
+            assert!(messages[0].contains("Chrome or Edge"));
+        }
         assert!(messages[1].contains("https"));
         assert!(messages[3].contains("allow"));
         assert!(messages[4].contains("in use"));

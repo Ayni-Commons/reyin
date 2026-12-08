@@ -1,0 +1,15 @@
+# IPP conformance: Print-Job with no media (PDF) uses the default media
+{
+    OPERATION Print-Job
+    GROUP operation-attributes-tag
+    ATTR charset attributes-charset utf-8
+    ATTR naturalLanguage attributes-natural-language en
+    ATTR uri printer-uri $uri
+    ATTR nameWithoutLanguage job-name "No media PDF"
+    ATTR mimeMediaType document-format application/pdf
+    FILE tests/ipp/label.pdf
+    STATUS successful-ok
+    EXPECT job-id OF-TYPE integer
+    EXPECT job-state WITH-VALUE 9
+    EXPECT job-state-reasons WITH-VALUE none
+}

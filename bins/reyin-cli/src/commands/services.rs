@@ -123,6 +123,16 @@ async fn start_hub(global: &Global, sub: &ArgMatches) -> Result<HubHandle, reyin
         .get_one::<PathBuf>("hub-database")
         .cloned()
         .unwrap_or_else(|| global.data_dir.join("hub.sqlite"));
+    // Refuse before any file is touched. The URL can carry a password: never echo it.
+    if database
+        .to_str()
+        .is_some_and(|s| s.starts_with("postgres://") || s.starts_with("postgresql://"))
+    {
+        return Err(usage(
+            "--hub-database is a PostgreSQL URL; reyin has no PostgreSQL hub store \
+             (use a SQLite file path)",
+        ));
+    }
     // The hub store holds workspace data: the directory is owner-only and the
     // SQLite database (plus its WAL/SHM side files) is 0600 on Unix.
     create_private_dir(&global.data_dir)?;
@@ -149,7 +159,7 @@ async fn start_hub(global: &Global, sub: &ArgMatches) -> Result<HubHandle, reyin
     }
     restrict_permissions(&database, 0o600)?;
     let workspace = workspace_id(global).await?;
-    let store = reyin::sync::store::Store::open(&database)
+    let store = reyin::sync::store::Store::open_hub(&database)
         .map_err(|error| internal(format!("cannot open the hub database: {error}")))?;
     restrict_permissions(&database, 0o600)?;
     // SQLite creates -wal/-shm on open; restrict them too (a NotFound race is

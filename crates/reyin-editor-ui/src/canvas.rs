@@ -35,6 +35,34 @@ const ROTATION_GAP_SCREEN_PX: f64 = 24.0;
 /// How far an element may be moved before a press counts as a drag.
 const DRAG_START_PX: f64 = 2.0;
 
+/// How far above and left of its natural place a ruler sticks. The scroll area
+/// pads the canvas by `--space-5`; a ruler stuck at `0` would sit that far inside
+/// the edge and the label would scroll through the gap, over and around it.
+const RULER_STICKY_INSET: &str = "calc(-1 * var(--space-5))";
+
+/// The top ruler: stuck to the top edge, above the vertical ruler and the label.
+fn ruler_h_style(size: f64, width: f64) -> String {
+    format!(
+        "position:sticky; top:{RULER_STICKY_INSET}; z-index:9; height:{size}px; width:{width}px; margin-left:{size}px;"
+    )
+}
+
+/// The square where the two rulers meet: it stays in the corner, over both
+/// rulers, so content scrolled on both axes never shows through it. It takes no
+/// room of its own (the negative margin lets the top ruler share its row).
+fn ruler_corner_style(size: f64) -> String {
+    format!(
+        "position:sticky; top:{RULER_STICKY_INSET}; left:{RULER_STICKY_INSET}; z-index:10; width:{size}px; height:{size}px; margin-bottom:-{size}px;"
+    )
+}
+
+/// The left ruler: stuck to the left edge, above the label.
+fn ruler_v_style(size: f64, height: f64) -> String {
+    format!(
+        "position:sticky; left:{RULER_STICKY_INSET}; top:0; z-index:8; width:{size}px; height:{height}px; flex:none;"
+    )
+}
+
 /// The canvas accessibility contract. Kept as constants so a test can assert
 /// them and the rendered attributes cannot drift from the documented values.
 const CANVAS_TABINDEX: &str = "0";
@@ -182,10 +210,120 @@ fn zoom_for_ui(zoom: f64) -> f64 {
     }
 }
 
+/// The name a screen reader reads for one label element: its kind, its id, the
+/// text of a text element, its place in the layer stack and whether it is locked.
+pub(crate) fn element_accessible_name(
+    element: &LabelElement,
+    index: usize,
+    total: usize,
+    failure: Option<&str>,
+) -> String {
+    let common = element.common();
+    let mut name = format!("{} {}", crate::layers_panel::kind_name(element), common.id);
+    if let LabelElement::Text(text) = element {
+        let flat: String = text.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !flat.is_empty() {
+            let shown: String = flat.chars().take(40).collect();
+            let more = if flat.chars().count() > 40 { "..." } else { "" };
+            name.push_str(&format!(": {shown}{more}"));
+        }
+    }
+    name.push_str(&format!(", layer {} of {total}", index + 1));
+    if common.locked {
+        name.push_str(", locked");
+    }
+    if failure.is_some() {
+        name.push_str(", cannot be drawn");
+    }
+    name
+}
+
+/// What the polite live region says after the selection changes.
+pub(crate) fn selection_announcement(count: usize, primary_name: Option<&str>) -> String {
+    match (count, primary_name) {
+        (0, _) => "No elements selected".to_string(),
+        (1, Some(name)) => format!("1 element selected: {name}"),
+        (1, None) => "1 element selected".to_string(),
+        (n, _) => format!("{n} elements selected"),
+    }
+}
+
+/// What a key does on the focused entry of the accessible element list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ListKey {
+    /// Move focus to the entry for this element; `extend` adds it to the selection.
+    Move { to: usize, extend: bool },
+    /// Select this entry's element, replacing the selection.
+    Select,
+    /// Add this entry's element to the selection or take it out.
+    Toggle,
+}
+
+/// Map a key on a list entry to its action. `items` are the element indices in
+/// list order and `current` is the focused entry's element. Keys it does not
+/// own (Tab, the canvas shortcuts) return `None` and carry on to the canvas.
+fn list_key(
+    items: &[usize],
+    current: usize,
+    key: &str,
+    command: bool,
+    shift: bool,
+) -> Option<ListKey> {
+    let at = items.iter().position(|i| *i == current)?;
+    let last = items.len() - 1;
+    let target = match key {
+        "ArrowDown" => (at + 1).min(last),
+        "ArrowUp" => at.saturating_sub(1),
+        "Home" => 0,
+        "End" => last,
+        " " | "Spacebar" if command => return Some(ListKey::Toggle),
+        " " | "Spacebar" | "Enter" => return Some(ListKey::Select),
+        _ => return None,
+    };
+    Some(ListKey::Move {
+        to: items[target],
+        extend: shift,
+    })
+}
+
+/// The selection after a list key. Moving focus alone leaves it as it is.
+fn selection_after(selection: &Selection, current: usize, key: ListKey) -> Selection {
+    let mut next = selection.clone();
+    match key {
+        ListKey::Move { to, extend: true } => next.add(to),
+        ListKey::Move { extend: false, .. } => {}
+        ListKey::Select => next.set_single(current),
+        ListKey::Toggle => next.toggle(current),
+    }
+    next
+}
+
+/// The one entry of the list that is a Tab stop: the one last focused, else the
+/// primary element, else the first. Every other entry is skipped by Tab.
+fn list_tab_stop(items: &[usize], active: Option<usize>, primary: Option<usize>) -> Option<usize> {
+    [active, primary]
+        .into_iter()
+        .flatten()
+        .find(|i| items.contains(i))
+        .or_else(|| items.first().copied())
+}
+
+fn list_entry_id(index: usize) -> String {
+    format!("canvas-a11y-{index}")
+}
+
+fn focus_list_entry(index: usize) {
+    let _ = document::eval(&format!(
+        "(() => {{ const el = document.getElementById('{}'); if (el) el.focus({{ preventScroll: true }}); }})()",
+        list_entry_id(index)
+    ));
+}
+
 /// One canvas overlay: where an element draws on the label picture.
 struct Overlay {
     index: usize,
     id: String,
+    name: String,
     frame: FramePx,
     origin: Rect,
     selected: bool,
@@ -810,6 +948,7 @@ fn CanvasTextEditor(
                 // that fit its text.
                 oninput: move |event| text_palette::type_draft(draft, pending, &event.value()),
                 onmousedown: move |event| event.stop_propagation(),
+                onpointerdown: move |event| event.stop_propagation(),
                 ondoubleclick: move |event| event.stop_propagation(),
                 onkeydown: move |event| {
                     if text_edit_key(&event.key().to_string(), event.modifiers().shift(), event.data().is_composing()) == TextEditKey::Apply {
@@ -834,8 +973,13 @@ pub fn Canvas(
     view: Memo<PreviewView>,
 ) -> Element {
     let mut drag = use_signal(|| None::<DragState>);
+    // The one pointer (mouse, finger or pen) that owns the drag in progress: moves and ends of
+    // any other pointer are ignored, and a new press takes over (so a lost end never blocks).
+    let mut active_pointer = use_signal(|| None::<i32>);
     let mut mark = use_signal(|| None::<Marquee>);
     let mut space = use_signal(|| false);
+    // The list entry last focused: the list's one Tab stop. Focus never selects.
+    let mut active_entry = use_signal(|| None::<usize>);
     let mut pointer = use_signal(|| None::<(f64, f64)>);
     let mut snap_guides = use_signal(Vec::<SnapGuide>::new);
     let mut guide_preview = use_signal(|| None::<f64>);
@@ -877,6 +1021,9 @@ pub fn Canvas(
         if k <= 1 {
             return None;
         }
+        // Capture mode counts a render as pending work until its frame is committed.
+        #[cfg(not(feature = "desktop"))]
+        let _pending = crate::capture::pending_through_frame();
         let ed = editor.read();
         let resolved = crate::resolve_at(&ed, printer_dpi()).ok()?;
         crate::preview::render_preview_png_scaled(&resolved, k)
@@ -922,6 +1069,7 @@ pub fn Canvas(
         let ed = editor.read();
         let drag_state = drag();
         let selection = selected_indices.clone();
+        let total = ed.document().elements.len();
         ed.document()
             .elements
             .iter()
@@ -950,25 +1098,42 @@ pub fn Canvas(
                 };
                 let footprint =
                     geometry::footprint_of(frame, rotation, geometry::honors_rotation(element));
+                let failure = preview_failures
+                    .iter()
+                    .find(|(fid, _)| *fid == common.id)
+                    .map(|(_, reason)| reason.clone());
                 Some(Overlay {
                     index,
                     id: common.id.clone(),
+                    name: element_accessible_name(element, index, total, failure.as_deref()),
                     frame: FramePx::from_rect(footprint),
                     origin: common.frame,
                     selected: selection.contains(index),
                     primary: selection.primary() == Some(index),
                     locked: common.locked,
                     cursor: if common.locked { "default" } else { "move" },
-                    failure: preview_failures
-                        .iter()
-                        .find(|(fid, _)| *fid == common.id)
-                        .map(|(_, reason)| reason.clone()),
+                    failure,
                 })
             })
             .collect()
     } else {
         Vec::new()
     };
+    // The accessible list: one named entry per drawn element, built from the same
+    // overlays and the same selection the picture uses, so it cannot disagree.
+    let a11y_items: Vec<(usize, String, String, bool)> = overlays
+        .iter()
+        .map(|o| (o.index, o.id.clone(), o.name.clone(), o.selected))
+        .collect();
+    let item_indices: Vec<usize> = a11y_items.iter().map(|item| item.0).collect();
+    let tab_stop = list_tab_stop(&item_indices, active_entry(), selected_indices.primary());
+    let announcement = selection_announcement(
+        selected_indices.len(),
+        selected_indices
+            .primary()
+            .and_then(|p| overlays.iter().find(|o| o.index == p))
+            .map(|o| o.name.as_str()),
+    );
     let primary_can_rotate = selected_indices.is_single()
         && selected_indices
             .primary()
@@ -983,8 +1148,12 @@ pub fn Canvas(
     let length_mm = px_to_mm(page_h);
     let element_count = editor.read().document().elements.len();
     let aria = if has_preview {
+        let selected_note = match selected_indices.len() {
+            0 => String::new(),
+            n => format!(", {n} selected"),
+        };
         format!(
-            "Label preview, {width_mm:.0} x {length_mm:.0} mm, {element_count} elements, {PREVIEW_DPI} dpi, zoom {} percent",
+            "Label preview, {width_mm:.0} x {length_mm:.0} mm, {element_count} elements{selected_note}, {PREVIEW_DPI} dpi, zoom {} percent",
             (zoom * 100.0).round()
         )
     } else {
@@ -1117,10 +1286,66 @@ pub fn Canvas(
                     Some((client.x, client.y)),
                 );
             },
+            // The canvas speaks through a list: every element is a named option that
+            // Tab reaches while the canvas has focus, and the selection is announced
+            // from a polite live region. Both are drawn from the selection above.
+            div { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true",
+                "{announcement}"
+            }
+            if !a11y_items.is_empty() {
+                ul {
+                    class: "sr-only canvas-a11y-list",
+                    role: "listbox",
+                    "aria-label": "Label elements",
+                    "aria-multiselectable": "true",
+                    for (index, id, name, is_selected) in a11y_items.iter().cloned() {
+                        li {
+                            key: "{id}",
+                            id: "{list_entry_id(index)}",
+                            role: "option",
+                            tabindex: if tab_stop == Some(index) { "0" } else { "-1" },
+                            "aria-selected": if is_selected { "true" } else { "false" },
+                            "aria-label": "{name}",
+                            onfocus: move |_| active_entry.set(Some(index)),
+                            onkeydown: {
+                                let item_indices = item_indices.clone();
+                                move |e: KeyboardEvent| {
+                                    let modifiers = e.modifiers();
+                                    let Some(action) = list_key(
+                                        &item_indices,
+                                        index,
+                                        &e.key().to_string(),
+                                        modifiers.meta() || modifiers.ctrl(),
+                                        modifiers.shift(),
+                                    ) else {
+                                        return;
+                                    };
+                                    e.prevent_default();
+                                    e.stop_propagation();
+                                    let current = selection::SELECTION.peek().clone();
+                                    let next = selection_after(&current, index, action);
+                                    if next != current {
+                                        publish_selection(selected, next);
+                                    }
+                                    if let ListKey::Move { to, .. } = action {
+                                        active_entry.set(Some(to));
+                                        focus_list_entry(to);
+                                    }
+                                }
+                            },
+                            "{name}"
+                        }
+                    }
+                }
+            }
             if show_rulers {
                 div {
+                    class: "canvas-ruler canvas-ruler-corner",
+                    style: ruler_corner_style(ruler_size),
+                }
+                div {
                     class: "canvas-ruler canvas-ruler-h",
-                    style: "position:sticky; top:0; z-index:9; height:{ruler_size}px; width:{page_w * zoom}px; margin-left:{ruler_size}px;",
+                    style: ruler_h_style(ruler_size, page_w * zoom),
                     onmousemove: move |e: MouseEvent| {
                         ruler_hover.set(Some(e.data().element_coordinates().x));
                     },
@@ -1146,7 +1371,7 @@ pub fn Canvas(
                 if show_rulers {
                     div {
                         class: "canvas-ruler canvas-ruler-v",
-                        style: "position:sticky; left:0; top:0; z-index:8; width:{ruler_size}px; height:{page_h * zoom}px; flex:none;",
+                        style: ruler_v_style(ruler_size, page_h * zoom),
                         onmousemove: move |e: MouseEvent| {
                             ruler_hover_v.set(Some(e.data().element_coordinates().y));
                         },
@@ -1177,8 +1402,10 @@ pub fn Canvas(
                         }
                         div {
                             class: "canvas",
+                            "data-testid": "canvas",
                             style: if has_preview { format!("position:relative; width:{page_w}px; height:{page_h}px; background:{paper_bg}; user-select:none; transform:scale({zoom}); transform-origin:0 0;") } else { "position:relative; user-select:none;".to_string() },
-                            onmousedown: move |e: MouseEvent| {
+                            onpointerdown: move |e: PointerEvent| {
+                                active_pointer.set(pointer_after_press(e.data().pointer_id()));
                                 focus_canvas();
                                 let is_middle = e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Auxiliary);
                                 if is_middle || space() {
@@ -1222,7 +1449,10 @@ pub fn Canvas(
                                 }));
                                 e.prevent_default();
                             },
-                            onmousemove: move |e: MouseEvent| {
+                            onpointermove: move |e: PointerEvent| {
+                                if pointer_is_foreign(active_pointer(), e.data().pointer_id()) {
+                                    return;
+                                }
                                 let client = e.data().client_coordinates();
                                 pointer.set(Some((client.x, client.y)));
                                 let Some(mut state) = drag() else {
@@ -1378,7 +1608,12 @@ pub fn Canvas(
                                 }
                                 drag.set(Some(state));
                             },
-                            onmouseup: move |_| {
+                            onpointerup: move |e: PointerEvent| {
+                                if pointer_is_foreign(active_pointer(), e.data().pointer_id()) {
+                                    return;
+                                }
+                                active_pointer
+                                    .set(pointer_after_end(active_pointer(), e.data().pointer_id()));
                                 let Some(state) = drag() else {
                                     return;
                                 };
@@ -1434,6 +1669,33 @@ pub fn Canvas(
                                 drag.set(None);
                             },
                             onmouseleave: move |_| {
+                                active_pointer.set(None);
+                                let Some(state) = drag() else {
+                                    return;
+                                };
+                                match state.mode {
+                                    DragMode::Move | DragMode::Resize(_) => {
+                                        let mut ed = editor.write();
+                                        for (index, live) in state.changed_frames() {
+                                            let _ = ed.set_frame(index, live);
+                                        }
+                                        drop(ed);
+                                    }
+                                    _ => {}
+                                }
+                                snap_guides.set(Vec::new());
+                                guide_preview.set(None);
+                                mark.set(None);
+                                drag.set(None);
+                            },
+                            // The system took the touch (a gesture, an alert): end the drag the way
+                            // leaving the canvas does.
+                            onpointercancel: move |e: PointerEvent| {
+                                if pointer_is_foreign(active_pointer(), e.data().pointer_id()) {
+                                    return;
+                                }
+                                active_pointer
+                                    .set(pointer_after_end(active_pointer(), e.data().pointer_id()));
                                 let Some(state) = drag() else {
                                     return;
                                 };
@@ -1478,13 +1740,14 @@ pub fn Canvas(
                                     div { class: "canvas-grid horizontal", style: "position:absolute; top:{y}px; left:0; height:{border}px; width:{page_w}px; pointer-events:none;" }
                                 }
                             }
-                            for Overlay { index, id, frame, origin, selected: is_selected, primary, locked, cursor, failure } in overlays {
+                            for Overlay { index, id, frame, origin, selected: is_selected, primary, locked, cursor, failure, .. } in overlays {
                                 div {
                                     key: "{id}",
                                     class: if is_selected && primary { "canvas-element selected primary" } else if is_selected { "canvas-element selected" } else { "canvas-element" },
                                     style: "position:absolute; left:{frame.x}px; top:{frame.y}px; width:{frame.w}px; height:{frame.h}px; border:{border}px solid; cursor:{cursor};",
-                                    onmousedown: move |e: MouseEvent| {
+                                    onpointerdown: move |e: PointerEvent| {
                                         e.stop_propagation();
+                                        active_pointer.set(pointer_after_press(e.data().pointer_id()));
                                         focus_canvas();
                                         let is_middle = e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Auxiliary);
                                         let page = e.data().page_coordinates();
@@ -1617,6 +1880,7 @@ pub fn Canvas(
                                             title: "{reason}",
                                             style: "position:absolute; left:0; top:100%; min-width:{badge_px * 14.0}px; max-width:{badge_px * 22.0}px; margin-top:{border}px; padding:{badge_px * 0.4}px; font-size:{badge_px}px; line-height:1.3; background:var(--surface-panel); color:var(--status-danger); border:{border}px solid var(--status-danger); border-radius:{badge_px * 0.4}px; z-index:5; cursor:default;",
                                             onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                            onpointerdown: move |e: PointerEvent| e.stop_propagation(),
                                             ondoubleclick: move |e: MouseEvent| e.stop_propagation(),
                                             span { "Can't draw this: {reason} " }
                                             button {
@@ -1641,9 +1905,10 @@ pub fn Canvas(
                                                 class: "canvas-handle",
                                                 style: "position:absolute; width:{handle}px; height:{handle}px; {handle_style(h, handle / 2.0)}",
                                                 ondoubleclick: move |e: MouseEvent| e.stop_propagation(),
-                                                onmousedown: move |e: MouseEvent| {
+                                                onpointerdown: move |e: PointerEvent| {
                                                     e.stop_propagation();
                                                     e.prevent_default();
+                                                    active_pointer.set(pointer_after_press(e.data().pointer_id()));
                                                     focus_canvas();
                                                     if e.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
                                                         return;
@@ -1671,9 +1936,10 @@ pub fn Canvas(
                                             title: "Rotate in 90 degree steps (the label model stores quarter turns only)",
                                             style: "position:absolute; left:50%; top:{rotation_top}px; margin-left:{rotation_margin}px; width:{rotation_size}px; height:{rotation_size}px; cursor:grab;",
                                             ondoubleclick: move |e: MouseEvent| e.stop_propagation(),
-                                            onmousedown: move |e: MouseEvent| {
+                                            onpointerdown: move |e: PointerEvent| {
                                                 e.stop_propagation();
                                                 e.prevent_default();
+                                                active_pointer.set(pointer_after_press(e.data().pointer_id()));
                                                 focus_canvas();
                                                 if e.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
                                                     return;
@@ -1735,9 +2001,10 @@ pub fn Canvas(
                                 div {
                                     class: "canvas-guide vertical",
                                     style: "position:absolute; left:{position}px; top:0; width:{border}px; height:{page_h}px; cursor:ew-resize;",
-                                    onmousedown: move |e: MouseEvent| {
+                                    onpointerdown: move |e: PointerEvent| {
                                         e.stop_propagation();
                                         e.prevent_default();
+                                        active_pointer.set(pointer_after_press(e.data().pointer_id()));
                                         focus_canvas();
                                         let page = e.data().page_coordinates();
                                         let client = e.data().client_coordinates();
@@ -1766,9 +2033,10 @@ pub fn Canvas(
                                 div {
                                     class: "canvas-guide horizontal",
                                     style: "position:absolute; top:{position}px; left:0; height:{border}px; width:{page_w}px; cursor:ns-resize;",
-                                    onmousedown: move |e: MouseEvent| {
+                                    onpointerdown: move |e: PointerEvent| {
                                         e.stop_propagation();
                                         e.prevent_default();
+                                        active_pointer.set(pointer_after_press(e.data().pointer_id()));
                                         focus_canvas();
                                         let page = e.data().page_coordinates();
                                         let client = e.data().client_coordinates();
@@ -1884,6 +2152,9 @@ pub fn Canvas(
 pub fn use_preview(editor: Signal<Editor>) -> Memo<PreviewView> {
     let printer_dpi = use_context::<crate::PrinterDpi>().0;
     use_memo(move || {
+        // Capture mode counts a render as pending work until its frame is committed.
+        #[cfg(not(feature = "desktop"))]
+        let _pending = crate::capture::pending_through_frame();
         let ed = editor.read();
         match crate::resolve_at(&ed, printer_dpi()) {
             Ok(r) => match render_preview(&r) {
@@ -1923,8 +2194,90 @@ pub fn use_preview(editor: Signal<Editor>) -> Memo<PreviewView> {
     })
 }
 
+/// The pointer (mouse, finger or pen) that owns the drag in progress. A move or an end from any
+/// other pointer is foreign and ignored; with no drag in progress nothing is foreign.
+fn pointer_is_foreign(active: Option<i32>, id: i32) -> bool {
+    active.is_some_and(|owner| owner != id)
+}
+
+/// The owner after a press by `id`: a new press always takes over, so an end that was lost
+/// (the system took the touch) never leaves the canvas blocked.
+fn pointer_after_press(id: i32) -> Option<i32> {
+    Some(id)
+}
+
+/// The owner after an end or cancel by `id`: none, unless `id` is foreign, which changes nothing.
+fn pointer_after_end(active: Option<i32>, id: i32) -> Option<i32> {
+    if pointer_is_foreign(active, id) {
+        active
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_pressing_pointer_owns_the_drag_and_another_pointer_is_ignored() {
+        let owner = pointer_after_press(7);
+        assert_eq!(owner, Some(7));
+        assert!(!pointer_is_foreign(owner, 7));
+        // A second finger neither moves nor ends the drag.
+        assert!(pointer_is_foreign(owner, 8));
+        assert_eq!(pointer_after_end(owner, 8), Some(7));
+        // With no drag in progress no pointer is foreign.
+        assert!(!pointer_is_foreign(None, 8));
+    }
+
+    #[test]
+    fn the_end_or_cancel_of_the_owner_frees_the_canvas() {
+        // `onpointerup` and `onpointercancel` both use the same rule.
+        assert_eq!(pointer_after_end(Some(7), 7), None);
+        assert_eq!(pointer_after_end(None, 7), None);
+    }
+
+    #[test]
+    fn a_new_press_takes_over_from_a_lost_end() {
+        // The first touch never ended (the system took it); the next press owns the drag.
+        let stuck = pointer_after_press(7);
+        assert!(pointer_is_foreign(stuck, 9));
+        let next = pointer_after_press(9);
+        assert_eq!(next, Some(9));
+        assert!(pointer_is_foreign(next, 7));
+    }
+
+    #[test]
+    fn the_rulers_stick_to_the_scroll_edge_and_sit_above_the_label() {
+        // The label surface is a positioned layer with no z-index; both rulers
+        // carry one, the top ruler above the left one.
+        let top = ruler_h_style(24.0, 800.0);
+        let corner = ruler_corner_style(24.0);
+        let left = ruler_v_style(24.0, 600.0);
+        assert!(top.contains("position:sticky; top:calc(-1 * var(--space-5)); z-index:9;"));
+        assert!(
+            left.contains("position:sticky; left:calc(-1 * var(--space-5)); top:0; z-index:8;")
+        );
+        // The inset cancels the scroll area's padding, so a ruler sits on its edge
+        // and the label cannot scroll through a gap above or beside it.
+        let css = include_str!("styles/canvas.css");
+        let workspace = css
+            .lines()
+            .find(|line| line.starts_with(".workspace {"))
+            .expect("the workspace rule");
+        assert!(workspace.contains("padding:var(--space-5)"));
+        // The corner covers both rulers, so it is above the top one, and it takes no room.
+        assert!(corner.contains("position:sticky; top:calc(-1 * var(--space-5)); left:calc(-1 * var(--space-5)); z-index:10;"));
+        assert!(corner.contains("margin-bottom:-24px;"));
+        // Nothing in the canvas style sheet gives the label surface a z-index of its
+        // own, so the rulers stay above it.
+        let frame_rules: Vec<&str> = css
+            .lines()
+            .filter(|line| line.starts_with(".canvas-frame") || line.starts_with(".canvas {"))
+            .collect();
+        assert!(!frame_rules.is_empty());
+        assert!(frame_rules.iter().all(|line| !line.contains("z-index")));
+    }
     use super::*;
     use reyin_model::label::Element as LabelElement;
     use reyin_model::units::Um;
@@ -2403,6 +2756,310 @@ mod tests {
         );
         let both = canvas_chrome(true, true);
         assert!(both.show_rulers && both.show_canvas && !both.show_preview_error);
+    }
+
+    #[test]
+    fn an_element_is_named_by_kind_id_text_and_place() {
+        let doc = double_click_document();
+        let total = doc.elements.len();
+        let text_index = doc
+            .elements
+            .iter()
+            .position(|e| e.common().id == "t1")
+            .expect("text element");
+        let name = element_accessible_name(&doc.elements[text_index], text_index, total, None);
+        assert!(name.starts_with("Text t1: Reyin printer test"), "{name}");
+        assert!(
+            name.contains(&format!("layer {} of {total}", text_index + 1)),
+            "{name}"
+        );
+        let rect = doc
+            .elements
+            .iter()
+            .position(|e| e.common().id == "rect")
+            .expect("rect element");
+        let name = element_accessible_name(&doc.elements[rect], rect, total, Some("too big"));
+        assert!(name.starts_with("Rectangle rect, layer"), "{name}");
+        assert!(name.ends_with("cannot be drawn"), "{name}");
+        let locked = doc
+            .elements
+            .iter()
+            .position(|e| e.common().id == "locked-text")
+            .expect("locked element");
+        assert!(
+            element_accessible_name(&doc.elements[locked], locked, total, None)
+                .contains(", locked")
+        );
+    }
+
+    #[test]
+    fn a_long_text_is_cut_in_its_name() {
+        let element: LabelElement = serde_json::from_value(serde_json::json!({
+            "type": "text", "id": "long", "frame": {"x": 0, "y": 0, "w": 1000, "h": 1000},
+            "text": "a  very\nlong text that goes on and on and on past forty characters"
+        }))
+        .expect("text element");
+        let name = element_accessible_name(&element, 0, 1, None);
+        assert!(
+            name.contains("a very long text that goes on and on and..."),
+            "{name}"
+        );
+        assert!(name.contains("..."), "{name}");
+    }
+
+    #[test]
+    fn the_selection_is_announced_in_words() {
+        assert_eq!(selection_announcement(0, None), "No elements selected");
+        assert_eq!(
+            selection_announcement(1, Some("Text t1")),
+            "1 element selected: Text t1"
+        );
+        assert_eq!(
+            selection_announcement(4, Some("Text t1")),
+            "4 elements selected"
+        );
+    }
+
+    /// The canvas as HTML with the given selection published first.
+    fn canvas_html_with(select: &'static [usize]) -> String {
+        #[component]
+        fn Host(select: &'static [usize]) -> Element {
+            let dpi = use_signal(|| None::<u16>);
+            use_context_provider(move || crate::PrinterDpi(dpi));
+            let editor = use_signal(|| Editor::new(double_click_document()));
+            let selected = use_signal(|| select.first().copied());
+            let view = use_preview(editor);
+            use_hook(|| {
+                let mut next = selection::Selection::default();
+                for index in select {
+                    next.add(*index);
+                }
+                *selection::SELECTION.write() = next;
+            });
+            rsx! { Canvas { editor, selected, zoom: 1.0, view } }
+        }
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut dom = VirtualDom::new_with_props(Host, HostProps { select });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
+    #[test]
+    fn the_tab_stop_is_the_last_focused_entry_else_the_primary_else_the_first() {
+        let items = [2, 4, 7];
+        assert_eq!(list_tab_stop(&items, Some(4), Some(7)), Some(4));
+        assert_eq!(list_tab_stop(&items, None, Some(7)), Some(7));
+        assert_eq!(list_tab_stop(&items, None, None), Some(2));
+        // An entry that is gone (deleted, hidden) is not a stop.
+        assert_eq!(list_tab_stop(&items, Some(9), Some(4)), Some(4));
+        assert_eq!(list_tab_stop(&items, Some(9), Some(8)), Some(2));
+        assert_eq!(list_tab_stop(&[], Some(1), Some(1)), None);
+    }
+
+    #[test]
+    fn the_list_keys_move_select_toggle_and_extend() {
+        let items = [2, 4, 7];
+        let key = |k: &str, command: bool, shift: bool| list_key(&items, 4, k, command, shift);
+        assert_eq!(
+            key("ArrowDown", false, false),
+            Some(ListKey::Move {
+                to: 7,
+                extend: false
+            })
+        );
+        assert_eq!(
+            key("ArrowUp", false, false),
+            Some(ListKey::Move {
+                to: 2,
+                extend: false
+            })
+        );
+        assert_eq!(
+            key("Home", false, false),
+            Some(ListKey::Move {
+                to: 2,
+                extend: false
+            })
+        );
+        assert_eq!(
+            key("End", false, false),
+            Some(ListKey::Move {
+                to: 7,
+                extend: false
+            })
+        );
+        assert_eq!(
+            key("ArrowDown", false, true),
+            Some(ListKey::Move {
+                to: 7,
+                extend: true
+            })
+        );
+        assert_eq!(key(" ", false, false), Some(ListKey::Select));
+        assert_eq!(key("Enter", false, false), Some(ListKey::Select));
+        assert_eq!(key(" ", true, false), Some(ListKey::Toggle));
+        // The ends stop; they do not wrap.
+        assert_eq!(
+            list_key(&items, 7, "ArrowDown", false, false),
+            Some(ListKey::Move {
+                to: 7,
+                extend: false
+            })
+        );
+        // Tab and the canvas shortcuts are not the list's.
+        assert_eq!(key("Tab", false, false), None);
+        assert_eq!(key("Delete", false, false), None);
+        assert_eq!(key("ArrowLeft", false, false), None);
+        // An entry that is not in the list has no keys.
+        assert_eq!(list_key(&items, 5, "ArrowDown", false, false), None);
+    }
+
+    #[test]
+    fn moving_focus_never_changes_the_selection() {
+        let mut selection = Selection::default();
+        for i in [0, 1, 2] {
+            selection.add(i);
+        }
+        let moved = selection_after(
+            &selection,
+            1,
+            ListKey::Move {
+                to: 2,
+                extend: false,
+            },
+        );
+        assert_eq!(moved, selection, "plain focus moves leave the set alone");
+        // Space or Enter replaces it; Ctrl/Cmd+Space toggles; Shift+arrow extends.
+        let chosen = selection_after(&selection, 1, ListKey::Select);
+        assert_eq!(chosen.indices(), vec![1]);
+        let toggled = selection_after(&selection, 1, ListKey::Toggle);
+        assert_eq!(toggled.indices(), vec![0, 2]);
+        let extended = selection_after(
+            &Selection::single(0),
+            0,
+            ListKey::Move {
+                to: 3,
+                extend: true,
+            },
+        );
+        assert_eq!(extended.indices(), vec![0, 3]);
+    }
+
+    #[test]
+    fn the_list_mirrors_the_canvas_selection_without_moving_the_tab_stop() {
+        let html = canvas_html_with(&[0, 1, 2]);
+        assert_eq!(html.matches("aria-selected=\"true\"").count(), 3, "{html}");
+        // Selecting three does not turn three entries into Tab stops.
+        assert_eq!(
+            html.matches("role=\"option\" tabindex=\"0\"").count(),
+            1,
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn every_drawn_element_is_a_named_tab_stop_inside_the_canvas() {
+        let html = canvas_html_with(&[]);
+        let canvas_at = html.find("id=\"reyin-canvas\"").expect("canvas root");
+        let list_at = html.find("role=\"listbox\"").expect("accessible list");
+        assert!(list_at > canvas_at, "the list is inside the canvas: {html}");
+        let doc = double_click_document();
+        let drawn = doc.elements.iter().filter(|e| !e.common().hidden).count();
+        assert_eq!(html.matches("role=\"option\"").count(), drawn, "{html}");
+        // Exactly one option is a Tab stop; the rest are reached by the arrow keys.
+        assert_eq!(
+            html.matches("role=\"option\" tabindex=\"0\"").count(),
+            1,
+            "{html}"
+        );
+        assert_eq!(
+            html.matches("role=\"option\" tabindex=\"-1\"").count(),
+            drawn - 1,
+            "{html}"
+        );
+        assert!(html.contains("aria-multiselectable=\"true\""), "{html}");
+        for needed in [
+            "Text t1: Reyin printer test",
+            "Rectangle rect",
+            "aria-label=\"Label elements\"",
+        ] {
+            assert!(html.contains(needed), "missing {needed}: {html}");
+        }
+        assert!(
+            html.contains("role=\"status\""),
+            "live region exists: {html}"
+        );
+        assert!(html.contains("No elements selected"), "{html}");
+    }
+
+    #[test]
+    fn the_selection_is_spoken_and_named_on_the_canvas() {
+        let html = canvas_html_with(&[0, 1, 2]);
+        assert!(html.contains("3 elements selected"), "{html}");
+        assert!(
+            html.contains(", 3 selected,"),
+            "the canvas name counts them: {html}"
+        );
+        assert_eq!(html.matches("aria-selected=\"true\"").count(), 3, "{html}");
+        let one = canvas_html_with(&[1]);
+        assert!(one.contains("1 element selected: "), "{one}");
+        assert_eq!(one.matches("aria-selected=\"true\"").count(), 1, "{one}");
+    }
+
+    #[test]
+    fn the_properties_panel_says_it_edits_one_of_several_selected_elements() {
+        #[component]
+        fn Host() -> Element {
+            let dpi = use_signal(|| None::<u16>);
+            use_context_provider(move || crate::PrinterDpi(dpi));
+            let editor = use_signal(|| Editor::new(double_click_document()));
+            let selected = use_signal(|| Some(1usize));
+            let view = use_preview(editor);
+            use_hook(|| {
+                let mut next = selection::Selection::default();
+                for index in [0, 1, 2] {
+                    next.add(index);
+                }
+                *selection::SELECTION.write() = next;
+            });
+            rsx! { crate::inspector::PropertiesPane { editor, selected, view } }
+        }
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut dom = VirtualDom::new(Host);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(
+            html.contains("Editing 1 of 3 selected elements"),
+            "the panel says it edits one of several: {html}"
+        );
+        // Only the primary element's fields are shown, not the other two.
+        let ids: Vec<String> = double_click_document()
+            .elements
+            .iter()
+            .take(3)
+            .map(|e| e.common().id.clone())
+            .collect();
+        let header_at = html.find("selected-name").expect("the element header");
+        let header = &html[header_at
+            ..html[header_at..]
+                .find("</p>")
+                .map_or(html.len(), |n| header_at + n)];
+        assert!(header.contains(&ids[1]), "{header}");
+        assert!(
+            !header.contains(&ids[0]) && !header.contains(&ids[2]),
+            "{header}"
+        );
+        assert!(!html.contains("3 elements</span>"), "{html}");
+        // Other selected elements never become edit targets.
+        assert_eq!(
+            crate::inspector::selection::published_or_single(Some(1), &[]),
+            vec![1],
+            "the panel edits the primary only"
+        );
     }
 
     #[test]

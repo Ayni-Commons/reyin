@@ -1208,6 +1208,30 @@ mod service {
         assert_eq!(plan.token, fx.ctl().join("control.token"));
         let config = fx.load().unwrap();
         assert_eq!(config.automation.input_dirs, vec![fx.inbox()]);
+        assert!(
+            !config.ipp.enabled,
+            "the service template ships IPP off (SE-1 M1)"
+        );
+    }
+
+    /// SE-1 M1 (T142-S3): the IPP listener has no credential and sits outside the control
+    /// group and `allowed_users` gates, so the shipped service template turns it off. Read
+    /// as the daemon reads it, on any account (no ownership fixture needed).
+    #[test]
+    fn ipp_off_in_template() {
+        let template =
+            std::fs::read_to_string(repo_file("packaging/linux/reyind-service.toml")).unwrap();
+        let parsed: toml::Table = toml::from_str(&template).unwrap();
+        assert_eq!(
+            parsed["ipp"]["enabled"],
+            toml::Value::Boolean(false),
+            "the service template must ship [ipp] enabled = false"
+        );
+        assert_eq!(parsed["control"]["mode"].as_str(), Some("service"));
+        // and it is the daemon's own reading of the file, not only the TOML text
+        let config: reyind::config::Config = toml::from_str(&template).unwrap();
+        assert!(!config.ipp.enabled);
+        assert!(reyind::daemon::startup_ipp_service_warning(&config).is_none());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

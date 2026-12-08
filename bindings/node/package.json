@@ -1,6 +1,6 @@
 {
   "name": "reyin",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "private": true,
   "description": "Reyin Node.js binding: print labels on Linux, macOS and Windows through the bundled Reyin engine and CLI.",
   "main": "index.js",
@@ -32,17 +32,17 @@
   "engines": {
     "node": ">=18.20.0"
   },
-  "license": "Apache-2.0",
+  "license": "MIT OR Apache-2.0",
   "repository": "https://github.com/Ayni-Commons/reyin",
   "napi": {
     "name": "reyin_node"
   },
   "optionalDependencies": {
-    "@reyin/darwin-arm64": "0.1.0-alpha.1",
-    "@reyin/linux-x64-gnu": "0.1.0-alpha.1",
-    "@reyin/linux-arm64-gnu": "0.1.0-alpha.1",
-    "@reyin/win32-x64-msvc": "0.1.0-alpha.1",
-    "@reyin/win32-arm64-msvc": "0.1.0-alpha.1"
+    "@reyin/darwin-arm64": "0.1.0-alpha.2",
+    "@reyin/linux-x64-gnu": "0.1.0-alpha.2",
+    "@reyin/linux-arm64-gnu": "0.1.0-alpha.2",
+    "@reyin/win32-x64-msvc": "0.1.0-alpha.2",
+    "@reyin/win32-arm64-msvc": "0.1.0-alpha.2"
   },
   "scripts": {
     "build": "node scripts/build-native.js",

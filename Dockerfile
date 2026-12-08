@@ -8,7 +8,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY . .
-RUN cargo build --release -p reyind
+# Map the build folder and the toolchain folders of this image out of the binary's paths.
+RUN RUSTFLAGS="--remap-path-prefix=/app=/build/reyin --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup" \
+    cargo build --release -p reyind
 # The public image must not contain PDFium (AR-1); this fails the build if it does.
 RUN cargo xtask release-check features
 

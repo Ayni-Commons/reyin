@@ -732,14 +732,14 @@ mod input {
     }
 
     /// A protected file inside an input directory refuses the directory (the key, the
-    /// config file, the hub database, the JWKS file), even when the file is a symlink or
+    /// config file, the hub database and its lock file), even when the file is a symlink or
     /// the protected path is spelled through a symlinked ancestor.
     #[test]
     fn protected_files_inside_an_input_dir_refuse_the_dir() {
         let (_g, root) = tmp();
         let input = root.join("labels");
         mkdir(&input);
-        for name in ["key.pem", "reyind.toml", "hub.db", "jwks.json"] {
+        for name in ["key.pem", "reyind.toml", "hub.db", "hub.db.lock"] {
             let file = input.join(name);
             std::fs::write(&file, "secret").unwrap();
             assert_eq!(
@@ -1787,7 +1787,7 @@ mod config {
     }
 
     /// The protected set of the configuration: the TLS key, the hub database, the hub
-    /// admin socket directory, the JWKS file, the configuration file and `automation.db`
+    /// admin socket directory, the configuration file and `automation.db`
     /// are each refused as (or inside) an input directory.
     #[test]
     fn protected_set_covers_every_secret_the_daemon_holds() {
@@ -1811,11 +1811,6 @@ mod config {
                 "[hub]\nenabled = false\nadmin_socket = \"@SOCK@\"\n".into(),
                 root.join("k3"),
             ),
-            (
-                "jwks file",
-                "[hub]\nenabled = false\nauth_jwks = \"@JWKS@\"\n".into(),
-                root.join("k4"),
-            ),
         ];
         for (label, template, dir) in cases {
             mkdir(&dir);
@@ -1824,9 +1819,8 @@ mod config {
                 .replace("@CERT@", &file("cert.pem"))
                 .replace("@KEY@", &file("key.pem"))
                 .replace("@DB@", &file("hub.db"))
-                .replace("@SOCK@", &file("admin.sock"))
-                .replace("@JWKS@", &file("jwks.json"));
-            for n in ["cert.pem", "key.pem", "hub.db", "jwks.json"] {
+                .replace("@SOCK@", &file("admin.sock"));
+            for n in ["cert.pem", "key.pem", "hub.db"] {
                 std::fs::write(dir.join(n), "x").unwrap();
             }
             let text = format!(

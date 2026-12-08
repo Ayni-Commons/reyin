@@ -80,7 +80,9 @@ const EVAL_BASELINE: &[(&str, usize)] = &[
 const URL_BASELINE: &[(&str, usize)] = &[
     ("actions/canvas.rs", 1),
     ("actions/mod.rs", 3),
-    ("canvas.rs", 32),
+    // 33: the sticky rulers added `style: ruler_corner_style(ruler_size)`, built from two numbers
+    // only (like `ruler_h_style` and `ruler_v_style`); no document text reaches it.
+    ("canvas.rs", 33),
     ("context_menu.rs", 1),
     ("file_bar.rs", 1),
     ("inspector/qr.rs", 1),

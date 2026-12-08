@@ -1,6 +1,7 @@
 [package]
 name = "reyin-model"
 description = "Shared vocabulary and contracts for Reyin: units, options, raster, Driver and Transport traits."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

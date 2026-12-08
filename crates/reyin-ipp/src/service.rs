@@ -277,6 +277,7 @@ fn pending(job_id: u32) -> JobInfo {
         state: JobState::Pending,
         name: String::new(),
         owner: None,
+        reasons: Vec::new(),
     }
 }
 
@@ -1323,6 +1324,7 @@ mod tests {
                 state: JobState::Pending,
                 name: document.name.clone(),
                 owner: document.user.clone(),
+                reasons: Vec::new(),
             };
             state.submitted.push(document);
             state.jobs.push(info.clone());
@@ -2380,6 +2382,94 @@ mod tests {
                 length_um: Some(152_000),
             })
         );
+    }
+
+    const DEFAULT_STOCK: crate::jobs::MediaStock = crate::jobs::MediaStock {
+        width_um: 102_000,
+        length_um: Some(152_000),
+    };
+
+    #[test]
+    fn print_job_without_media_uses_the_advertised_default() {
+        for (id, format) in [
+            (60, "image/png"),
+            (61, "image/jpeg"),
+            (62, "application/pdf"),
+        ] {
+            let (state, sink) = test_state_with_sink();
+            let response = handle(
+                &state,
+                &access(),
+                &print_job_request(id, format, b"DOCUMENT"),
+            );
+            assert_eq!(status(&response), 0x0000, "{format}");
+            let state = sink.state.lock().unwrap();
+            assert_eq!(state.submitted[0].media, Some(DEFAULT_STOCK), "{format}");
+        }
+    }
+
+    #[test]
+    fn create_job_without_media_uses_the_advertised_default() {
+        let (state, sink) = test_state_with_sink();
+        let created = handle(
+            &state,
+            &access(),
+            &job_request_with_template(
+                63,
+                CREATE_JOB,
+                "copies",
+                Value::Integer(1),
+                None,
+                "image/png",
+                &[],
+            ),
+        );
+        assert_eq!(status(&created), 0x0000);
+        for (id, operation) in [(64, SEND_DOCUMENT), (65, CLOSE_JOB)] {
+            assert_eq!(
+                status(&handle(
+                    &state,
+                    &access(),
+                    &job_request(operation, id, 1, b"abc")
+                )),
+                0x0000
+            );
+        }
+        assert_eq!(
+            sink.state.lock().unwrap().submitted[0].media,
+            Some(DEFAULT_STOCK)
+        );
+    }
+
+    #[test]
+    fn a_job_that_could_not_print_reports_its_reason() {
+        let (state, sink) = test_state_with_sink();
+        assert_eq!(
+            status(&handle(
+                &state,
+                &access(),
+                &print_job_request(66, "image/png", b"X")
+            )),
+            0x0000
+        );
+        let before = handle(
+            &state,
+            &access(),
+            &job_request(GET_JOB_ATTRIBUTES, 67, 1, &[]),
+        );
+        assert!(contains_name(&before, "none"));
+        {
+            let mut inner = sink.state.lock().unwrap();
+            inner.jobs[0].state = JobState::Aborted;
+            inner.jobs[0].reasons = vec!["document-format-error".into()];
+        }
+        let after = handle(
+            &state,
+            &access(),
+            &job_request(GET_JOB_ATTRIBUTES, 68, 1, &[]),
+        );
+        assert!(contains_name(&after, "document-format-error"));
+        assert!(!contains_name(&after, "none"));
     }
 
     #[test]
@@ -4543,7 +4633,7 @@ mod tests {
         });
         let ipp = request(GET_PRINTER_ATTRIBUTES, 3);
         let head = format!(
-            "POST /ipp/print HTTP/1.1\r\nHost: x\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "POST /ipp/print HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             ipp.len()
         );
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();

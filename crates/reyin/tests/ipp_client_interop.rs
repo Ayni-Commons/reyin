@@ -57,7 +57,7 @@ async fn post(addr: std::net::SocketAddr, slug: &str, body: &[u8]) -> Vec<u8> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let head = format!(
         "POST /ipp/print/{slug} HTTP/1.1
-Host: x
+Host: localhost
 Content-Type: application/ipp
 Content-Length: {}
 Connection: close

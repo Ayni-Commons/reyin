@@ -1,0 +1,322 @@
+[
+ {
+  "query": "capture=1",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "theme=light&capture=1",
+  "expect": "light"
+ },
+ {
+  "query": "capture=1&demo=qr",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&demo=shipping&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&capture=1",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&%63apture=1",
+  "expect": ""
+ },
+ {
+  "query": "%63apture=%31",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=%6Cight",
+  "expect": "light"
+ },
+ {
+  "query": "capture=1&theme=l%69ght",
+  "expect": "light"
+ },
+ {
+  "query": "capture=1&theme=%64ark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&theme=system",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=Dark",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=dark%20",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=dark+",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&the+me=dark",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&Theme=dark",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=blue&theme=dark",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=dark&theme=light",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&theme=%6clight",
+  "expect": ""
+ },
+ {
+  "query": "theme&capture=1&demo",
+  "expect": ""
+ },
+ {
+  "query": "theme&capture=1&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&selection=1&other=x",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=%&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&theme=%2&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&theme=%zz&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&theme=%G1&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&theme=%ff&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&theme=%c3%28&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&theme=%80&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&theme=%ED%A0%80&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&%=x&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&%zz=x&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&capture=%zz",
+  "expect": ""
+ },
+ {
+  "query": "capture=%zz&capture=1",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&theme=dark",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=%64%64%64%64%64%64%64%64%64%64%64&theme=dark",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=%64%64%64%64%64%64%64%64%64%64",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn=1&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn=1&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&theme=<script>alert(1)</script>",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&theme=../../etc/passwd&theme=dark",
+  "expect": ""
+ },
+ {
+  "query": "capture=1&demo=%3Cscript%3E&theme=dark",
+  "expect": "dark"
+ },
+ {
+  "query": "capture=1&theme=dark&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "expect": "dark"
+ },
+ {
+  "query": "",
+  "expect": null
+ },
+ {
+  "query": "theme=dark",
+  "expect": null
+ },
+ {
+  "query": "demo=qr&theme=dark",
+  "expect": null
+ },
+ {
+  "query": "capture",
+  "expect": null
+ },
+ {
+  "query": "capture=",
+  "expect": null
+ },
+ {
+  "query": "&&&",
+  "expect": null
+ },
+ {
+  "query": "capture=0",
+  "expect": null
+ },
+ {
+  "query": "capture=true",
+  "expect": null
+ },
+ {
+  "query": "capture=11",
+  "expect": null
+ },
+ {
+  "query": "capture=%20",
+  "expect": null
+ },
+ {
+  "query": "capture=1%20",
+  "expect": null
+ },
+ {
+  "query": "Capture=1",
+  "expect": null
+ },
+ {
+  "query": "CAPTURE=1",
+  "expect": null
+ },
+ {
+  "query": "capture =1",
+  "expect": null
+ },
+ {
+  "query": "capture=%31%31",
+  "expect": null
+ },
+ {
+  "query": "capture=+1",
+  "expect": null
+ },
+ {
+  "query": "capture=1+",
+  "expect": null
+ },
+ {
+  "query": "capture=0&capture=1",
+  "expect": null
+ },
+ {
+  "query": "capture=1&capture=0",
+  "expect": null
+ },
+ {
+  "query": "capture=1&capture=",
+  "expect": null
+ },
+ {
+  "query": "capture=1&capture=2&capture=1",
+  "expect": null
+ },
+ {
+  "query": "capture=1&%63apture=0",
+  "expect": null
+ },
+ {
+  "query": "capture=%",
+  "expect": null
+ },
+ {
+  "query": "capture=%2",
+  "expect": null
+ },
+ {
+  "query": "capture=%zz",
+  "expect": null
+ },
+ {
+  "query": "capture=%ff",
+  "expect": null
+ },
+ {
+  "query": "capture=%c3%28",
+  "expect": null
+ },
+ {
+  "query": "capture=111111111111111111111111111111111",
+  "expect": null
+ },
+ {
+  "query": "capture=1&capture=111111111111111111111111111111111",
+  "expect": null
+ },
+ {
+  "query": "??capture=1",
+  "expect": null
+ },
+ {
+  "query": "capture=1#theme=dark",
+  "expect": null
+ },
+ {
+  "query": "capture=1&theme=dark&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "expect": null
+ },
+ {
+  "query": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "expect": null
+ },
+ {
+  "query": "?capture=1",
+  "expect": null
+ },
+ {
+  "query": "capture=1&capture=1&capture=1&capture=x",
+  "expect": null
+ }
+]

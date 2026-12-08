@@ -1,4 +1,7 @@
-//! Append-only, hash-chained audit log for hub and multi-tenant admin actions.
+//! Append-only, hash-chained audit log for hub admin actions.
+//!
+//! The workspace lifecycle actions are recorded by a hosted creation endpoint
+//! outside this crate; the single-workspace hub never writes them.
 //!
 //! Threat repudiation asks the hub to record joins, roster changes,
 //! revocations and key rotations so an operator can attribute actions after the
@@ -47,9 +50,9 @@ const AUDIT_DOMAIN: &[u8] = b"reyin audit v1";
 /// The security-relevant action an audit entry records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuditAction {
-    /// A multi-tenant hub created a workspace from a creation ticket.
+    /// A hosted creation endpoint created a workspace from a creation ticket.
     WorkspaceCreate,
-    /// An operator removed a workspace from the tenant registry.
+    /// An operator removed a workspace from a hosted tenant registry.
     WorkspaceUnregister,
     /// Unregistered workspace data was deleted.
     WorkspaceCleanup,

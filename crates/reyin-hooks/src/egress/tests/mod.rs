@@ -577,3 +577,96 @@ fn scheme_table() {
         assert_eq!(check_url(url).is_ok(), ok, "{url}");
     }
 }
+
+/// The egress guard's global check and the mobile local-destination classifier
+/// (`reyin_channel::destination`) never both accept an address. The two sets are
+/// disjoint, not complements: CGNAT, multicast, documentation and reserved space are refused by
+/// both; the classifier refuses every gateway form (NAT64, 6to4, Teredo), while egress refuses
+/// 6to4 and Teredo and accepts NAT64 only with a global embedded address. The test sits here because
+/// `reyin-hooks` depends on `reyin-channel`, so only this crate sees both checks.
+#[test]
+fn global_and_local_destinations_are_disjoint() {
+    use reyin_channel::destination::{LocalKind, classify_local, is_local_destination};
+
+    let both = |a: IpAddr| is_globally_reachable(a) && is_local_destination(a);
+    let rows = [
+        "127.0.0.1",
+        "::1",
+        "::ffff:127.0.0.1",
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.1.5",
+        "::ffff:192.168.1.5",
+        "169.254.169.254",
+        "fd00::1",
+        "fe80::1",
+        "8.8.8.8",
+        "::ffff:8.8.8.8",
+        "2606:4700::1111",
+        "0.0.0.0",
+        "::",
+        "100.64.0.1",
+        "224.0.0.1",
+        "ff02::1",
+        "255.255.255.255",
+        "192.0.2.1",
+        "2001:db8::1",
+        "240.0.0.1",
+        "::10.0.0.1",
+        "::8.8.8.8",
+        "64:ff9b::a00:1",
+        "64:ff9b::808:808",
+        "2002:c0a8:101::",
+        "2002:808:808::1",
+        "2001:0:4136:e378:8000:63bf:3f57:fefe",
+    ];
+    for text in rows {
+        assert!(!both(ip(text)), "{text} passes both checks");
+    }
+    // The gateway forms that carry a private address are refused by both.
+    for text in [
+        "64:ff9b::a00:1",
+        "2002:c0a8:101::",
+        "2001:0:4136:e378:8000:63bf:3f57:fefe",
+    ] {
+        assert!(denied(text), "{text} passes egress");
+        assert!(!is_local_destination(ip(text)), "{text} counts as local");
+    }
+    // `::1` is loopback for the classifier, judged before any unmapping.
+    assert_eq!(classify_local(ip("::1")), Some(LocalKind::Loopback));
+    // A sweep: two addresses in every IPv4 /16, bare and in each IPv6 form that carries one.
+    for high in 0..=u16::MAX {
+        for low in [0x0001_u16, 0xfffe] {
+            let v4 = Ipv4Addr::from((u32::from(high) << 16) | u32::from(low));
+            let o = v4.octets();
+            let forms = [
+                IpAddr::V4(v4),
+                IpAddr::V6(v4.to_ipv6_mapped()),
+                IpAddr::V6(v4.to_ipv6_compatible()),
+                IpAddr::V6(Ipv6Addr::new(
+                    0x64,
+                    0xff9b,
+                    0,
+                    0,
+                    0,
+                    0,
+                    u16::from_be_bytes([o[0], o[1]]),
+                    u16::from_be_bytes([o[2], o[3]]),
+                )),
+                IpAddr::V6(Ipv6Addr::new(
+                    0x2002,
+                    u16::from_be_bytes([o[0], o[1]]),
+                    u16::from_be_bytes([o[2], o[3]]),
+                    0,
+                    0,
+                    0,
+                    0,
+                    1,
+                )),
+            ];
+            for form in forms {
+                assert!(!both(form), "{form} passes both checks");
+            }
+        }
+    }
+}

@@ -1,3 +1,11 @@
+destination: enum LocalKind variant LinkLocal
+destination: enum LocalKind variant Loopback
+destination: enum LocalKind variant Private
+destination: pub enum LocalKind
+destination: pub fn classify_local(ip: IpAddr) -> Option<LocalKind>
+destination: pub fn embedded_v4_any(ip: Ipv6Addr) -> Option<Ipv4Addr>
+destination: pub fn is_local_destination(ip: IpAddr) -> bool
+destination: pub fn unmap_v4(ip: IpAddr) -> IpAddr
 endpoint: enum Host variant Ip(IpAddr)
 endpoint: enum Host variant Name(String)
 endpoint: enum Scheme variant Http
@@ -37,6 +45,7 @@ error: pub const ERROR_CODE: &str
 error: pub const fn code(&self) -> &'static str
 error: pub enum ChannelError
 error: pub fn into_model(self) -> ModelError
+lib: pub mod destination
 lib: pub mod endpoint
 lib: pub mod error
 lib: pub mod pin
@@ -49,14 +58,13 @@ pin: pub fn host(&self) -> &ServerName<'static>
 pin: pub fn new(endpoint: &Endpoint, sha256: [u8; 32]) -> Result<Self, ChannelError>
 pin: pub struct Pin
 tls: enum ChannelKind variant AutomationEgress
-tls: enum ChannelKind variant Jwks
 tls: enum ChannelKind variant Relay
 tls: enum ChannelKind variant Sync
 tls: enum RootsPolicy variant BundledPublicRoots
 tls: enum Trust variant Pinned(Pin)
 tls: enum Trust variant PublicRoots
 tls: enum Trust variant Roots(Vec<CertificateDer<'static>>)
-tls: pub const CHANNEL_KINDS: [ChannelKind; 4]
+tls: pub const CHANNEL_KINDS: [ChannelKind; 3]
 tls: pub const fn name(self) -> &'static str
 tls: pub const fn roots_policy(kind: ChannelKind) -> RootsPolicy
 tls: pub enum ChannelKind

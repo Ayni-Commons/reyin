@@ -10,6 +10,14 @@ use crate::inspector::refusal;
 use crate::props_panel::{change_props, try_patch_with_settle};
 use crate::text_style::TextStyleControls;
 
+/// What the Text Inspector says while the label has no variables: where to create one. The
+/// menu that holds Edit variables is "Label data" in the browser and "Automations" on the desktop.
+pub(crate) const NO_VARIABLES_HINT: &str = if cfg!(feature = "native-api") {
+    "No variables yet. Create one in the Variables panel (left rail), or with Automations > Edit variables, then insert it here."
+} else {
+    "No variables yet. Create one in the Variables panel (left rail) or from the Label data menu, then insert it here."
+};
+
 fn align_key(a: HAlign) -> &'static str {
     match a {
         HAlign::Left => "left",
@@ -123,13 +131,7 @@ pub(crate) fn TextSettings(
                 on_apply: move |value: String| apply_text(value),
             }
             if variable_keys.is_empty() {
-                p { class: "field-hint",
-                    if cfg!(all(feature = "wasm-public", not(feature = "native-api"))) {
-                        "No variables yet. Create one in the Variables panel (left rail) or from the Label data menu, then insert it here."
-                    } else {
-                        "No variables yet. Create one in the Variables panel (left rail), or with Automations > Edit variables, then insert it here."
-                    }
-                }
+                p { class: "field-hint", "{NO_VARIABLES_HINT}" }
             } else {
                 crate::inspector::fields::SelectField {
                     id: "insp-text-variable",
@@ -231,6 +233,22 @@ pub(crate) fn TextSettings(
                 }),
             }
             p { class: "field-hint", "Text size is limited to {max_pt:.0} pt by the label resolution." }
+        }
+    }
+}
+
+#[cfg(test)]
+mod hint_tests {
+    use super::*;
+
+    /// The hint names the menu that holds Edit variables in this build.
+    #[test]
+    fn the_no_variables_hint_names_the_menu_of_this_build() {
+        if cfg!(feature = "native-api") {
+            assert!(NO_VARIABLES_HINT.contains("Automations > Edit variables"));
+        } else {
+            assert!(NO_VARIABLES_HINT.contains("from the Label data menu"));
+            assert!(!NO_VARIABLES_HINT.contains("Automations"));
         }
     }
 }

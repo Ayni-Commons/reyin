@@ -165,7 +165,7 @@ button.link { display:inline; min-height:0; padding:0; border:0; background:none
 .real-scroll { max-width:100%; overflow-x:auto; padding-bottom:var(--space-2); }
 .real-size { display:flex; flex-direction:column; }
 .real-label { position:relative; box-sizing:border-box; background:var(--canvas-surface); border:1px solid var(--border-control);  }
-.real-img { display:block; width:100%; height:100%; image-rendering:pixelated; }
+.real-img { display:block; width:100%; height:100%; }
 .real-guard { position:absolute; border:1px dashed var(--status-warning); pointer-events:none; }
 .real-ruler { display:block; overflow:visible; }
 .real-ruler line { stroke:var(--text-secondary); stroke-width:1; }

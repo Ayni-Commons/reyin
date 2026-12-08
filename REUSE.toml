@@ -123,6 +123,12 @@ SPDX-FileCopyrightText = "The gtk-rs Project Developers"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = ["vendor/dioxus-desktop-0.7.10/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "Jonathan Kelley and the Dioxus contributors"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+[[annotations]]
 path = ["vendor/pulp-0.22.3/**", "vendor/patches/pulp-*.patch"]
 precedence = "override"
 SPDX-FileCopyrightText = "sarah quiñones"
@@ -158,6 +164,12 @@ path = ["vendor/patches/glib-macros-*.patch", "vendor/patches/gtk3-macros-*.patc
 precedence = "override"
 SPDX-FileCopyrightText = ["The gtk-rs Project Developers", "2026 Fernando Sanjar Mazzilli"]
 SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["vendor/patches/dioxus-desktop-*.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = ["Jonathan Kelley and the Dioxus contributors", "2026 Fernando Sanjar Mazzilli"]
+SPDX-License-Identifier = "MIT OR Apache-2.0"
 
 [[annotations]]
 path = ["vendor/patches/pulp-*.patch"]

@@ -74,6 +74,11 @@ pub(crate) fn PropertiesPane(
         let ed = editor.read();
         selection::valid(&ed, &selection::effective(selected()))
     };
+    // Editing stays with the primary element; say so when others are selected too.
+    let also_selected = selection::selected_beyond_primary(
+        selected(),
+        &crate::canvas::selection::SELECTION().indices(),
+    );
     // A published multi-selection that no longer addresses elements (delete,
     // undo that shortened the label) is dropped here; the canvas and the layers panel also call
     // clear_multi on undo/redo of their own selection.
@@ -91,6 +96,9 @@ pub(crate) fn PropertiesPane(
     });
     let warnings = view.read().warnings.clone();
     rsx! {
+        if let Some(total) = also_selected {
+            p { class: "field-hint", role: "status", "Editing 1 of {total} selected elements: the one shown below." }
+        }
         InspectorBody { editor, selected, indices, warnings }
     }
 }

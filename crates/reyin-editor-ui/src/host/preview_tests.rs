@@ -1237,3 +1237,62 @@ mod run_tests;
 
 #[cfg(test)]
 mod drawing_tests;
+
+#[test]
+fn saved_printers_are_offered_in_the_batch_and_only_while_they_are_saved() {
+    // Printers saved on the Print screen (a network address and a profile) are printers a batch
+    // can choose, though no search ever finds them; one that cannot be printed to is left out; and
+    // the engine's journal, which keeps what was registered, never becomes a second list: a printer
+    // removed in Settings is gone from the batch.
+    use crate::printer_picker::FIELD;
+    let rig = rig(&small());
+    let list = |rig: &Rig| {
+        run(rig.api.list_printers(false, PageRequest::plan_rows(10)))
+            .expect("list")
+            .items()
+            .iter()
+            .map(|p| p.choice)
+            .collect::<Vec<_>>()
+    };
+    let named = |rig: &Rig, id: &str| {
+        list(rig)
+            .into_iter()
+            .find(|c| rig.api.preview().id_of(*c).is_some_and(|i| i.0 == id))
+    };
+    assert_eq!(
+        list(&rig).len(),
+        1,
+        "only the found printer before anything is saved"
+    );
+    let first = format!("n|net-9100{FIELD}tcp{FIELD}127.0.0.1:9100{FIELD}zebra-zd421-203");
+    let second = format!("n|net-9101{FIELD}tcp{FIELD}127.0.0.1:9101{FIELD}generic-tspl-203");
+    let bluetooth = format!("b|ble-x{FIELD}ble{FIELD}AA:BB{FIELD}zebra-zd421-203");
+    let unknown = format!("n|net-9102{FIELD}tcp{FIELD}127.0.0.1:9102{FIELD}no-such-profile");
+    rig.api
+        .preview()
+        .use_saved_printers(vec![bluetooth, unknown, first.clone(), second.clone()]);
+    assert_eq!(
+        list(&rig).len(),
+        3,
+        "both saved network printers, not the other two"
+    );
+    assert_eq!(list(&rig).len(), 3, "listing again does not add them twice");
+    let a = named(&rig, "tcp:127.0.0.1:9100").expect("the first saved printer");
+    let b = named(&rig, "tcp:127.0.0.1:9101").expect("the second saved printer");
+    assert_ne!(a, b);
+    // The second saved printer is removed in Settings: the journal still holds it, the batch does not
+    // offer it. The first one stays, and the found printer is not affected.
+    rig.api.preview().use_saved_printers(vec![first]);
+    assert_eq!(list(&rig).len(), 2);
+    assert!(named(&rig, "tcp:127.0.0.1:9100").is_some());
+    assert!(
+        named(&rig, "tcp:127.0.0.1:9101").is_none(),
+        "a removed printer is gone"
+    );
+    // And it comes back when it is saved again.
+    rig.api.preview().use_saved_printers(vec![second]);
+    assert!(named(&rig, "tcp:127.0.0.1:9101").is_some());
+    assert!(named(&rig, "tcp:127.0.0.1:9100").is_none());
+    rig.api.preview().use_saved_printers(Vec::new());
+    assert_eq!(list(&rig).len(), 1, "nothing saved: only what was found");
+}

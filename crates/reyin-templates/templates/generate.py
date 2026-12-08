@@ -274,8 +274,9 @@ add(
         text_var("caption", "Caption", max_len=60),
     ],
     [
-        qr("main-qr", 2.54, 2.54, 35, {"format": "url", "url": "{{link}}"}),
-        text("caption-line", 2.54, 37.5, 35, 0.1, "{{default caption \"\"}}", size=6,
+        # The QR leaves a 3.5 mm band above the bottom margin for the caption line.
+        qr("main-qr", 4.5, 2.54, 31, {"format": "url", "url": "{{link}}"}),
+        text("caption-line", 2.54, 34, 35, 3.5, "{{default caption \"\"}}", size=6,
              align="center", print_if="caption"),
     ],
     {

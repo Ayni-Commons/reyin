@@ -168,6 +168,52 @@ pub(crate) fn Settings() -> Element {
     }
 }
 
+/// More: three dots in a row.
+#[component]
+pub(crate) fn MoreDots() -> Element {
+    rsx! {
+        Icon {
+            circle { cx: "4.5", cy: "10", r: "1" }
+            circle { cx: "10", cy: "10", r: "1" }
+            circle { cx: "15.5", cy: "10", r: "1" }
+        }
+    }
+}
+
+/// Undo: an arrow turning back to the left.
+#[component]
+pub(crate) fn Undo() -> Element {
+    rsx! { Icon { path { d: "M7 5L3.5 8.5L7 12" } path { d: "M4 8.5h8a4 4 0 0 1 0 8h-3" } } }
+}
+
+/// Redo: an arrow turning on to the right.
+#[component]
+pub(crate) fn Redo() -> Element {
+    rsx! { Icon { path { d: "M13 5l3.5 3.5L13 12" } path { d: "M16 8.5H8a4 4 0 0 0 0 8h3" } } }
+}
+
+/// Save: a floppy disk.
+#[component]
+pub(crate) fn Save() -> Element {
+    rsx! {
+        Icon {
+            path { d: "M4 3.5h9.5L16.5 6.5v10h-12.5z" }
+            path { d: "M7 3.5v4h6v-4M6.5 16.5v-5h7v5" }
+        }
+    }
+}
+
+/// A stack of sheets: a batch of labels, or a saved template.
+#[component]
+pub(crate) fn Stack() -> Element {
+    rsx! {
+        Icon {
+            path { d: "M10 3l7 3.5-7 3.5-7-3.5z" }
+            path { d: "M3 10l7 3.5 7-3.5M3 13.5l7 3.5 7-3.5" }
+        }
+    }
+}
+
 #[component]
 pub(crate) fn DragHandle() -> Element {
     rsx! {

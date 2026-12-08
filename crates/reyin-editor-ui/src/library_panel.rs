@@ -151,15 +151,6 @@ pub(crate) fn focus_after_render(id: &str) {
     ));
 }
 
-/// Run the Design toolbar's divider script on the toolbar `id`. It draws a
-/// drag on the page and reports the result once, when the drag ends.
-pub(crate) fn watch_toolbar_dividers(id: &'static str) -> document::Eval {
-    control_script(format!(
-        "const id = '{id}';\n{}",
-        include_str!("toolbar_dividers.js")
-    ))
-}
-
 pub(crate) fn watch_dock_handle(panel: crate::panel_dock::Panel) -> document::Eval {
     let id = panel.id();
     control_script(format!(
@@ -425,12 +416,7 @@ pub fn LibraryPanel(
         .filter(|p| p.source == PresetSource::Template && !setups.iter().any(|s| s.id == p.id))
         .cloned()
         .collect();
-    if let Some(d) = &detected {
-        rest.sort_by_key(|p| {
-            let width = p.width().0;
-            (width > d.width_um, width.abs_diff(d.width_um))
-        });
-    }
+    crate::library::display::order_rest(&mut rest, detected.as_ref().map(|d| d.width_um));
     // Calibration fixtures never lead the most-used templates.
     crate::library::display::calibration_last(&mut rest);
     setups.extend(rest);
@@ -470,6 +456,7 @@ pub fn LibraryPanel(
             div { class: "preset-toolbar",
                 input {
                     class: "preset-search",
+                    "data-testid": "library-search",
                     r#type: "search",
                     "aria-label": "Search templates or label size",
                     placeholder: "Search templates or label size",

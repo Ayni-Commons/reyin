@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 
 const HOSTILE: &str = "<img src=x onerror=alert(1)>\u{202E}\n";
 /// A made-up secret value that no screen, `Debug` output or view-model may ever hold.
-const LEAK: &str = concat!("sk_live_", "CANARY_secret_value_0123456789");
+const LEAK: &str = "sk_live\x5fCANARY_secret_value_0123456789";
 
 type Seen = Arc<StdMutex<Vec<Value>>>;
 

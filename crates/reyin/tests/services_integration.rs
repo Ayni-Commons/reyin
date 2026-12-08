@@ -170,7 +170,7 @@ async fn run_integration() {
     let address = server.addrs()[0];
     let body = get_printer_request(&slug);
     let head = format!(
-        "POST /ipp/print/{slug} HTTP/1.1\r\nHost: x\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST /ipp/print/{slug} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();

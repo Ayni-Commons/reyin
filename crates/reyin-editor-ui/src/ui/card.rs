@@ -47,6 +47,8 @@ pub(crate) fn Card(
     #[props(default)] actions: Option<Element>,
     #[props(default)] options: Option<Element>,
     #[props(default)] class: &'static str,
+    // A fixed test name (`data-testid`); never user data.
+    #[props(default)] testid: Option<&'static str>,
     #[props(default)] children: Element,
 ) -> Element {
     let panel_class = if collapsed {
@@ -58,6 +60,7 @@ pub(crate) fn Card(
     rsx! {
         section {
             class: "{panel_class}",
+            "data-testid": testid,
             "aria-labelledby": "{id}-title",
             header { class: "panel-head",
                 h2 { id: "{id}-title", class: "panel-title", "{title}" }

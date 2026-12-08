@@ -15,8 +15,8 @@ crate-type = ["cdylib"]
 [dependencies]
 napi = { version = "2", default-features = false, features = ["napi8", "tokio_rt", "serde-json", "tokio_sync"] }
 napi-derive = "2"
-reyin-driver-zpl = { version = "0.1.0-alpha.1", path = "../../crates/reyin-driver-zpl" }
-reyin = { path = "../../crates/reyin", version = "0.1.0-alpha.1", default-features = false, features = [
+reyin-driver-zpl = { version = "0.1.0-alpha.2", path = "../../crates/reyin-driver-zpl" }
+reyin = { path = "../../crates/reyin", version = "0.1.0-alpha.2", default-features = false, features = [
     "usb",
     "bluetooth",
     "tcp",
@@ -35,7 +35,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"
 
 # Apple's CoreGraphics backend removes the runtime PDFium dependency on macOS.
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
-reyin-pdf = { path = "../../crates/reyin-pdf", version = "0.1.0-alpha.1", default-features = false, features = ["system-apple"] }
+reyin-pdf = { path = "../../crates/reyin-pdf", version = "0.1.0-alpha.2", default-features = false, features = ["system-apple"] }
 
 [build-dependencies]
 napi-build = "2"

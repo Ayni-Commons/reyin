@@ -164,7 +164,7 @@
       "rotation": 0,
       "locked": false,
       "hidden": false,
-      "printIf": "allergens",
+      "printIf": null,
       "text": "Contains: Tree nuts",
       "font": null,
       "sizePt": 8.0,

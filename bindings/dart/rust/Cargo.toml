@@ -18,7 +18,7 @@ crate-type = ["cdylib", "rlib"]
 xlsx = ["reyin-data/xlsx"]
 
 [dependencies]
-reyin = { path = "../../../crates/reyin", version = "0.1.0-alpha.1", default-features = false, features = [
+reyin = { path = "../../../crates/reyin", version = "0.1.0-alpha.2", default-features = false, features = [
     "sim",
     "drivers-all",
     "formats",
@@ -29,16 +29,16 @@ reyin = { path = "../../../crates/reyin", version = "0.1.0-alpha.1", default-fea
     "ipp-server",
     "sync",
 ] }
-reyin-data = { path = "../../../crates/reyin-data", version = "0.1.0-alpha.1", default-features = false, features = ["csv"] }
-reyin-channel = { path = "../../../crates/reyin-channel", version = "0.1.0-alpha.1" }
-reyin-core = { path = "../../../crates/reyin-core", version = "0.1.0-alpha.1", default-features = false }
+reyin-data = { path = "../../../crates/reyin-data", version = "0.1.0-alpha.2", default-features = false, features = ["csv"] }
+reyin-channel = { path = "../../../crates/reyin-channel", version = "0.1.0-alpha.2" }
+reyin-core = { path = "../../../crates/reyin-core", version = "0.1.0-alpha.2", default-features = false }
 reyin-model.workspace = true
-reyin-ipp = { path = "../../../crates/reyin-ipp", version = "0.1.0-alpha.1" }
-reyin-qr = { path = "../../../crates/reyin-qr", version = "0.1.0-alpha.1", default-features = false }
-reyin-render = { path = "../../../crates/reyin-render", version = "0.1.0-alpha.1", default-features = false }
-reyin-sync = { path = "../../../crates/reyin-sync", version = "0.1.0-alpha.1" }
-reyin-templates = { path = "../../../crates/reyin-templates", version = "0.1.0-alpha.1", default-features = false }
-reyin-transport-ble = { path = "../../../crates/reyin-transport-ble", version = "0.1.0-alpha.1", default-features = false }
+reyin-ipp = { path = "../../../crates/reyin-ipp", version = "0.1.0-alpha.2" }
+reyin-qr = { path = "../../../crates/reyin-qr", version = "0.1.0-alpha.2", default-features = false }
+reyin-render = { path = "../../../crates/reyin-render", version = "0.1.0-alpha.2", default-features = false }
+reyin-sync = { path = "../../../crates/reyin-sync", version = "0.1.0-alpha.2" }
+reyin-templates = { path = "../../../crates/reyin-templates", version = "0.1.0-alpha.2", default-features = false }
+reyin-transport-ble = { path = "../../../crates/reyin-transport-ble", version = "0.1.0-alpha.2", default-features = false }
 async-trait = "0.1"
 base64 = "0.22"
 bytes = "1"
@@ -55,11 +55,11 @@ uuid = "1"
 zeroize = "1"
 
 [target.'cfg(target_os = "android")'.dependencies]
-reyin-transport-bt-classic = { path = "../../../crates/reyin-transport-bt-classic", version = "0.1.0-alpha.1", default-features = false, features = ["android"] }
-reyin-transport-usb = { path = "../../../crates/reyin-transport-usb", version = "0.1.0-alpha.1", default-features = false, features = ["android"] }
+reyin-transport-bt-classic = { path = "../../../crates/reyin-transport-bt-classic", version = "0.1.0-alpha.2", default-features = false, features = ["android"] }
+reyin-transport-usb = { path = "../../../crates/reyin-transport-usb", version = "0.1.0-alpha.2", default-features = false, features = ["android"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
-reyin = { path = "../../../crates/reyin", version = "0.1.0-alpha.1", default-features = false, features = [
+reyin = { path = "../../../crates/reyin", version = "0.1.0-alpha.2", default-features = false, features = [
     "sim",
     "drivers-all",
     "formats",

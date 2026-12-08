@@ -13,7 +13,8 @@ use reyin_batch::{
     RecoveredBatch, ResumeFrom, RowState, Runner, RunnerSetup, SkipReason, plan_chunks,
 };
 use reyin_model::ErrorCode;
-use reyin_model::event::PauseReason;
+use reyin_model::event::{JobState, PauseReason};
+use reyin_model::status::StateReason;
 use time::macros::datetime;
 
 type R = Runner<MemStore, SimCore>;
@@ -255,6 +256,74 @@ fn a_person_pause_is_not_undone_by_the_printer_coming_back() {
     block_on(r.drive()).unwrap();
     assert_eq!(r.state(), BatchState::Paused);
     assert_eq!(r.pause_reason(), Some(&BatchPauseReason::User));
+}
+
+#[test]
+fn resume_continues_a_job_core_holds_after_paper_out() {
+    // Core's default resume policy (`Ask`) keeps a job paused after a printer fault until a
+    // person says continue, even once the printer is back. The batch's resume says it.
+    let h = harness(8, 1, 2, BatchState::Running);
+    let mut r = runner(&h, 2, BatchState::Running);
+    block_on(r.drive()).unwrap();
+    h.core.advance(1);
+    let out = PauseReason::Printer {
+        reasons: vec![StateReason::MediaEmpty],
+    };
+    h.core.pause_job(1, out);
+    block_on(r.drive()).unwrap();
+    assert_eq!(r.state(), BatchState::Paused);
+    block_on(r.resume()).unwrap();
+    assert_eq!(h.core.resumes(), vec![(1, ResumeFrom::FirstUnconfirmed)]);
+    assert_eq!(h.core.job_state(1), Some(JobState::Processing));
+    assert_eq!(run(&mut r, &h.core, 5).unwrap(), BatchState::Completed);
+    let printed: Vec<u32> = h.core.printed().iter().map(|l| l.row_no).collect();
+    assert_eq!(
+        printed,
+        (1..=8).collect::<Vec<_>>(),
+        "every row once, in order"
+    );
+}
+
+#[test]
+fn resume_leaves_a_printer_pause_with_a_doubtful_label_to_the_person() {
+    let h = harness(8, 1, 2, BatchState::Running);
+    let mut r = runner(&h, 2, BatchState::Running);
+    block_on(r.drive()).unwrap();
+    h.core.advance(1);
+    // One label went to the printer and was never confirmed, then the printer reported a fault.
+    h.core.doubt_last_label(1);
+    h.core.pause_job(1, PauseReason::Offline);
+    block_on(r.drive()).unwrap();
+    assert_eq!(r.state(), BatchState::Paused);
+    let printed = h.core.printed().len();
+    let rows = h.store.rows();
+    block_on(r.resume()).unwrap();
+    assert!(
+        h.core.resumes().is_empty(),
+        "a doubtful label is never sent again by resume"
+    );
+    assert_eq!(h.core.printed().len(), printed, "nothing printed");
+    assert_eq!(h.store.rows(), rows, "no row changed");
+    block_on(r.drive()).unwrap();
+    assert_eq!(
+        r.state(),
+        BatchState::Paused,
+        "the waiting job pauses the batch again"
+    );
+}
+
+#[test]
+fn resume_returns_core_refusal_when_the_printer_is_not_ready() {
+    let h = harness(8, 1, 2, BatchState::Running);
+    let mut r = runner(&h, 2, BatchState::Running);
+    block_on(r.drive()).unwrap();
+    h.core.advance(1);
+    h.core.pause_job(1, PauseReason::Offline);
+    block_on(r.drive()).unwrap();
+    h.core.reject_resumes(ErrorCode::EPrinterOffline);
+    assert!(block_on(r.resume()).is_err());
+    assert_eq!(r.state(), BatchState::Paused, "the batch stays paused");
+    assert_eq!(h.store.state(), BatchState::Paused);
 }
 
 // ---- cancel -----------------------------------------------------------------------------

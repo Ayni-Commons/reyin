@@ -34,7 +34,11 @@ The account `reyin` has no login shell and no home directory. The groups are `re
 | `/var/lib/reyin/tls` | `reyin:reyin` | 0700 | the IPPS certificate and key (the daemon also makes it when missing) |
 | `/var/lib/reyin-inbox` | `reyin:reyin-control` | 2770 | files the person hands to the daemon; never a place for secrets |
 
-The policy file is read only by the daemon, which refuses to start unless root owns it and its directory chain and nobody but root can write it. It sets `mode = "service"`, the control group, the one inbox as `input_dirs`, and `allowed_users`. Edit it only as root. The line `allowed_users = [...]` must stay on one line; `join` and `leave` rewrite it and refuse any other shape.
+The policy file is read only by the daemon, which refuses to start unless root owns it and its directory chain and nobody but root can write it. It sets `mode = "service"`, the control group, the one inbox as `input_dirs`, and `allowed_users`, and it turns the IPP print server off (`[ipp] enabled = false`). Edit it only as root. The line `allowed_users = [...]` must stay on one line; `join` and `leave` rewrite it and refuse any other shape.
+
+**IPP is off in this mode, and why.** The IPP listener (`127.0.0.1:8631`) has no credential and is outside both gates above: the control group and `allowed_users` protect the control socket only. With IPP on, any process of any account on this host could print on every printer, cancel and hold jobs, read job names, and send PDF and image files to the decoders that run as the service account `reyin`, so a decoder flaw would give that account's reach to whoever sent the file. Turn it on (`[ipp] enabled = true`, as root) only on a host where every local account is trusted; the daemon then logs a warning naming this exposure each time it starts. Web pages are kept out either way: the listener refuses any request with an `Origin` header or a `Host` that is not its own name.
+
+**Installed before this change?** Your `/etc/reyin/reyind.toml` still has `[ipp] enabled = true`: updating does not rewrite the policy file, so you only get the start warning. To turn IPP off, edit the file as root, set `enabled = false` under `[ipp]` (leave the file's owner and mode as they are), and restart the daemon with `systemctl restart reyind`. `journalctl -u reyind` then shows no IPP warning and no "IPP server started" line.
 
 ## Look first: the dry run
 

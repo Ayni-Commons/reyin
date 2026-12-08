@@ -355,7 +355,7 @@ pub fn BrowseDialog(
             footer: rsx! {
                 button { class: "text-button", r#type: "button", onclick: move |_| *crate::library_panel::BROWSE_OPEN.write() = false, "Close" }
             },
-            div { class: "browse-body",
+            div { class: "browse-body", "data-testid": "template-gallery",
                 div { class: "browse-main",
                     if damaged {
                         if let Some(problem) = load_problem.clone() {
@@ -373,6 +373,7 @@ pub fn BrowseDialog(
                     div { class: "browse-find",
                         input {
                             id: "library-browse-search",
+                            "data-testid": "template-search",
                             r#type: "search",
                             role: "combobox",
                             "aria-label": "Search templates",
@@ -380,7 +381,7 @@ pub fn BrowseDialog(
                             "aria-expanded": "true",
                             "aria-controls": "library-browse-results",
                             "aria-activedescendant": if active_option.is_empty() { None } else { Some(active_option.clone()) },
-                            placeholder: "Search templates by name, topic or size",
+                            placeholder: SEARCH_PLACEHOLDER,
                             value: "{query}",
                             oninput: move |e| { query.set(e.value()); selection.set(None); confirm.set(None); },
                             onkeydown: move |e| match e.key() {
@@ -692,9 +693,21 @@ pub fn BrowseDialog(
     }
 }
 
+/// Short enough to show whole in the search box at 1440 px, beside the printer filter.
+const SEARCH_PLACEHOLDER: &str = "Search name, topic or size";
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_search_placeholder_is_short_enough_to_show_whole() {
+        assert!(
+            SEARCH_PLACEHOLDER.chars().count() <= 28,
+            "{SEARCH_PLACEHOLDER}"
+        );
+        assert!(SEARCH_PLACEHOLDER.contains("name") && SEARCH_PLACEHOLDER.contains("size"));
+    }
 
     fn printer(id: &str, width_mm: i32) -> PrinterLimits {
         PrinterLimits {

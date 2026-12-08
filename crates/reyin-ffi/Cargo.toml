@@ -1,6 +1,7 @@
 [package]
 name = "reyin-ffi"
 description = "C ABI for Reyin."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -28,8 +29,8 @@ uuid = { version = "1", optional = true }
 futures-core = { version = "0.3", optional = true }
 tokio = { version = "1", optional = true, default-features = false, features = ["rt", "time", "macros"] }
 async-trait = { version = "0.1", optional = true }
-reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.1", optional = true }
-reyin = { path = "../reyin", version = "0.1.0-alpha.1", optional = true, default-features = false, features = ["blocking", "drivers-all", "formats", "render", "pdf", "templates", "qr"] }
+reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.2", optional = true }
+reyin = { path = "../reyin", version = "0.1.0-alpha.2", optional = true, default-features = false, features = ["blocking", "drivers-all", "formats", "render", "pdf", "templates", "qr"] }
 
 [dev-dependencies]
 reyin-fixtures.workspace = true

@@ -69,7 +69,7 @@ menu Printers
   ---
   Print a test label []
   Use the printer's resolution []
-menu Automations
+menu Label data
   Edit variables… []
   Insert a counter []
   Insert a date []
@@ -82,5 +82,5 @@ welcome
   Templates | Start from a ready-made label, filtered for your printer. |  | enabled=true
   Design | Draw a label on the canvas. Close this screen to start here. | Esc | enabled=true
   Batch job | Print many labels from a spreadsheet. |  | enabled=false
-  Automations | Counters, dates and rules that fill labels for you. |  | enabled=false
+  Automations | Print labels by itself when something happens, like a paid order. |  | enabled=false
   Print | Pick a printer and print the label you have open. |  | enabled=true
