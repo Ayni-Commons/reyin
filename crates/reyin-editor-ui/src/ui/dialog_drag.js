@@ -3,7 +3,9 @@
 // The dialog is the closest [data-dialog-root]; it stays inside the closest
 // [data-dialog-bounds], or the window when there is none. Only the CSS
 // `translate` of the dialog changes, so a fresh dialog always opens centred.
-// A dialog that can move is marked data-dialog-movable (the grab cursor).
+// A dialog that can move is marked data-dialog-movable (the grab cursor). A finger
+// moves it the same way: the header has touch-action: none (shell.css), so the
+// browser does not take the touch for a scroll.
 //
 // The three functions under "Geometry" are pure and are mirrored, with tests,
 // in ui/dialog.rs (`geometry`): change both together.
@@ -104,7 +106,7 @@
     document.addEventListener('pointerdown', event => {
         // A dialog that closed in the middle of a drag leaves nothing to finish.
         if (drag && !drag.root.isConnected) finish();
-        if (drag || !event.isPrimary || event.button !== 0 || event.pointerType === 'touch') return;
+        if (drag || !event.isPrimary || event.button !== 0) return;
         const target = event.target instanceof Element ? event.target : null;
         const head = target?.closest('[data-dialog-drag]');
         if (!head || target.closest(CONTROLS)) return;

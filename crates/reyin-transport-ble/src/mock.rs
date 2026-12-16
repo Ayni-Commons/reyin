@@ -1,8 +1,9 @@
 //! In-memory [`BleBackend`] for tests: simulates MTU negotiation, write-without-response
-//! flow control, notifications and disconnects without hardware.
+//! flow control, notifications and disconnects without hardware, and printers that advertise
+//! only now and then ([`MockDeviceSpec::advertise_every`]).
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -11,7 +12,7 @@ use async_trait::async_trait;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
 use reyin_model::transport::TransportError;
-use tokio::sync::Notify;
+use tokio::{sync::Notify, time::Instant};
 use uuid::Uuid;
 
 use crate::backend::{BleBackend, BleConnection, DiscoveredPeripheral, GattService, WriteKind};
@@ -47,6 +48,12 @@ pub struct MockDeviceSpec {
     pub write_window: usize,
     /// Values readable per characteristic UUID (e.g. Device Information strings).
     pub read_values: HashMap<Uuid, Vec<u8>>,
+    /// How often the device advertises; `None` advertises all the time. With an interval the
+    /// device behaves like a slow printer on a real radio: it advertises at every whole
+    /// multiple of the interval after the backend was made; a scan sees it only when one of
+    /// those falls inside the scan window; a connect needs the platform to have seen it since
+    /// it last forgot ([`MockBackend::forget_seen`]), and waits for the next advertisement.
+    pub advertise_every: Option<Duration>,
 }
 
 impl MockDeviceSpec {
@@ -61,8 +68,19 @@ impl MockDeviceSpec {
             mtu: Some(185),
             write_window: usize::MAX,
             read_values: HashMap::new(),
+            advertise_every: None,
         }
     }
+}
+
+/// The first advertisement at or after `at` of a device advertising every `every` since `epoch`
+/// (never `epoch` itself: the first one is one interval in).
+fn next_advertisement(epoch: Instant, every: Duration, at: Instant) -> Instant {
+    let every_ns = every.as_nanos().max(1);
+    let since = at.saturating_duration_since(epoch).as_nanos();
+    let count = since.div_ceil(every_ns).max(1);
+    let offset = u64::try_from(count.saturating_mul(every_ns)).unwrap_or(u64::MAX);
+    epoch + Duration::from_nanos(offset)
 }
 
 struct ConnectionState {
@@ -78,6 +96,10 @@ struct ConnectionState {
 struct Inner {
     devices: HashMap<String, MockDeviceSpec>,
     connections: HashMap<String, Arc<Mutex<ConnectionState>>>,
+    /// When the slow devices' advertising clock started.
+    epoch: Instant,
+    /// The slow devices the platform has seen since it last forgot.
+    seen: HashSet<String>,
 }
 
 /// A mock backend driving [`super::BleProvider`] in tests.
@@ -102,8 +124,20 @@ impl MockBackend {
                     .map(|device| (device.id.clone(), device))
                     .collect(),
                 connections: HashMap::new(),
+                epoch: Instant::now(),
+                seen: HashSet::new(),
             })),
         }
+    }
+
+    /// Forget the slow devices seen so far, as a platform does with a new adapter, after an
+    /// app restart, or when a new scan starts (iOS keeps only connected peripherals then).
+    pub fn forget_seen(&self) {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .seen
+            .clear();
     }
 
     /// Deliver a notification payload to the device's open connection. A no-op when the
@@ -219,15 +253,44 @@ impl BleBackend for MockBackend {
     async fn scan(
         &self,
         _service_filter: &[Uuid],
-        _timeout: Duration,
+        timeout: Duration,
     ) -> Result<Vec<DiscoveredPeripheral>, TransportError> {
-        let inner = self
+        let start = Instant::now();
+        let slow = {
+            let inner = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            inner
+                .devices
+                .values()
+                .any(|device| device.advertise_every.is_some())
+        };
+        // Only a radio with slow printers on it is timed; the others answer at once.
+        if slow {
+            tokio::time::sleep(timeout).await;
+        }
+        let end = start + if slow { timeout } else { Duration::ZERO };
+        let mut inner = self
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        Ok(inner
+        let epoch = inner.epoch;
+        let heard: Vec<MockDeviceSpec> = inner
             .devices
             .values()
+            .filter(|device| {
+                device
+                    .advertise_every
+                    .is_none_or(|every| next_advertisement(epoch, every, start) <= end)
+            })
+            .cloned()
+            .collect();
+        for device in heard.iter().filter(|d| d.advertise_every.is_some()) {
+            inner.seen.insert(device.id.clone());
+        }
+        Ok(heard
+            .iter()
             .map(|device| DiscoveredPeripheral {
                 id: device.id.clone(),
                 name: device.name.clone(),
@@ -238,6 +301,22 @@ impl BleBackend for MockBackend {
     }
 
     async fn connect(&self, id: &str) -> Result<Arc<dyn BleConnection>, TransportError> {
+        let wait = {
+            let inner = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let device = inner.devices.get(id).ok_or(TransportError::Gone)?;
+            match device.advertise_every {
+                // The platform connects only to a device it has seen, on its next advertisement.
+                Some(_) if !inner.seen.contains(id) => return Err(TransportError::Gone),
+                Some(every) => Some(next_advertisement(inner.epoch, every, Instant::now())),
+                None => None,
+            }
+        };
+        if let Some(at) = wait {
+            tokio::time::sleep_until(at).await;
+        }
         let mut inner = self
             .inner
             .lock()

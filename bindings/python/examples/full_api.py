@@ -60,7 +60,9 @@ def label_document() -> reyin.schema.LabelDocument:
 
 
 async def async_demo(data_dir: pathlib.Path, scratch: pathlib.Path) -> None:
-    manager = await reyin.Manager.create(data_dir, simulator=True)
+    # pdf_input=True: this demo prints a trusted PDF fixture; PDF input is off
+    # by default (the PDF renderer has no sandbox).
+    manager = await reyin.Manager.create(data_dir, simulator=True, pdf_input=True)
     try:
         show("version", reyin.version())
 

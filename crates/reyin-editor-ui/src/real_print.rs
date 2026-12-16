@@ -45,7 +45,7 @@ fn manager(
     for transport in transports {
         builder = builder.transport(transport);
     }
-    Manager::from_builder(builder).map_err(|e| e.to_string())
+    Manager::from_builder(builder).map_err(|e| plain(&e))
 }
 
 /// Find printers on the given transports.
@@ -58,15 +58,35 @@ pub fn discover_with(
             reyin::TransportKind::Ble | reyin::TransportKind::BtClassic
         )
     });
+    let mut found = Vec::new();
+    with_manager(transports, |manager| {
+        let pass = manager
+            .discover_with_candidates(DISCOVER_FOR)
+            .map_err(|e| plain(&e))?;
+        found = entries(pass, scan_bluetooth);
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+/// Run `rounds` on a manager of its own over `transports`, then shut it down and remove its
+/// scratch journal.
+fn with_manager(
+    transports: Vec<Arc<dyn TransportProvider>>,
+    rounds: impl FnOnce(&Manager) -> Result<(), String>,
+) -> Result<(), String> {
     let dir = scratch_dir();
     let manager = manager(transports, dir.clone())?;
-    let found = manager
-        .discover_with_candidates(DISCOVER_FOR)
-        .map_err(|e| e.to_string());
+    let result = rounds(&manager);
     let _ = manager.shutdown();
     drop(manager);
     let _ = std::fs::remove_dir_all(dir);
-    Ok(found?
+    result
+}
+
+/// The rows of a discovery pass.
+fn entries(found: Vec<reyin::DiscoveryResult>, scan_bluetooth: bool) -> Vec<PrinterEntry> {
+    found
         .into_iter()
         .map(|snapshot| {
             let p = snapshot.printer;
@@ -82,12 +102,127 @@ pub fn discover_with(
                 candidates: snapshot.candidates,
             }
         })
-        .collect())
+        .collect()
 }
 
-/// The transports to use: USB and network always; Bluetooth only when asked,
-/// because the OS asks the user for permission the first time it is used.
+/// Add the rows of `more` that `rows` does not have yet (same printer id), keeping the order.
+fn merge_rows(rows: &mut Vec<PrinterEntry>, more: Vec<PrinterEntry>) {
+    for entry in more {
+        if !rows.iter().any(|known| known.id == entry.id) {
+            rows.push(entry);
+        }
+    }
+}
+
+/// Look for Bluetooth printers on `transports` in the shared rounds
+/// (`crate::print::bluetooth_look`) over one manager, so the platform keeps what each round
+/// heard. After each round `on_round` gets every printer found so far; the last list is
+/// returned. Blocks: call it off the UI thread.
+pub fn discover_bluetooth_rounds(
+    transports: Vec<Arc<dyn TransportProvider>>,
+    on_round: impl FnMut(&[PrinterEntry]),
+) -> Result<Vec<PrinterEntry>, String> {
+    let mut rows = Vec::new();
+    with_manager(transports, |manager| {
+        // The manager's calls block, and this already runs on a thread of its own: a runtime
+        // of its own drives the shared rounds here.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .map_err(|_| plain(&reyin::Error::new(reyin::ErrorCode::EInternal, "runtime")))?;
+        rows = runtime.block_on(crate::print::bluetooth_look::look_in_rounds(
+            |listen| async move {
+                manager
+                    .discover_with_candidates(listen)
+                    .map(|pass| entries(pass, true))
+                    .map_err(|e| plain(&e))
+            },
+            |a: &PrinterEntry, b: &PrinterEntry| a.id == b.id,
+            on_round,
+        ))?;
+        Ok(())
+    })?;
+    Ok(rows)
+}
+
+/// [`discover_noting`] that lists printers as they appear: USB and network printers first,
+/// then Bluetooth printers round by round. `on_progress` gets the list each time it may have
+/// grown; the full list is returned with the reason Bluetooth was left out, if it was.
+pub fn discover_progressively(
+    bluetooth: bool,
+    mut on_progress: impl FnMut(Vec<PrinterEntry>),
+) -> (Result<Vec<PrinterEntry>, String>, Option<String>) {
+    let (use_bluetooth, skipped) = plan_bluetooth(bluetooth, bluetooth_unavailable);
+    let wired = discover_with(transports_with(false));
+    if !use_bluetooth {
+        return (wired, skipped);
+    }
+    let mut rows = match wired {
+        Ok(rows) => rows,
+        Err(error) => return (Err(error), skipped),
+    };
+    on_progress(rows.clone());
+    let radios: Vec<_> = transports_with(true)
+        .into_iter()
+        .filter(|t| {
+            matches!(
+                t.kind(),
+                reyin::TransportKind::Ble | reyin::TransportKind::BtClassic
+            )
+        })
+        .collect();
+    let found = discover_bluetooth_rounds(radios, |so_far| {
+        let mut now = rows.clone();
+        merge_rows(&mut now, so_far.to_vec());
+        on_progress(now);
+    });
+    match found {
+        Ok(radio_rows) => {
+            merge_rows(&mut rows, radio_rows);
+            (Ok(rows), skipped)
+        }
+        Err(error) => (Err(error), skipped),
+    }
+}
+
+/// Why Bluetooth cannot be used, or `None` when it can.
+///
+/// On macOS the first Bluetooth use ends the whole program when the app that started it has no
+/// Bluetooth permission (a `dx serve` run from a terminal, for instance), so it is checked once
+/// in a child first. The bundled app carries the permission text and passes. Waits for the check
+/// (up to 30 seconds while the person answers the system question): call it off the UI thread.
+#[cfg(target_os = "macos")]
+pub fn bluetooth_unavailable() -> Option<String> {
+    reyin::bluetooth_check::unavailable_reason_blocking()
+}
+
+/// Always usable off macOS.
+#[cfg(not(target_os = "macos"))]
+pub fn bluetooth_unavailable() -> Option<String> {
+    None
+}
+
+/// The transports to use: USB and network always; Bluetooth only when asked and usable,
+/// because the OS asks the user for permission the first time it is used (and ends the program
+/// when the app has no permission text: see [`bluetooth_unavailable`]).
 pub fn transports(bluetooth: bool) -> Vec<Arc<dyn TransportProvider>> {
+    transports_with(plan_bluetooth(bluetooth, bluetooth_unavailable).0)
+}
+
+/// Decide about Bluetooth once: whether to use it, and why not when it was asked for and is
+/// unusable. `source` is the check; it runs only when Bluetooth is asked for, and once. A
+/// caller that also shows the reason must use this answer, not ask again: a failed check is
+/// repeated on every call, and a second answer may differ from the first.
+pub(crate) fn plan_bluetooth(
+    asked: bool,
+    source: impl FnOnce() -> Option<String>,
+) -> (bool, Option<String>) {
+    let skipped = if asked { source() } else { None };
+    (asked && skipped.is_none(), skipped)
+}
+
+/// The transports to use, with Bluetooth in them when `bluetooth` is true (the caller has
+/// already checked it, see `plan_bluetooth`).
+pub fn transports_with(bluetooth: bool) -> Vec<Arc<dyn TransportProvider>> {
     use reyin::TransportKind;
     reyin::Transports::all()
         .into_iter()
@@ -102,6 +237,13 @@ pub fn transports(bluetooth: bool) -> Vec<Arc<dyn TransportProvider>> {
 /// Find printers on this platform's USB and network transports (and Bluetooth if asked).
 pub fn discover(bluetooth: bool) -> Result<Vec<PrinterEntry>, String> {
     discover_with(transports(bluetooth))
+}
+
+/// [`discover`], and the reason Bluetooth was left out when it was asked for and is unusable.
+/// The check runs once, and the reason is the one this search acted on.
+pub fn discover_noting(bluetooth: bool) -> (Result<Vec<PrinterEntry>, String>, Option<String>) {
+    let (use_bluetooth, skipped) = plan_bluetooth(bluetooth, bluetooth_unavailable);
+    (discover_with(transports_with(use_bluetooth)), skipped)
 }
 
 fn decode_choice(choice: &str) -> (bool, &str) {
@@ -134,7 +276,18 @@ pub enum Outcome {
     },
     /// The job stopped and needs attention (paper, cover, connection).
     NeedsAttention(String),
-    /// The job failed.
+    /// A print on separate labels stopped as if out of paper after its bytes reached the
+    /// printer. The usual cause is a gap sensor still calibrated for the previous roll.
+    GapNotFound,
+    /// The printer did not answer: it could not be reached, or the link dropped and did not
+    /// come back. `bluetooth`: the printer is a Bluetooth one.
+    NoAnswer {
+        /// Whether the printer is reached over Bluetooth.
+        bluetooth: bool,
+        /// Whether some labels were already sent when the link dropped.
+        partly_sent: bool,
+    },
+    /// The job failed; the reason is in plain words, never a raw error code.
     Failed(String),
 }
 
@@ -151,33 +304,175 @@ impl Outcome {
             Outcome::NeedsAttention(why) => format!(
                 "The printer stopped ({why}). Check paper, cover and connection, then print again. The job was cancelled."
             ),
+            Outcome::GapNotFound => format!("{GAP_NOT_FOUND} {}", gap_not_found_next(false)),
+            Outcome::NoAnswer {
+                bluetooth,
+                partly_sent,
+            } => format!("{} {}", no_answer(*bluetooth), no_answer_next(*partly_sent)),
             Outcome::Failed(why) => format!("The print failed: {why}."),
         }
     }
 }
 
+/// What [`Outcome::NoAnswer`] says happened.
+pub(crate) fn no_answer(bluetooth: bool) -> &'static str {
+    if bluetooth {
+        crate::print::bluetooth_look::NO_ANSWER
+    } else {
+        "The printer did not answer."
+    }
+}
+
+/// What [`Outcome::NoAnswer`] asks the user to do. `partly_sent`: labels had gone out when the
+/// link dropped, so some may have printed.
+pub(crate) fn no_answer_next(partly_sent: bool) -> String {
+    let next = crate::print::bluetooth_look::NO_ANSWER_NEXT;
+    if partly_sent {
+        format!("Some labels may have printed; check the printer before printing again. {next}")
+    } else {
+        next.to_string()
+    }
+}
+
+/// An error from the print engine without its code: a printer that did not answer, the
+/// engine's own sentence (calibration refusals, permissions and the like are written for the
+/// person), or one plain sentence for an internal error, whose text is for developers.
+fn plain(error: &reyin::Error) -> String {
+    if is_no_answer(error.code) {
+        "the printer did not answer".to_string()
+    } else if error.code == reyin::ErrorCode::EInternal || error.message.is_empty() {
+        failure_words(error.code)
+    } else {
+        error.message.clone()
+    }
+}
+
+/// Why the printer stopped, in plain words (never the engine's own names).
+fn pause_words(reason: &reyin::event::PauseReason) -> String {
+    use reyin::event::PauseReason as Pause;
+    use reyin::status::StateReason as State;
+    match reason {
+        Pause::Printer { reasons } => {
+            let words: Vec<&str> = reasons
+                .iter()
+                .map(|reason| match reason {
+                    State::MediaEmpty | State::MediaNeeded => "out of labels",
+                    State::MediaJam => "labels jammed",
+                    State::CoverOpen => "cover open",
+                    State::MarkerSupplyEmpty => "out of ribbon",
+                    State::HeadTooHot => "print head too hot",
+                    State::CutterError => "cutter problem",
+                    State::Offline => "printer offline",
+                    _ => "the printer reported a problem",
+                })
+                .collect();
+            if words.is_empty() {
+                "the printer reported a problem".to_string()
+            } else {
+                words.join(", ")
+            }
+        }
+        Pause::Offline => "the printer stopped answering".to_string(),
+        Pause::HostRestarted => "the app restarted during the job".to_string(),
+        Pause::NeedsUser { .. } => "some labels may or may not have printed".to_string(),
+        Pause::SecretsNotRetained => "the job's hidden values were not kept".to_string(),
+        Pause::Expired => "the job waited too long".to_string(),
+        Pause::UserHold => "the job is on hold".to_string(),
+        _ => "the printer stopped".to_string(),
+    }
+}
+
+/// Why a job failed, in plain words (no error code): the reasons a person can act on, and one
+/// sentence for the rest. Link failures are [`Outcome::NoAnswer`], not this.
+fn failure_words(code: reyin::ErrorCode) -> String {
+    use reyin::ErrorCode as Code;
+    match code {
+        Code::EPermissionRequired => {
+            "the app is not allowed to use this connection; allow it in the system settings"
+        }
+        Code::EMediaEmpty => "the printer is out of labels",
+        Code::ECoverOpen => "the printer cover is open",
+        Code::ERibbonOut => "the printer is out of ribbon",
+        Code::ETransportBusy => "another app is using the printer",
+        Code::EUnsupportedOption | Code::EUnsupportedFormat => {
+            "the printer does not offer what this label or its profile needs; check that you chose the right printer"
+        }
+        Code::EInvalidDocument | Code::EDocumentTooLarge => {
+            "the label could not be prepared for this printer"
+        }
+        _ => "something went wrong while sending the label",
+    }
+    .to_string()
+}
+
+/// Whether a failed job's code means the printer could not be reached.
+fn is_no_answer(code: reyin::ErrorCode) -> bool {
+    use reyin::ErrorCode as Code;
+    matches!(
+        code,
+        Code::ETransportTimeout
+            | Code::ETransportGone
+            | Code::ETransportPipe
+            | Code::EPrinterOffline
+    )
+}
+
+/// What [`Outcome::GapNotFound`] says happened.
+pub(crate) const GAP_NOT_FOUND: &str = "The printer stopped early. Check that labels are loaded.";
+/// What [`Outcome::GapNotFound`] asks the user to do; `button` as in
+/// [`crate::inspector::label::calibrate_advice`].
+pub(crate) fn gap_not_found_next(button: bool) -> String {
+    format!(
+        "{} Choose Continuous roll only if your labels have no gap.",
+        crate::inspector::label::calibrate_advice(button)
+    )
+}
+
 /// Longest wait for a job to finish before giving up and cancelling it.
 const JOB_TIMEOUT: Duration = Duration::from_secs(60);
 
-fn outcome_of(info: &reyin::JobInfo) -> Option<Outcome> {
+/// How a job ended, or `None` while it runs. `separate_labels`: the job was for
+/// labels of a fixed length, which the printer tracks by their gap or mark.
+///
+/// The gap hint needs the label sent first (`labels_sent`): a printer already out of
+/// paper holds the job before any byte goes out, which is not a gap problem.
+/// `labels_confirmed` cannot be the signal: printers without a label counter (TSPL)
+/// confirm only when idle, so a pause after the first label leaves it at 0.
+///
+/// `bluetooth`: the printer is reached over Bluetooth, so a printer that does not answer is
+/// told in those words.
+fn outcome_of(info: &reyin::JobInfo, separate_labels: bool, bluetooth: bool) -> Option<Outcome> {
+    let paper_out = info.labels_sent >= 1
+        && matches!(
+            &info.pause_reason,
+            Some(reyin::event::PauseReason::Printer { reasons })
+                if reasons.contains(&reyin::status::StateReason::MediaEmpty)
+        );
     match info.state {
         JobState::Completed => Some(Outcome::Printed {
             labels: info.labels_confirmed,
         }),
-        JobState::Failed => Some(Outcome::Failed(
-            info.error
-                .map(|e| format!("{e:?}"))
-                .unwrap_or_else(|| "unknown error".to_string()),
-        )),
+        JobState::Failed => Some(match info.error {
+            Some(code) if is_no_answer(code) => Outcome::NoAnswer {
+                bluetooth,
+                partly_sent: info.labels_sent > 0,
+            },
+            Some(code) => Outcome::Failed(failure_words(code)),
+            None => Outcome::Failed(failure_words(reyin::ErrorCode::EInternal)),
+        }),
         JobState::Canceled => Some(Outcome::Failed("the job was cancelled".to_string())),
-        JobState::Paused | JobState::Held | JobState::Reconnecting => {
-            Some(Outcome::NeedsAttention(
-                info.pause_reason
-                    .as_ref()
-                    .map(|r| format!("{r:?}"))
-                    .unwrap_or_else(|| format!("{:?}", info.state)),
-            ))
-        }
+        JobState::Paused if separate_labels && paper_out => Some(Outcome::GapNotFound),
+        // The core already looked for the printer and retried before it reconnects.
+        JobState::Reconnecting => Some(Outcome::NoAnswer {
+            bluetooth,
+            partly_sent: info.labels_sent > 0,
+        }),
+        JobState::Paused | JobState::Held => Some(Outcome::NeedsAttention(
+            info.pause_reason
+                .as_ref()
+                .map(pause_words)
+                .unwrap_or_else(|| "the job is waiting".to_string()),
+        )),
         _ => None,
     }
 }
@@ -238,37 +533,14 @@ pub(crate) fn print_known_within(
     adjust: Adjust,
     job_timeout: Duration,
 ) -> Result<Outcome, String> {
-    let dir = scratch_dir();
-    let manager = manager(transports, dir.clone())?;
-    let result = (|| {
-        // Bluetooth printers advertise now and then, so one short scan can miss a
-        // printer the list scan just found. Scan again until it shows up.
-        let wanted = PrinterId(printer_id.to_string());
-        let mut printer = None;
-        if let Some((address, profile_id)) = known
-            && let Ok(info) = manager.add_manual(address, &profile_id)
-        {
-            printer = manager.printer(&info.id).ok();
-        }
-        let mut last_error = String::new();
-        for _ in 0..SCANS_BEFORE_GIVING_UP {
-            if printer.is_some() {
-                break;
-            }
-            manager.discover(DISCOVER_FOR).map_err(|e| e.to_string())?;
-            match manager.printer(&wanted) {
-                Ok(found) => {
-                    printer = Some(found);
-                    break;
-                }
-                Err(e) => last_error = e.to_string(),
-            }
-        }
-        let printer = printer.ok_or_else(|| {
-            format!(
-                "printer not available after {SCANS_BEFORE_GIVING_UP} scans ({last_error}). Switch the printer on, keep it close, close other apps that use it, and search again"
-            )
-        })?;
+    let bluetooth = match &known {
+        Some((address, _)) => matches!(
+            address.kind,
+            reyin::TransportKind::Ble | reyin::TransportKind::BtClassic
+        ),
+        None => printer_id.starts_with("ble:") || printer_id.starts_with("bt:"),
+    };
+    with_printer(transports, printer_id, known, |manager, printer| {
         let caps = printer.capabilities().ok();
         // The contract's rule (Q10): extra feed and image shift are sent only when the
         // printer reports their range (a printer without one refuses the whole job),
@@ -293,11 +565,11 @@ pub(crate) fn print_known_within(
                 },
                 options,
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| plain(&e))?;
         let started = std::time::Instant::now();
         loop {
-            let info = manager.job_info(&id).map_err(|e| e.to_string())?;
-            if let Some(outcome) = outcome_of(&info) {
+            let info = manager.job_info(&id).map_err(|e| plain(&e))?;
+            if let Some(outcome) = outcome_of(&info, length_um > 0, bluetooth) {
                 if !matches!(outcome, Outcome::Printed { .. }) {
                     let _ = manager.job_cancel(&id);
                 }
@@ -309,11 +581,99 @@ pub(crate) fn print_known_within(
             }
             std::thread::sleep(Duration::from_millis(300));
         }
+    })
+}
+
+/// Run `run` on the printer with `printer_id` through a manager of its own, which is shut
+/// down and whose scratch journal is removed afterwards. A printer whose address and profile
+/// are `known` is registered directly; otherwise, or if that fails, it is scanned for.
+fn with_printer<T>(
+    transports: Vec<Arc<dyn TransportProvider>>,
+    printer_id: &str,
+    known: Option<(reyin::DeviceAddress, String)>,
+    run: impl FnOnce(&Manager, reyin::blocking::Printer) -> Result<T, String>,
+) -> Result<T, String> {
+    let dir = scratch_dir();
+    let manager = manager(transports, dir.clone())?;
+    let result = (|| {
+        // Bluetooth printers advertise now and then, so one short scan can miss a
+        // printer the list scan just found. Scan again until it shows up.
+        let wanted = PrinterId(printer_id.to_string());
+        let mut printer = None;
+        if let Some((address, profile_id)) = known
+            && let Ok(info) = manager.add_manual(address, &profile_id)
+        {
+            printer = manager.printer(&info.id).ok();
+        }
+        let mut last_error = String::new();
+        for _ in 0..SCANS_BEFORE_GIVING_UP {
+            if printer.is_some() {
+                break;
+            }
+            manager.discover(DISCOVER_FOR).map_err(|e| plain(&e))?;
+            match manager.printer(&wanted) {
+                Ok(found) => {
+                    printer = Some(found);
+                    break;
+                }
+                Err(e) => last_error = plain(&e),
+            }
+        }
+        let printer = printer.ok_or_else(|| {
+            format!(
+                "printer not available after {SCANS_BEFORE_GIVING_UP} scans ({last_error}). Switch the printer on, keep it close, close other apps that use it, and search again"
+            )
+        })?;
+        run(&manager, printer)
     })();
     let _ = manager.shutdown();
     drop(manager);
     let _ = std::fs::remove_dir_all(dir);
     result
+}
+
+/// Calibrate the printer with `printer_id` for `tracking` stock through the core printer
+/// (its driver's own command, never raw bytes). Blocks until the printer is idle again.
+pub(crate) fn calibrate_known(
+    transports: Vec<Arc<dyn TransportProvider>>,
+    printer_id: &str,
+    known: Option<(reyin::DeviceAddress, String)>,
+    tracking: reyin::MediaTracking,
+) -> Result<(), CalibrateError> {
+    with_printer(transports, printer_id, known, |_, printer| {
+        Ok(printer.calibrate_for(tracking).map(|_| ()).map_err(|e| {
+            // Refusals come before any byte is written; anything else may have reached it.
+            let refused = matches!(
+                e.code,
+                reyin::ErrorCode::EUnsupportedOption | reyin::ErrorCode::ETransportBusy
+            );
+            if refused {
+                CalibrateError::NotSent(plain(&e))
+            } else {
+                CalibrateError::Unconfirmed(plain(&e))
+            }
+        }))
+    })
+    .map_err(CalibrateError::NotSent)?
+}
+
+/// Why a calibration did not finish.
+#[derive(Debug, PartialEq)]
+pub(crate) enum CalibrateError {
+    /// Nothing was sent: no printer, an unsupported stock, or the printer was busy.
+    NotSent(String),
+    /// The command may have reached the printer, which did not confirm it finished (for
+    /// example the 30 s wait for idle ran out on a printer that never reports its status).
+    Unconfirmed(String),
+}
+
+/// Calibrate a real printer chosen with [`encode_choice`] for `tracking` stock.
+pub(crate) fn calibrate(
+    choice: &str,
+    tracking: reyin::MediaTracking,
+) -> Result<(), CalibrateError> {
+    let (transports, id, known) = open_choice(choice).map_err(CalibrateError::NotSent)?;
+    calibrate_known(transports, id, known, tracking)
 }
 
 /// The (left, top) image offsets to send: none unless the printer reports a
@@ -334,21 +694,54 @@ pub fn print(
     length_um: i32,
     adjust: Adjust,
 ) -> Result<Outcome, String> {
+    let (transports, id, known) = open_choice(choice)?;
+    print_known(transports, id, known, png, width_um, length_um, adjust)
+}
+
+/// The printer a choice made with [`encode_choice`] names: the transports to reach it, its
+/// id, and its address and profile when known.
+#[allow(clippy::type_complexity)]
+fn open_choice(
+    choice: &str,
+) -> Result<
+    (
+        Vec<Arc<dyn TransportProvider>>,
+        &str,
+        Option<(reyin::DeviceAddress, String)>,
+    ),
+    String,
+> {
     let (bluetooth, id) = decode_choice(choice);
-    print_known(
-        transports(bluetooth),
-        id,
-        decode_known(choice),
-        png,
-        width_um,
-        length_um,
-        adjust,
-    )
+    let (use_bluetooth, skipped) = plan_bluetooth(bluetooth, bluetooth_unavailable);
+    if let Some(reason) = skipped {
+        return Err(format!("Bluetooth is not available: {reason}"));
+    }
+    Ok((transports_with(use_bluetooth), id, decode_known(choice)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drop_after_labels_went_out_says_some_may_have_printed() {
+        let message = Outcome::NoAnswer {
+            bluetooth: true,
+            partly_sent: true,
+        }
+        .message();
+        assert!(
+            message
+                .contains("Some labels may have printed; check the printer before printing again."),
+            "{message}"
+        );
+        let untouched = Outcome::NoAnswer {
+            bluetooth: true,
+            partly_sent: false,
+        }
+        .message();
+        assert!(!untouched.contains("may have printed"), "{untouched}");
+    }
     use reyin::sim::{Emulator, SimDevice, SimProvider};
 
     fn sim() -> Vec<Arc<dyn TransportProvider>> {
@@ -368,7 +761,12 @@ mod tests {
     fn tcp_simulator(device: SimDevice) -> u16 {
         use reyin::TransportProvider as _;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        // The network transport connects to loopback only on a printer port, so the
+        // simulator takes the first free one of them.
+        let listener = reyin_channel::destination::LOOPBACK_PRINTER_PORTS[..10]
+            .iter()
+            .find_map(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).ok())
+            .expect("a free printer port on loopback");
         let port = listener.local_addr().expect("addr").port();
         listener.set_nonblocking(true).expect("nonblocking");
         std::thread::spawn(move || {
@@ -746,6 +1144,223 @@ mod tests {
         assert_eq!(decode_choice(&plain), (false, "ble:ble:abc"));
     }
 
+    /// A failed job is told in plain words: a printer that cannot be reached is "did not answer"
+    /// (over Bluetooth for a Bluetooth printer), and no error code ever reaches the page.
+    /// The desktop path with a printer that advertises every 3 s on the scripted radio: the
+    /// shared rounds find it, then it is printed to twice through the engine. Each print runs on
+    /// a manager of its own after the radio has forgotten the printer, as a fresh adapter does.
+    #[test]
+    fn a_slow_bluetooth_printer_is_found_then_printed_to_twice() {
+        use reyin_transport_ble::{
+            BleProvider, GattCharacteristic, GattProperties, GattService, MockBackend,
+            MockDeviceSpec,
+        };
+        let uart = |id: u128| uuid::Uuid::from_u128(id);
+        let characteristic = |id: u128, properties: GattProperties| GattCharacteristic {
+            uuid: uart(id),
+            properties,
+        };
+        let gatt = vec![GattService {
+            uuid: uart(0x6e400001b5a3f393e0a9e50e24dcca9e),
+            characteristics: vec![
+                characteristic(
+                    0x6e400002b5a3f393e0a9e50e24dcca9e,
+                    GattProperties {
+                        write: true,
+                        ..GattProperties::default()
+                    },
+                ),
+                characteristic(
+                    0x6e400003b5a3f393e0a9e50e24dcca9e,
+                    GattProperties {
+                        notify: true,
+                        ..GattProperties::default()
+                    },
+                ),
+            ],
+        }];
+        let mut printer = MockDeviceSpec::new("slow-1", gatt);
+        printer.name = Some("TE210-4F2A".into());
+        printer.advertised_services = vec![uart(0x6e400001b5a3f393e0a9e50e24dcca9e)];
+        printer.advertise_every = Some(Duration::from_secs(3));
+        let backend = MockBackend::new(vec![printer]);
+        let radio = || -> Vec<Arc<dyn TransportProvider>> {
+            vec![Arc::new(BleProvider::with_backend(Arc::new(
+                backend.clone(),
+            )))]
+        };
+
+        let mut rounds = 0;
+        let found = discover_bluetooth_rounds(radio(), |_| rounds += 1).expect("searched");
+        assert_eq!(rounds, crate::print::bluetooth_look::ROUNDS);
+        let entry = found
+            .iter()
+            .find(|entry| entry.device.address == "ble:slow-1")
+            .unwrap_or_else(|| panic!("listed: {found:?}"));
+
+        let png = crate::preview_png(
+            &reyin_editor_core::Editor::new(crate::test_label_document(40_000, 30_000))
+                .resolve(&reyin_editor_core::DataRecord::new())
+                .expect("resolve"),
+        )
+        .expect("render");
+        for print in 1..=2 {
+            backend.forget_seen();
+            let outcome = print_known_within(
+                radio(),
+                &entry.id,
+                Some((entry.device.clone(), "generic-tspl-203".to_string())),
+                &png,
+                40_000,
+                30_000,
+                Adjust::default(),
+                Duration::from_secs(5),
+            )
+            .unwrap_or_else(|why| panic!("print {print}: {why}"));
+            assert!(
+                !matches!(outcome, Outcome::NoAnswer { .. } | Outcome::Failed(_)),
+                "print {print}: {outcome:?}"
+            );
+            assert!(
+                !backend.recorded_writes("slow-1").is_empty(),
+                "print {print} reached the printer"
+            );
+        }
+    }
+
+    #[test]
+    fn failures_are_plain_words_never_codes() {
+        use reyin::ErrorCode as Code;
+        for code in [
+            Code::ETransportTimeout,
+            Code::ETransportGone,
+            Code::ETransportPipe,
+            Code::EPrinterOffline,
+        ] {
+            assert!(is_no_answer(code), "{code:?}");
+        }
+        let bluetooth = Outcome::NoAnswer {
+            bluetooth: true,
+            partly_sent: false,
+        }
+        .message();
+        assert_eq!(
+            bluetooth,
+            "The printer did not answer over Bluetooth. Make sure it is on and nearby, then try again."
+        );
+        for code in [
+            Code::EInternal,
+            Code::EPermissionRequired,
+            Code::EUnsupportedOption,
+            Code::EJournal,
+            Code::ETransportBusy,
+        ] {
+            assert!(!is_no_answer(code), "{code:?}");
+            let message = Outcome::Failed(failure_words(code)).message();
+            assert!(
+                !message.contains("E_") && !message.contains(&format!("{code:?}")),
+                "{message}"
+            );
+        }
+        let status = crate::print::status::from_outcome(
+            &Outcome::NoAnswer {
+                bluetooth: true,
+                partly_sent: false,
+            },
+            false,
+        );
+        let crate::print::status::SendOutcome::Failed { reason, next } = status.outcome else {
+            panic!("a failure");
+        };
+        assert!(
+            reason.contains("over Bluetooth") && next.contains("nearby"),
+            "{reason} {next}"
+        );
+    }
+
+    /// The reference TSPL printer, out of paper after its first label: what a gap-sensing
+    /// printer reports when it cannot find the gap after a label.
+    fn paper_out_after_one(length_um: i32) -> Outcome {
+        let device = SimDevice::new(Emulator::Tspl, "generic-tspl-203-usb-0416-5011", "gapless")
+            .with_faults(vec![reyin::sim::Fault::PaperOutAfterLabels(1)]);
+        sim_print(&device, length_um, JOB_TIMEOUT)
+    }
+
+    /// One print of a 40 x `length_um` label on `device` (reference TSPL profile),
+    /// waiting at most `timeout`.
+    fn sim_print(device: &SimDevice, length_um: i32, timeout: Duration) -> Outcome {
+        let address = reyin::DeviceAddress {
+            kind: reyin::TransportKind::Sim,
+            address: device.address(),
+        };
+        let provider = SimProvider::new();
+        provider.add(device.clone());
+        let png = crate::preview_png(
+            &reyin_editor_core::Editor::new(crate::test_label_document(40_000, 30_000))
+                .resolve(&reyin_editor_core::DataRecord::new())
+                .expect("resolve"),
+        )
+        .expect("render");
+        print_known_within(
+            vec![Arc::new(provider)],
+            "sim-gapless",
+            Some((address, "generic-tspl-203-usb-0416-5011".to_string())),
+            &png,
+            40_000,
+            length_um,
+            Adjust::default(),
+            timeout,
+        )
+        .expect("print")
+    }
+
+    #[test]
+    fn paper_out_before_any_label_gets_no_gap_hint() {
+        // The first print empties the roll; the second finds the printer already out of
+        // paper, so nothing is sent and the job never starts: no gap hint.
+        let device = SimDevice::new(Emulator::Tspl, "generic-tspl-203-usb-0416-5011", "empty")
+            .with_faults(vec![reyin::sim::Fault::PaperOutAfterLabels(1)]);
+        assert_eq!(
+            sim_print(&device, 30_000, JOB_TIMEOUT),
+            Outcome::GapNotFound
+        );
+        let outcome = sim_print(&device, 30_000, Duration::from_secs(3));
+        assert!(matches!(outcome, Outcome::NeedsAttention(_)), "{outcome:?}");
+    }
+
+    #[test]
+    fn a_cover_open_on_separate_labels_gets_no_gap_hint() {
+        let device = SimDevice::new(Emulator::Tspl, "generic-tspl-203-usb-0416-5011", "cover")
+            .with_faults(vec![reyin::sim::Fault::CoverOpenAt {
+                after_bytes: 64,
+                duration: Duration::from_secs(60),
+            }]);
+        let outcome = sim_print(&device, 30_000, Duration::from_secs(10));
+        assert!(matches!(outcome, Outcome::NeedsAttention(_)), "{outcome:?}");
+    }
+
+    #[test]
+    fn paper_out_on_separate_labels_suggests_calibrating_the_printer() {
+        let outcome = paper_out_after_one(30_000);
+        assert_eq!(outcome, Outcome::GapNotFound);
+        let text = outcome.message();
+        assert!(text.contains("stopped early"), "{text}");
+        assert!(text.contains("Check that labels are loaded."), "{text}");
+        assert!(
+            text.contains("Calibrate the printer for this roll"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Choose Continuous roll only if your labels have no gap"),
+            "{text}"
+        );
+        // A continuous roll has no gap to find: the plain paper message stays.
+        assert!(
+            matches!(paper_out_after_one(0), Outcome::NeedsAttention(_)),
+            "a continuous roll out of paper is not a gap problem"
+        );
+    }
+
     #[test]
     fn a_known_printer_prints_without_a_scan() {
         let printers = discover_with(sim()).expect("discover");
@@ -802,6 +1417,100 @@ mod tests {
         ) -> Result<Box<dyn reyin::Transport>, reyin::TransportError> {
             self.inner.open(addr, tuning).await
         }
+    }
+
+    /// A calibration reaches the emulated TSPL printer through the core printer, and only for a
+    /// sensor the profile has.
+    #[test]
+    fn calibration_round_trips_on_the_tspl_emulator() {
+        use reyin::MediaTracking;
+        let device = SimDevice::new(Emulator::Tspl, "generic-tspl-203", "Sim TSPL");
+        let provider = SimProvider::new();
+        provider.add(device.clone());
+        let transports: Vec<Arc<dyn TransportProvider>> = vec![Arc::new(provider)];
+        let known = Some((device.discovered().address, "generic-tspl-203".to_string()));
+        let calibrate =
+            |tracking| calibrate_known(transports.clone(), "sim-tspl", known.clone(), tracking);
+        calibrate(MediaTracking::Gap).expect("gap calibration");
+        let calibrated = |device: &SimDevice| {
+            device
+                .timeline()
+                .iter()
+                .filter(|event| **event == reyin::sim::SimEvent::Calibrated)
+                .count()
+        };
+        assert_eq!(calibrated(&device), 1);
+        assert!(device.printed().is_empty(), "a calibration prints nothing");
+        // The generic TSPL profile has no black-mark sensor: refused before any byte is sent.
+        let Err(CalibrateError::NotSent(refused)) = calibrate(MediaTracking::Mark) else {
+            panic!("no mark sensor: refused before sending");
+        };
+        assert!(refused.contains("calibration on this printer"), "{refused}");
+        assert_eq!(calibrated(&device), 1);
+    }
+
+    /// A driver without a calibration command refuses, and the action is not offered.
+    #[test]
+    fn a_printer_without_a_calibration_command_refuses() {
+        let device = SimDevice::new(Emulator::EscPos, "generic-escpos-58mm", "Sim ESC/POS");
+        let provider = SimProvider::new();
+        provider.add(device.clone());
+        let known = Some((
+            device.discovered().address,
+            "generic-escpos-58mm".to_string(),
+        ));
+        let refused = calibrate_known(
+            vec![Arc::new(provider)],
+            "sim-escpos",
+            known,
+            reyin::MediaTracking::Gap,
+        );
+        let Err(CalibrateError::NotSent(refused)) = refused else {
+            panic!("ESC/POS has no calibration command: {refused:?}");
+        };
+        assert!(refused.contains("calibration on this printer"), "{refused}");
+    }
+
+    /// The button follows the chosen printer's profile and the label's stock.
+    #[test]
+    fn the_calibrate_action_follows_the_printer_and_the_stock() {
+        use crate::print::calibrate::tracking_for;
+        use reyin::MediaTracking;
+        use reyin_model::media::MediaKind;
+        let choice = |profile: &str| {
+            let device = SimDevice::new(Emulator::Tspl, profile, "Sim");
+            let observed = device.discovered();
+            encode_choice_for(&PrinterEntry {
+                id: "sim".into(),
+                scan_bluetooth: false,
+                name: "Sim".into(),
+                address: "simulator".into(),
+                needs_setup: false,
+                profile_id: profile.into(),
+                device: observed.address.clone(),
+                ids: observed.ids,
+                candidates: Vec::new(),
+            })
+        };
+        let tspl = choice("generic-tspl-203");
+        assert_eq!(
+            tracking_for(&tspl, MediaKind::DieCut),
+            Some(MediaTracking::Gap)
+        );
+        assert_eq!(tracking_for(&tspl, MediaKind::Continuous), None);
+        assert_eq!(
+            tracking_for(&tspl, MediaKind::BlackMark),
+            None,
+            "no mark sensor"
+        );
+        let lab = choice("tsc-te210-203");
+        assert_eq!(
+            tracking_for(&lab, MediaKind::BlackMark),
+            Some(MediaTracking::Mark)
+        );
+        let escpos = choice("generic-escpos-58mm");
+        assert_eq!(tracking_for(&escpos, MediaKind::DieCut), None);
+        assert_eq!(tracking_for("", MediaKind::DieCut), None);
     }
 
     #[test]
@@ -993,6 +1702,38 @@ mod tests {
                 .any(|k| matches!(k, TransportKind::Ble | TransportKind::BtClassic))
         );
         assert!(!kinds(true).iter().any(|k| matches!(k, TransportKind::Sim)));
+    }
+
+    #[test]
+    fn bluetooth_is_left_out_when_the_system_would_end_the_program() {
+        use reyin::TransportKind;
+        // On macOS the test program has no Bluetooth permission text, so the check answers
+        // (here: the child is not a Reyin program and fails); elsewhere it always passes.
+        let usable = bluetooth_unavailable().is_none();
+        let has_bluetooth = transports(true)
+            .iter()
+            .any(|t| matches!(t.kind(), TransportKind::Ble | TransportKind::BtClassic));
+        assert_eq!(has_bluetooth, usable);
+    }
+
+    #[test]
+    fn one_decision_asks_the_check_once_and_not_at_all_without_bluetooth() {
+        let calls = std::cell::Cell::new(0);
+        let source = |reason: Option<&str>| {
+            let calls = &calls;
+            let reason = reason.map(str::to_owned);
+            move || {
+                calls.set(calls.get() + 1);
+                reason
+            }
+        };
+        assert_eq!(plan_bluetooth(false, source(None)), (false, None));
+        assert_eq!(calls.get(), 0);
+        assert_eq!(plan_bluetooth(true, source(None)), (true, None));
+        assert_eq!(calls.get(), 1);
+        let unusable = plan_bluetooth(true, source(Some("off")));
+        assert_eq!(unusable, (false, Some("off".to_owned())));
+        assert_eq!(calls.get(), 2);
     }
 
     #[test]

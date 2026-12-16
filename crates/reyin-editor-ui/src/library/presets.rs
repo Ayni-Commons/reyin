@@ -2,6 +2,7 @@
 //!: the combined list, topics, printer fit and the one undoable
 //! preset apply.
 
+use crate::safe_area::Pulled;
 use dioxus::prelude::*;
 use reyin_editor_core::library::{self, Preset, PresetSource, PrinterLimits};
 use reyin_editor_core::topics::{Topic, topics_of};
@@ -84,10 +85,12 @@ pub(crate) fn with_topic<'a>(presets: &[&'a Preset], topic: Option<Topic>) -> Ve
 }
 
 /// A new editor holding the preset, with its sample values set, for previews
-/// and tests. The applied path uses the undoable replace instead.
+/// and the start-up template. The applied path uses the undoable replace instead. Content
+/// past the margins is already moved in, so a preview shows what Use would give.
 pub(crate) fn editor_from_preset(preset: &Preset) -> Editor {
     let mut document = preset.document.clone();
     document.id = DocumentId::new();
+    crate::safe_area::pull_inside(&mut document);
     let mut editor = Editor::new(document);
     for (name, value) in &preset.sample {
         editor
@@ -101,13 +104,17 @@ pub(crate) fn editor_from_preset(preset: &Preset) -> Editor {
 }
 
 /// Apply a preset to an existing editor as one undoable replace_document
-/// command (D-07). The caller owns the selection and the recents list.
-pub(crate) fn apply(editor: &mut Editor, preset: &Preset) -> Result<(), String> {
+/// command (D-07). The caller owns the selection and the recents list. Content past the
+/// margins is moved in before the replace, so it is still one undo step; the result says how
+/// much moved.
+pub(crate) fn apply(editor: &mut Editor, preset: &Preset) -> Result<Pulled, String> {
     let mut document = preset.document.clone();
     document.id = DocumentId::new();
+    let pulled = crate::safe_area::pull_inside(&mut document);
     editor
         .replace_document(document, preset.sample.clone())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(pulled)
 }
 
 /// Undo the preset apply only if the label is still exactly what the preset
@@ -142,6 +149,12 @@ pub(crate) fn undo_preset_if_unchanged(
     }
 }
 
+/// The toast text for a used template, with the margins note when content moved.
+fn using_text(name: &str, pulled: Pulled) -> String {
+    let moved = pulled.message().map_or(String::new(), |m| format!(" {m}"));
+    format!("Using {name}.{moved}")
+}
+
 /// Apply a preset through the UI signals and push the "Using name. Undo."
 /// toast. Returns the applied name on success; the caller closes its overlay
 /// and hands the screen to Design when on_use is set.
@@ -151,8 +164,9 @@ pub(crate) fn apply_with_undo(
     preset: &Preset,
     on_use: Option<EventHandler<()>>,
 ) -> Result<String, String> {
-    apply(&mut editor.write(), preset)?;
+    let pulled = apply(&mut editor.write(), preset)?;
     selected.set(None);
+    crate::file_bar::label_replaced();
     crate::recent::remember(&preset.id);
     // Remember where the label came from, so Remove can tell the person when a
     // template is the only saved copy of the label they are editing. The old
@@ -165,7 +179,7 @@ pub(crate) fn apply_with_undo(
     let undo_editor = editor;
     crate::ui::toast::push_with_action(
         crate::ui::toast::ToastKind::Success,
-        format!("Using {name}. Undo is available."),
+        using_text(&name, pulled),
         Some("Undo"),
         Some(EventHandler::new(move |_| {
             undo_preset_if_unchanged(undo_editor, applied, previous_source.clone());
@@ -241,6 +255,61 @@ mod tests {
         assert_eq!(ed.variables(), &preset.sample, "sample values are set");
         assert!(ed.undo().is_some());
         assert_eq!(ed.document().name, "before", "undo restores the label");
+    }
+
+    #[test]
+    fn the_using_toast_carries_the_margins_note_only_when_content_moved() {
+        assert_eq!(using_text("Shop", Pulled::default()), "Using Shop.");
+        let pulled = Pulled {
+            moved: 2,
+            shrunk: 0,
+        };
+        assert_eq!(
+            using_text("Shop", pulled),
+            "Using Shop. Moved 2 items inside the margins."
+        );
+    }
+
+    /// A template whose content sits past the margins is moved in when used: one undo step that
+    /// restores the previous label, with the same note as opening a file. Hidden items
+    /// stay, locked ones move.
+    #[test]
+    fn using_a_template_moves_content_inside_the_margins_in_one_undo_step() {
+        let mut preset = builtin()
+            .into_iter()
+            .find(|p| p.source == PresetSource::Template)
+            .expect("a template preset");
+        let rect = |x: i32| -> reyin_model::label::Element {
+            serde_json::from_value(serde_json::json!({
+                "type": "rect", "id": "r", "strokeUm": 300,
+                "frame": {"x": x, "y": 10_000, "w": 5_000, "h": 5_000}
+            }))
+            .expect("rect parses")
+        };
+        let mut doc = crate::test_label_document(50_000, 30_000);
+        let (mut hidden, mut locked) = (rect(0), rect(1_000));
+        hidden.common_mut().hidden = true;
+        locked.common_mut().locked = true;
+        doc.elements = vec![locked, rect(20_000), rect(500), hidden];
+        preset.document = doc;
+
+        let mut ed = Editor::new(crate::test_label_document(40_000, 30_000));
+        let pulled = apply(&mut ed, &preset).expect("applies");
+        assert_eq!(
+            pulled.message().as_deref(),
+            Some("Moved 2 items inside the margins.")
+        );
+        assert!(crate::safe_area::outside(ed.document()).is_empty());
+        assert_eq!(
+            ed.document().elements[3].common().frame.x.0,
+            0,
+            "the hidden item stays where it was"
+        );
+        assert_ne!(ed.document().id, preset.document.id, "a fresh document id");
+        assert!(ed.undo().is_some(), "one undo step");
+        assert!(ed.undo().is_none(), "and it was the only one");
+        // A preview or start-up editor holds the moved content too.
+        assert!(crate::safe_area::outside(editor_from_preset(&preset).document()).is_empty());
     }
 
     /// Every built-in label with a QR code passes the print path at 203 and 300 dpi: the

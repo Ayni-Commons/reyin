@@ -1,0 +1,249 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "wifi-card-50x80",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 80000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "network",
+      "kind": {
+        "type": "text",
+        "maxLen": 32
+      },
+      "label": "Network name (SSID)",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "security",
+      "kind": {
+        "type": "choice",
+        "options": [
+          "wep",
+          "wpa",
+          "nopass"
+        ]
+      },
+      "label": "Security",
+      "required": false,
+      "default": "wpa"
+    },
+    {
+      "key": "wifi_key",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Wi-Fi password",
+      "required": false,
+      "default": null
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "kind-line",
+      "frame": {
+        "x": 2500,
+        "y": 2500,
+        "w": 45000,
+        "h": 3600
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Wi-Fi network",
+      "font": null,
+      "sizePt": 7.0,
+      "weight": 400,
+      "italic": true,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "ssid-line",
+      "frame": {
+        "x": 2500,
+        "y": 6300,
+        "w": 45000,
+        "h": 7000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Network name",
+      "font": null,
+      "sizePt": 14.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "line",
+      "id": "title-rule",
+      "frame": {
+        "x": 2500,
+        "y": 14600,
+        "w": 45000,
+        "h": 200
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "x2": 45000,
+      "y2": 0,
+      "thicknessUm": 200
+    },
+    {
+      "type": "text",
+      "id": "password-label",
+      "frame": {
+        "x": 2500,
+        "y": 16600,
+        "w": 45000,
+        "h": 3600
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Password",
+      "font": null,
+      "sizePt": 7.0,
+      "weight": 400,
+      "italic": true,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "password-line",
+      "frame": {
+        "x": 2500,
+        "y": 20200,
+        "w": 45000,
+        "h": 6000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Wi-Fi password",
+      "font": "Noto Sans Mono",
+      "sizePt": 11.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "qr",
+      "id": "wifi-qr",
+      "frame": {
+        "x": 6000,
+        "y": 29000,
+        "w": 38000,
+        "h": 38000
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "payload": {
+        "format": "wifi",
+        "hidden": false,
+        "password": "Wi-Fi password",
+        "security": "wpa",
+        "ssid": "Network name"
+      },
+      "ecc": "M",
+      "minModuleUm": 400,
+      "version": null,
+      "logo": null
+    },
+    {
+      "type": "text",
+      "id": "scan-line",
+      "frame": {
+        "x": 2500,
+        "y": 69000,
+        "w": 45000,
+        "h": 4500
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Scan to join",
+      "font": null,
+      "sizePt": 9.0,
+      "weight": 400,
+      "italic": false,
+      "align": "center",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    }
+  ],
+  "printDefaults": {
+    "labelMode": null,
+    "tearOffset": null,
+    "mediaTracking": null,
+    "mediaTopOffset": null,
+    "mediaLeftOffset": null,
+    "darknessPct": null,
+    "resolution": null,
+    "roll": null,
+    "speedIpsX10": null,
+    "mediaSize": null,
+    "printMethod": null,
+    "copies": null,
+    "cutEvery": null,
+    "dither": null,
+    "scaling": null,
+    "orientation": null
+  },
+  "lengthMode": {
+    "mode": "fixed"
+  },
+  "repeat": null,
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

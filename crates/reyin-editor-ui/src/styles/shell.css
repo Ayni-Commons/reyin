@@ -4,9 +4,12 @@
 
 * { box-sizing:border-box; }
 
+/* WebKit on a phone or tablet enlarges wide blocks of small text by itself (the Print screen's captions after the printer chooser was used); the app sets every size. */
+html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+
 body { margin:0; background:var(--surface-page); color:var(--text-primary); font:var(--text-body)/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; }
 
-.app { --ui-scale:1; height:calc(100dvh / var(--ui-scale)); min-height:0; min-width:0; width:100%; max-width:100vw; display:flex; flex-direction:column; overflow:hidden; }
+.app { --ui-scale:1; height:calc(100dvh / var(--ui-scale)); min-height:0; min-width:0; width:100%; max-width:calc(100vw / var(--ui-scale)); display:flex; flex-direction:column; overflow:hidden; /* the page covers the whole screen (viewport-fit=cover in index.html): keep clear of the notch and the home indicator; the insets are 0 in a desktop browser */ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 
 .topbar { display:flex; align-items:center; gap:24px; padding:0 20px; height:52px; background:var(--surface-panel); border-bottom:1px solid var(--border-subtle); }
 
@@ -41,7 +44,9 @@ button.toggle[aria-pressed=true] { border-color:var(--action-primary); color:var
 button { font:inherit; padding:7px 14px; border-radius:var(--radius-control); border:1px solid var(--border-subtle); background:var(--surface-panel); color:var(--text-primary); cursor:pointer; }
 
 button { transition:border-color var(--motion-control), background-color var(--motion-control); }
-button:hover { border-color:var(--action-primary); }
+/* After a tap a phone or tablet keeps the button 'hovered' until the next tap elsewhere, which left the
+   last-tapped header button with a red border (MO5-L1). touch_focus.js marks a touch, so no hover border then. */
+:root:not([data-input="touch"]) button:hover { border-color:var(--action-primary); }
 
 button.primary { background:var(--action-primary); color:var(--text-on-accent); border-color:var(--action-primary); font-weight:600; }
 button.primary:hover:not(:disabled) { background:var(--action-primary-hover); border-color:var(--action-primary-hover); }
@@ -142,6 +147,9 @@ option { background:var(--surface-panel); color:var(--text-primary); }
 .menu-item[aria-disabled="true"] { color:var(--text-secondary); cursor:default; }
 
 .menu-item[aria-disabled="true"]:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); }
+/* The mobile app (touch_focus.js) marks the root after a touch: no ring on a heading or button that
+   a tap or the app focused. Text boxes keep theirs, and a key press brings every ring back. */
+:root[data-input="touch"] :focus-visible:not(input, textarea, select, [contenteditable]) { outline:none; }
 
 /* How to enable a greyed item: opens on keyboard focus as well as hover. */
 .menu-reason { display:none; position:absolute; left:calc(100% + var(--space-1)); top:0; z-index:130; width:max-content; max-width:240px; padding:var(--space-1) var(--space-2); background:var(--surface-panel); color:var(--text-primary); border:1px solid var(--border-subtle); border-radius:var(--radius-small); box-shadow:var(--shadow-popover); font-size:var(--text-meta); font-weight:400; white-space:normal; }
@@ -254,7 +262,7 @@ option { background:var(--surface-panel); color:var(--text-primary); }
     max-width:100%;
     overflow:auto;
     overflow-x:hidden;
-    padding:var(--space-3) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom));
+    padding:var(--space-3);
   }
 
   :root:is([data-layout="narrow"],[data-layout="compact"]) .presets-page { padding:var(--space-3); }
@@ -397,7 +405,9 @@ input[type=checkbox] { width:16px; height:16px; accent-color:var(--action-primar
 select { min-height:var(--control-h); }
 
 /* Toast (ui/toast.rs) */
-.toast-region { position:fixed; left:var(--space-5); bottom:calc(var(--status-h) + var(--space-3)); z-index:140; display:flex; flex-direction:column; gap:var(--space-2); max-width:360px; }
+.toast-region { position:fixed; left:calc(var(--space-5) + env(safe-area-inset-left)); bottom:calc(var(--status-h) + var(--space-3) + env(safe-area-inset-bottom)); z-index:140; display:flex; flex-direction:column; gap:var(--space-2); max-width:360px; }
+/* With the tool rail docked at the left (medium and wide layouts) the toast sits at the right, so it never covers the rail's lower buttons (RL4C-N2). */
+:root:is([data-layout="medium"],[data-layout="wide"]) .toast-region { left:auto; right:calc(var(--space-5) + env(safe-area-inset-right)); }
 .toast { display:flex; align-items:center; gap:var(--space-3); padding:var(--space-4); background:var(--surface-raised); border:1px solid var(--border-subtle); border-left:3px solid var(--border-control); border-radius:var(--radius-panel); box-shadow:var(--shadow-popover); color:var(--text-primary); }
 .toast.success { border-left-color:var(--status-success); }
 .toast.error { border-left-color:var(--status-danger); }
@@ -421,7 +431,7 @@ dialog.dialog::backdrop { background:var(--scrim-strong); }
 .dialog-head h2 { margin:0; font:600 var(--text-panel-title)/24px var(--font-ui); }
 /* The header moves its dialog (ui/dialog_drag.js): the pointer says so, and a
    drag never selects the title. Actions sit before Close, which stays last. */
-.dialog-head[data-dialog-drag] { user-select:none; -webkit-user-select:none; }
+.dialog-head[data-dialog-drag] { user-select:none; -webkit-user-select:none; touch-action:none; }
 /* The script marks a dialog that has room to move; one that fills its area
    (the narrow layouts) keeps the plain pointer. */
 [data-dialog-movable] .dialog-head[data-dialog-drag] { cursor:grab; }
@@ -503,7 +513,10 @@ dialog.settings-dialog { width:min(880px, 92vw); height:min(640px, 82vh); }
 .stepper .step.active .step-number { background:var(--action-primary); border-color:var(--action-primary); color:var(--text-on-accent); }
 .step-number .icon { width:16px; height:16px; }
 
-  :root:is([data-layout="narrow"],[data-layout="compact"]) .toast-region { left:var(--space-3); right:var(--space-3); bottom:calc(64px + var(--status-h) + env(safe-area-inset-bottom)); max-width:none; }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .toast-region { left:calc(var(--space-3) + env(safe-area-inset-left)); right:calc(var(--space-3) + env(safe-area-inset-right)); bottom:calc(64px + var(--status-h) + env(safe-area-inset-bottom)); max-width:none; }
+  /* On the Print screen the pinned Print bar (about 190 px) sits at the foot: lift the toast above it (RL4C-N2). */
+  :root { --print-bar-h:210px; } /* the pinned Print bar (about 190 px) plus a gap */
+  :root:is([data-layout="narrow"],[data-layout="compact"]):has(.print-one-bottom) .toast-region { bottom:calc(var(--print-bar-h) + var(--status-h) + env(safe-area-inset-bottom)); }
 
   :root:is([data-layout="narrow"],[data-layout="compact"]) .stepper { gap:var(--space-2); }
 
@@ -578,11 +591,11 @@ button, input, select, textarea { max-width:100%; }
 dialog.sheet { margin:0; border:0; }
 dialog.sheet::backdrop { background:var(--scrim-soft); }
 dialog.sheet:not([open]) { display:none; }
-.sheet { position:fixed; top:0; bottom:0; left:auto; right:0; z-index:151; width:min(360px, 92vw); max-width:100vw; height:100dvh; max-height:100dvh; display:flex; flex-direction:column; overflow:hidden; background:var(--surface-page); border-left:1px solid var(--border-subtle); box-shadow:var(--shadow-popover); }
-.sheet-rail { left:0; right:auto; width:min(320px, 86vw); border-left:0; border-right:1px solid var(--border-subtle); }
+.sheet { position:fixed; top:0; bottom:0; left:auto; right:0; z-index:151; width:min(360px, 92vw); max-width:100vw; height:100dvh; max-height:100dvh; display:flex; flex-direction:column; overflow:hidden; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0; background:var(--surface-page); border-left:1px solid var(--border-subtle); box-shadow:var(--shadow-popover); }
+.sheet-rail { padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); left:0; right:auto; width:min(320px, 86vw); border-left:0; border-right:1px solid var(--border-subtle); }
 .sheet-head { flex:none; display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); padding:var(--space-3) var(--space-4); border-bottom:1px solid var(--border-subtle); }
 .sheet-head h2 { margin:0; font:600 var(--text-panel-title)/24px var(--font-ui); color:var(--text-primary); }
-.sheet-body { flex:1 1 auto; min-height:0; overflow:auto; padding:var(--space-3); }
+.sheet-body { flex:1 1 auto; min-height:0; overflow:auto; padding:var(--space-3); padding-bottom:calc(var(--space-3) + var(--kb-inset, 0px)); }
 .sheet .right-stack { display:flex; width:auto; overflow:visible; }
 .sheet .panel { margin-bottom:var(--space-3); }
 /* Narrow overrides that must win over the desktop S-01B rules above. */
@@ -629,7 +642,7 @@ dialog.sheet:not([open]) { display:none; }
 
   :root:is([data-layout="narrow"],[data-layout="compact"]) .sheet,
 :root:is([data-layout="narrow"],[data-layout="compact"]) .sheet-rail,
-:root:is([data-layout="narrow"],[data-layout="compact"]) .sheet-panels { width:100%; max-width:none; left:0; right:0; height:100dvh; border-left:0; border-right:0; }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .sheet-panels { width:100%; max-width:none; left:0; right:0; height:100dvh; border-left:0; border-right:0; padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-right); }
 
 /* The Label flyout uses two equal field columns and the shared 36 px controls. */
 .label-settings { display:flex; flex-direction:column; gap:var(--space-3); }
@@ -641,4 +654,6 @@ dialog.sheet:not([open]) { display:none; }
 .label-size-presets .chip.on { background:var(--surface-selected); border-color:var(--action-primary); font-weight:700; }
 .label-settings .field-control > input { min-height:var(--control-h); }
 /* Capture mode on a page that is not a loopback origin: nothing done here is kept. */
-.capture-marker { position:fixed; top:var(--space-2); right:var(--space-2); z-index:150; padding:2px var(--space-2); border:1px solid var(--border-subtle); border-radius:var(--radius-small); background:var(--surface-raised); color:var(--text-secondary); font:500 var(--text-meta)/20px var(--font-ui); pointer-events:none; }
+.capture-marker { position:fixed; top:calc(var(--space-2) + env(safe-area-inset-top)); right:calc(var(--space-2) + env(safe-area-inset-right)); z-index:150; padding:2px var(--space-2); border:1px solid var(--border-subtle); border-radius:var(--radius-small); background:var(--surface-raised); color:var(--text-secondary); font:500 var(--text-meta)/20px var(--font-ui); pointer-events:none; }
+/* A screen's heading takes the focus when the welcome closes; it needs no ring (A5-02). */
+main.page h1[tabindex="-1"]:focus { outline: none; }

@@ -34,13 +34,22 @@ else
     targets="$targets $host"
 fi
 
-mkdir -p dist
-for target in $targets; do
-    echo "== maturin build --release --target $target"
-    maturin build --release --target "$target" --out dist
-done
-
+# Each build runs through the shared path-remap wrapper, so the wheels hold no
+# home folder, cargo registry or checkout path.
+root="$(cd ../.. && pwd)"
+# The sdist packs files that lie in the project folder, so it is built first,
+# before any wheel is in dist/.
+if [ -e dist ]; then
+    echo "dist/ exists: move it away first, or the sdist packs it" >&2
+    exit 1
+fi
 echo "== maturin sdist"
 maturin sdist --out dist
+for target in $targets; do
+    echo "== maturin build --release --target $target"
+    bash "$root/scripts/release-remap.sh" "$root" maturin build --release --target "$target" --out dist
+done
+# maturin's SBOM names each workspace crate by its build folder: remap it.
+python3 -I "$root/scripts/clean-wheel-sbom.py" "$root" dist/*.whl
 echo "artifacts:"
 ls -1 dist

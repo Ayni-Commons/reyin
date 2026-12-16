@@ -2,10 +2,11 @@
 //! and parse reply bytes into status. They never perform I/O, sleep or spawn.
 
 use crate::capabilities::Capabilities;
+use crate::capabilities::Features;
 use crate::device::DeviceProfile;
 use crate::document::Language;
 use crate::error::{Error, ErrorCode};
-use crate::options::ResolvedOptions;
+use crate::options::{MediaTracking, ResolvedOptions};
 use crate::raster::{JobSetup, PageSetup, RasterBand};
 use crate::status::PrinterStatus;
 use crate::units::{Dots, Dpi};
@@ -150,8 +151,47 @@ pub trait Driver: Send + Sync + 'static {
 
     /// Calibrate media sensors, if supported.
     fn calibrate_commands(&self, out: &mut Vec<u8>) -> Option<()>;
+    /// Calibrate the sensor that tracks `tracking` stock, if supported. Callers go through
+    /// [`calibration_commands`], which first checks that the profile has that sensor.
+    ///
+    /// The default is [`Driver::calibrate_commands`] for gap and mark stock (a language with
+    /// one calibration command, such as ZPL `~JC`, measures either) and `None` for continuous
+    /// stock, which has nothing to calibrate. `None` must leave `out` unchanged.
+    fn calibrate_tracking_commands(
+        &self,
+        tracking: MediaTracking,
+        out: &mut Vec<u8>,
+    ) -> Option<()> {
+        match tracking {
+            MediaTracking::Gap | MediaTracking::Mark => self.calibrate_commands(out),
+            MediaTracking::Continuous => None,
+        }
+    }
     /// Print a self-test or identify label, or flash a light, if supported.
     fn identify_commands(&self, out: &mut Vec<u8>) -> Option<()>;
+}
+
+/// The bytes that calibrate a printer with `profile` for `tracking` stock, or `None` when the
+/// profile has no sensor for it (`gap_sensor`, `mark_sensor`) or the driver has no command.
+///
+/// The one rule for whether calibration is offered and what it sends: `reyin-core` writes these
+/// bytes, and an app may call this (pure, no I/O) to decide whether to show the action.
+pub fn calibration_commands(
+    driver: &dyn Driver,
+    profile: &DeviceProfile,
+    tracking: MediaTracking,
+) -> Option<Vec<u8>> {
+    let sensor = match tracking {
+        MediaTracking::Gap => Features::GAP_SENSOR,
+        MediaTracking::Mark => Features::MARK_SENSOR,
+        MediaTracking::Continuous => return None,
+    };
+    if !profile.features.contains(sensor) {
+        return None;
+    }
+    let mut out = Vec::new();
+    driver.calibrate_tracking_commands(tracking, &mut out)?;
+    Some(out)
 }
 
 /// Where a raw payload will land, which decides which commands are legal.
@@ -585,6 +625,22 @@ pub struct Identity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Calibration is offered only for a sensor the profile has, never for continuous stock.
+    #[test]
+    fn calibration_needs_the_sensor_for_the_stock() {
+        use crate::testing::{NullDriver, test_profile};
+        let mut profile = test_profile();
+        assert_eq!(
+            calibration_commands(&NullDriver, &profile, MediaTracking::Gap).as_deref(),
+            Some(&b"CALIBRATE\n"[..])
+        );
+        assert!(calibration_commands(&NullDriver, &profile, MediaTracking::Mark).is_none());
+        assert!(calibration_commands(&NullDriver, &profile, MediaTracking::Continuous).is_none());
+        profile.features = Features::MARK_SENSOR;
+        assert!(calibration_commands(&NullDriver, &profile, MediaTracking::Gap).is_none());
+        assert!(calibration_commands(&NullDriver, &profile, MediaTracking::Mark).is_some());
+    }
 
     #[test]
     fn delimited_skips_the_opening_delimiter() {

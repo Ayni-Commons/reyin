@@ -4,7 +4,8 @@ Print labels from Node.js (and Electron) on Linux, macOS and Windows through the
 Reyin engine, with the `reyin` CLI bundled in the same package.
 
 This package is built from the [reyin](https://github.com/Ayni-Commons/reyin) repository.
-It is **not published to npm yet**; build and pack it locally as shown below.
+A build from this repository is a pre-release (`0.1.0-alpha.3`); the registry publication is a
+maintainer step, so until the package appears on npm, build and pack it locally as shown below.
 
 ## Install (local build)
 
@@ -18,6 +19,7 @@ Requires Node.js 18.20+ and a Rust toolchain (the workspace pins 1.99.1 via
 Then run the example on the in-process simulator:
 
     node examples/print-to-simulator.js
+    node examples/print-template.js      # a template with two data-merge records
 
 ## Quick start
 
@@ -105,9 +107,12 @@ Unknown keys, including nested ones (`mediaSize`, `dither.threshold`,
 `roll`, `resolution`), are rejected with `E_UNSUPPORTED_OPTION` instead of
 being silently ignored.
 
-PDF jobs use the system CoreGraphics renderer on macOS/iOS; Linux and Windows
-need a PDFium library (the release bundle supplies one, or set
-`REYIN_PDFIUM_PATH`). Without a backend the job fails with a typed error.
+PDF input is off by default: a PDF job is refused with `E_UNSUPPORTED_FORMAT`
+until the manager is created with `pdfInput: true`, because PDF is parsed in your
+process with no sandbox (a known limitation). With it on, PDF jobs use the system
+CoreGraphics renderer on macOS/iOS and the built-in Rust renderer (`hayro`)
+elsewhere; no PDFium library is needed. PDFium is
+an opt-in backend of `reyin-pdf` and is not part of this package.
 
 ### Events and lifetime
 

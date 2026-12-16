@@ -28,6 +28,7 @@ use super::hub::small;
 use super::pending::Pending;
 use super::session::Failure;
 use crate::host::confirm::{ConfirmKind, ConfirmSummary, Operation, middle_cut};
+use crate::host::pick::PickedEntry;
 use async_trait::async_trait;
 use reyin_editor_core::screens::automation::hub::FlowId;
 use reyin_editor_core::screens::automation::import::{
@@ -367,7 +368,8 @@ impl ImportApi for ControlAutomationApi {
     }
 
     async fn open_file(&self, file: FileHandle) -> Result<Opened, ApiError> {
-        let Some(entry) = self.flow_files.entry(file) else {
+        // Flow files come from the flow dialog only; a bundled sample is never one.
+        let Some(PickedEntry::File(entry)) = self.flow_files.entry(file) else {
             return Err(ApiError::new(ApiErrorKind::NotFound));
         };
         // The size comes from the file's metadata first: a file over the limit is never read.

@@ -131,6 +131,9 @@ impl Printer {
     ///   later, such as a counter, can still fail at print time).
     /// - `E_DOCUMENT_TOO_LARGE`: the page or its symbol check is over the size
     ///   limits; an unknown extent is a refusal, never a pass.
+    /// - `E_INTERNAL`: the renderer failed unexpectedly on this label (a panic
+    ///   while laying it out or checking its symbols); only this label is refused
+    ///   and later labels are checked normally.
     /// - `E_INVALID_DOCUMENT`: a structurally invalid document or label.
     /// - `E_UNSUPPORTED_FORMAT`: an image or QR logo, which the engine has no
     ///   asset source for (the renderer never fetches anything itself).
@@ -195,7 +198,96 @@ impl Printer {
 
 #[cfg(test)]
 mod tests {
-    use super::stock_dots_exceed_head;
+    #![allow(clippy::unwrap_used)]
+
+    use std::{sync::Arc, time::Duration};
+
+    use reyin_model::{ErrorCode, label::LabelDocument, options::PrintOptions};
+    use reyin_sim::{Emulator, SimDevice, SimProvider};
+
+    use super::{renderer, stock_dots_exceed_head};
+    use crate::{Manager, labels};
+
+    /// An asset source that panics, standing in for a decoder bug reached by one hostile
+    /// image while the shared renderer holds its font and image locks.
+    struct PanickingAssets;
+
+    impl reyin_render::AssetSource for PanickingAssets {
+        fn asset(&self, _hash: &str) -> Option<&[u8]> {
+            panic!("decoder bug reached by a hostile image")
+        }
+    }
+
+    fn label(elements: serde_json::Value) -> LabelDocument {
+        let json = serde_json::json!({
+            "schemaVersion": 1,
+            "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+            "name": "Preflight",
+            "media": {"size": {"width": 50_000, "length": 40_000}, "kind": "die-cut", "dpi": "use-printer"},
+            "elements": elements,
+            "meta": {"created": "2024-01-01T00:00:00Z", "modified": "2024-01-01T00:00:00Z", "tags": [], "template": false}
+        });
+        LabelDocument::from_json_slice(&serde_json::to_vec(&json).unwrap()).unwrap()
+    }
+
+    /// One label whose image panics in the shared preflight renderer must not poison it:
+    /// the panicking layout is refused with `EInternal` and the next valid label still
+    /// passes the full preflight.
+    #[tokio::test(start_paused = true)]
+    async fn a_panicking_image_does_not_poison_preflight() {
+        let provider = SimProvider::new();
+        provider.add(SimDevice::new(Emulator::Zpl, "zebra-zd421-203", "SN1"));
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::builder()
+            .data_dir(dir.path())
+            .driver(Arc::new(reyin_driver_zpl::ZplDriver))
+            .transport(Arc::new(provider))
+            .poll_intervals(Duration::from_secs(3600), Duration::from_secs(3600))
+            .build()
+            .await
+            .unwrap();
+        let info = manager
+            .discover(Duration::from_millis(50))
+            .await
+            .unwrap()
+            .remove(0);
+        let printer = manager.printer(&info.id).await.unwrap();
+        let options = PrintOptions::default();
+
+        // Lay the hostile label out on the shared renderer, with an asset source that
+        // panics (preflight itself refuses images before
+        // layout, so the panic is injected here).
+        let hostile = label(serde_json::json!([{
+            "type": "image", "id": "img",
+            "frame": {"x": 1000, "y": 1000, "w": 20_000, "h": 20_000},
+            "source": "sha256:hostile", "fit": "contain"
+        }]));
+        let (resolved, head, driver) = printer
+            .inner
+            .media_check(&printer.id, &hostile, &options)
+            .await
+            .unwrap();
+        let target = labels::device_target(&hostile, 1, &resolved, head.0, driver.language());
+        let err = renderer()
+            .layout_merge(
+                std::slice::from_ref(&hostile),
+                &PanickingAssets,
+                &target,
+                time::OffsetDateTime::now_utc(),
+            )
+            .unwrap_err();
+        assert_eq!(err.code(), ErrorCode::EInternal, "{err}");
+
+        let valid = label(serde_json::json!([{
+            "type": "text", "id": "t",
+            "frame": {"x": 1000, "y": 1000, "w": 30_000, "h": 8000},
+            "text": "Hello", "sizePt": 12, "weight": 400
+        }]));
+        printer
+            .preflight_label(&valid, &valid, &options)
+            .await
+            .unwrap();
+    }
 
     #[test]
     fn stock_comparison_boundaries() {

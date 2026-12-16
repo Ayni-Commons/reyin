@@ -14,6 +14,8 @@ cd "$ROOT"
 
 CC="${CC:-cc}"
 FIXTURE="${1:-tests/fixtures/inputs/grey16_400x300.png}"
+# Honour CARGO_TARGET_DIR so the build and the C link step agree on the output folder.
+TARGET="${CARGO_TARGET_DIR:-$ROOT/target}"
 DATA_DIR="$(mktemp -d)"
 trap 'rm -rf "$DATA_DIR"' EXIT
 
@@ -32,14 +34,26 @@ fi
 # shellcheck disable=SC2086
 $CC -Wall -Wextra -Werror $SAN \
     -Icrates/reyin-ffi/include \
-    -o target/c-smoke \
+    -o "$TARGET/c-smoke" \
     crates/reyin-ffi/tests/c/smoke.c \
-    -Ltarget/debug -lreyin_ffi \
-    -Wl,-rpath,"$ROOT/target/debug"
+    -L"$TARGET/debug" -lreyin_ffi \
+    -Wl,-rpath,"$TARGET/debug"
 
 # The rpath covers Linux; macOS SIP can strip DYLD_* for some launchers, so set
 # both search paths for the run as well.
-LIB_DIR="$ROOT/target/debug"
+LIB_DIR="$TARGET/debug"
 LD_LIBRARY_PATH="$LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 DYLD_LIBRARY_PATH="$LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
-    target/c-smoke "$DATA_DIR" "$FIXTURE"
+    "$TARGET/c-smoke" "$DATA_DIR" "$FIXTURE"
+
+# The shipped example (a template with two records) is built and run the same way.
+# shellcheck disable=SC2086
+$CC -Wall -Wextra -Werror $SAN \
+    -Icrates/reyin-ffi/include \
+    -o "$TARGET/c-example" \
+    crates/reyin-ffi/examples/print_template.c \
+    -L"$TARGET/debug" -lreyin_ffi \
+    -Wl,-rpath,"$TARGET/debug"
+LD_LIBRARY_PATH="$LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+DYLD_LIBRARY_PATH="$LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
+    "$TARGET/c-example" "$DATA_DIR" crates/reyin-ffi/examples/hello-template.json

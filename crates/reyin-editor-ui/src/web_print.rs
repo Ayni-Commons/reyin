@@ -7,6 +7,33 @@ use reyin_editor_core::{DataRecord, Editor};
 /// Default print server address offered in the panel.
 pub const DEFAULT_SERVER: &str = "http://127.0.0.1:8632";
 
+/// What to show in the server field on a phone, where the print server is another computer.
+const MOBILE_SERVER_EXAMPLE: &str = "http://192.168.1.20:8632";
+
+/// The server field's starting text: the local example everywhere but on a phone or tablet, where
+/// the app refuses a loopback address (outside the printer ports) and the field starts empty.
+fn initial_server(mobile: bool) -> String {
+    if mobile {
+        String::new()
+    } else {
+        DEFAULT_SERVER.to_string()
+    }
+}
+
+/// The server field's placeholder: an example address of the same kind as the starting text.
+fn server_placeholder(mobile: bool) -> &'static str {
+    if mobile {
+        MOBILE_SERVER_EXAMPLE
+    } else {
+        DEFAULT_SERVER
+    }
+}
+
+/// The example address of this build, for placeholders and messages.
+pub(crate) fn server_example() -> &'static str {
+    server_placeholder(cfg!(kind_mobile))
+}
+
 /// The address with its scheme and host (with port) in lower case, the rest as typed. A phone
 /// keyboard may start the address with a capital ("Http://127.0.0.1:8632"); the scheme and the
 /// host are not case sensitive, so they are written the one way every check compares.
@@ -87,51 +114,150 @@ fn is_host_port(text: &str) -> bool {
         && port.parse::<u16>().is_ok_and(|p| p > 0)
 }
 
-/// POST the PNG bytes to the endpoint; the body of a 2xx reply is the job state.
+/// How long a print may take, end to end. The browser and the phone app share it, and the one
+/// reply cap, `server_printer::MAX_REPLY_BYTES`.
+#[cfg(any(target_arch = "wasm32", kind_mobile))]
+const PRINT_TIMEOUT_SECS: u64 = 30;
+
+/// A request to a print server, built one way for every call: no cookies, no referrer, no cache,
+/// no redirect (a redirect, from a server on this computer say, would send the label somewhere
+/// that was not typed), and ended when `cancel` is used.
+#[cfg(target_arch = "wasm32")]
+fn request_init(method: &str, cancel: &Cancel) -> web_sys::RequestInit {
+    let init = web_sys::RequestInit::new();
+    init.set_method(method);
+    init.set_mode(web_sys::RequestMode::Cors);
+    init.set_credentials(web_sys::RequestCredentials::Omit);
+    init.set_cache(web_sys::RequestCache::NoStore);
+    init.set_referrer_policy(web_sys::ReferrerPolicy::NoReferrer);
+    init.set_redirect(web_sys::RequestRedirect::Error);
+    if let Some(controller) = &cancel.0 {
+        init.set_signal(Some(&controller.signal()));
+    }
+    init
+}
+
+/// Runs `work`, ending the request with `cancel` after `ms` milliseconds if it is not done. A
+/// failure after our own abort says the server did not answer in time, not that it is unreachable.
+#[cfg(target_arch = "wasm32")]
+async fn within<T>(
+    cancel: &Cancel,
+    ms: i32,
+    work: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    let window = web_sys::window().ok_or("no window")?;
+    let abort = cancel.clone();
+    let timed_out = std::rc::Rc::new(std::cell::Cell::new(false));
+    let flag = timed_out.clone();
+    let on_timeout = wasm_bindgen::closure::Closure::once(move || {
+        flag.set(true);
+        abort.abort();
+    });
+    let timer = window
+        .set_timeout_with_callback_and_timeout_and_arguments_0(
+            wasm_bindgen::JsCast::unchecked_ref(on_timeout.as_ref()),
+            ms,
+        )
+        .map_err(|_| "no timer")?;
+    let result = work.await;
+    window.clear_timeout_with_handle(timer);
+    drop(on_timeout);
+    match result {
+        Err(_) if timed_out.get() => Err(format!(
+            "the print server did not answer in {} s",
+            ms / 1000
+        )),
+        other => other,
+    }
+}
+
+/// Adds `chunk` to `buf` unless that would pass `max` bytes; the check comes first, so a long
+/// reply is never held.
+#[cfg(any(target_arch = "wasm32", test))]
+fn push_capped(buf: &mut Vec<u8>, chunk: &[u8], max: usize) -> Result<(), String> {
+    if buf.len() + chunk.len() > max {
+        return Err("reply too long".to_string());
+    }
+    buf.extend_from_slice(chunk);
+    Ok(())
+}
+
+/// The text of a reply, read up to `max` bytes; a longer reply is an error and is not kept.
+#[cfg(target_arch = "wasm32")]
+async fn read_capped(response: &web_sys::Response, max: usize) -> Result<String, String> {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen_futures::JsFuture;
+
+    let body = response.body().ok_or("no reply body")?;
+    let reader: web_sys::ReadableStreamDefaultReader = body.get_reader().unchecked_into();
+    let mut bytes: Vec<u8> = Vec::new();
+    loop {
+        let chunk = JsFuture::from(reader.read())
+            .await
+            .map_err(|_| "reply interrupted".to_string())?;
+        let done = js_sys::Reflect::get(&chunk, &"done".into())
+            .ok()
+            .and_then(|done| done.as_bool())
+            .unwrap_or(true);
+        if done {
+            break;
+        }
+        let value = js_sys::Reflect::get(&chunk, &"value".into())
+            .map_err(|_| "reply interrupted".to_string())?;
+        let part = value
+            .dyn_into::<js_sys::Uint8Array>()
+            .map_err(|_| "unexpected reply".to_string())?;
+        if let Err(why) = push_capped(&mut bytes, &part.to_vec(), max) {
+            let _ = reader.cancel();
+            return Err(why);
+        }
+    }
+    String::from_utf8(bytes).map_err(|_| "reply is not text".to_string())
+}
+
+/// POST the PNG bytes to the endpoint; the body of a 2xx reply is the job state. The request is
+/// one plain request (`request_init`), ended after `PRINT_TIMEOUT_SECS`, and a reply over
+/// `MAX_REPLY_BYTES` is dropped, not shown.
 #[cfg(target_arch = "wasm32")]
 pub(crate) async fn post_png(endpoint: &str, png: &[u8]) -> Result<String, String> {
     // A capture page sends only to a print server on this computer.
     crate::capture::check_server(endpoint)?;
+    use crate::print::server_printer::MAX_REPLY_BYTES;
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
 
     let window = web_sys::window().ok_or("no window")?;
-    let body = js_sys::Uint8Array::from(png);
-    let init = web_sys::RequestInit::new();
-    init.set_method("POST");
-    // A print server never redirects; a redirect (from a server on this computer, say) would
-    // send the label somewhere that was not typed, so it is an error.
-    init.set_redirect(web_sys::RequestRedirect::Error);
-    init.set_body(&body);
+    let cancel = Cancel::new();
+    let init = request_init("POST", &cancel);
+    init.set_body(&js_sys::Uint8Array::from(png));
     let request =
         web_sys::Request::new_with_str_and_init(endpoint, &init).map_err(|e| format!("{e:?}"))?;
     request
         .headers()
         .set("content-type", "image/png")
         .map_err(|e| format!("{e:?}"))?;
-    let response = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|_| {
-            "cannot reach the print server (is it running, and does it allow this origin?)"
-                .to_string()
-        })?
-        .dyn_into::<web_sys::Response>()
-        .map_err(|_| "unexpected fetch result".to_string())?;
-    // A successful status is the server's acceptance of the print. An unreadable response
-    // body cannot undo it, so keep it as an optional detail instead of requesting a retry.
-    let text = match response.text() {
-        Ok(body) => JsFuture::from(body)
+    let ms = i32::try_from(PRINT_TIMEOUT_SECS * 1000).unwrap_or(i32::MAX);
+    within(&cancel, ms, async {
+        let response = JsFuture::from(window.fetch_with_request(&request))
             .await
-            .ok()
-            .and_then(|value| value.as_string())
-            .unwrap_or_default(),
-        Err(_) => String::new(),
-    };
-    if response.ok() {
-        Ok(text)
-    } else {
-        Err(format!("server replied {}: {text}", response.status()))
-    }
+            .map_err(|_| {
+                "cannot reach the print server (is it running, and does it allow this origin?)"
+                    .to_string()
+            })?
+            .dyn_into::<web_sys::Response>()
+            .map_err(|_| "unexpected fetch result".to_string())?;
+        // A successful status is the server's acceptance of the print. An unreadable or
+        // over-long response body cannot undo it, so it is only an optional detail.
+        let text = read_capped(&response, MAX_REPLY_BYTES)
+            .await
+            .unwrap_or_default();
+        if response.ok() {
+            Ok(text)
+        } else {
+            Err(format!("server replied {}: {text}", response.status()))
+        }
+    })
+    .await
 }
 
 /// A way to end one request that is in flight (the browser's abort controller). Cloning gives
@@ -235,29 +361,10 @@ pub(crate) async fn get_printers(endpoint: &str, cancel: &Cancel) -> Result<Stri
 
     crate::capture::check_server(endpoint)?;
     let window = web_sys::window().ok_or("no window")?;
-    let init = web_sys::RequestInit::new();
-    init.set_method("GET");
-    init.set_mode(web_sys::RequestMode::Cors);
-    init.set_credentials(web_sys::RequestCredentials::Omit);
-    init.set_cache(web_sys::RequestCache::NoStore);
-    init.set_referrer_policy(web_sys::ReferrerPolicy::NoReferrer);
-    init.set_redirect(web_sys::RequestRedirect::Error);
-    if let Some(controller) = &cancel.0 {
-        init.set_signal(Some(&controller.signal()));
-    }
-    let request =
-        web_sys::Request::new_with_str_and_init(endpoint, &init).map_err(|e| format!("{e:?}"))?;
-
+    let request = web_sys::Request::new_with_str_and_init(endpoint, &request_init("GET", cancel))
+        .map_err(|e| format!("{e:?}"))?;
     // The abort ends the request and the reading of its body alike.
-    let abort = cancel.clone();
-    let on_timeout = wasm_bindgen::closure::Closure::once(move || abort.abort());
-    let timer = window
-        .set_timeout_with_callback_and_timeout_and_arguments_0(
-            on_timeout.as_ref().unchecked_ref(),
-            TIMEOUT_MS,
-        )
-        .map_err(|_| "no timer")?;
-    let result = async {
+    within(cancel, TIMEOUT_MS, async {
         let response = JsFuture::from(window.fetch_with_request(&request))
             .await
             .map_err(|_| "cannot reach the print server".to_string())?
@@ -266,37 +373,9 @@ pub(crate) async fn get_printers(endpoint: &str, cancel: &Cancel) -> Result<Stri
         if !response.ok() {
             return Err(format!("server replied {}", response.status()));
         }
-        let body = response.body().ok_or("no reply body")?;
-        let reader: web_sys::ReadableStreamDefaultReader = body.get_reader().unchecked_into();
-        let mut bytes: Vec<u8> = Vec::new();
-        loop {
-            let chunk = JsFuture::from(reader.read())
-                .await
-                .map_err(|_| "reply interrupted".to_string())?;
-            let done = js_sys::Reflect::get(&chunk, &"done".into())
-                .ok()
-                .and_then(|done| done.as_bool())
-                .unwrap_or(true);
-            if done {
-                break;
-            }
-            let value = js_sys::Reflect::get(&chunk, &"value".into())
-                .map_err(|_| "reply interrupted".to_string())?;
-            let part = value
-                .dyn_into::<js_sys::Uint8Array>()
-                .map_err(|_| "unexpected reply".to_string())?;
-            if bytes.len() + part.length() as usize > MAX_REPLY_BYTES {
-                let _ = reader.cancel();
-                return Err("reply too long".to_string());
-            }
-            bytes.extend(part.to_vec());
-        }
-        String::from_utf8(bytes).map_err(|_| "reply is not text".to_string())
-    }
-    .await;
-    window.clear_timeout_with_handle(timer);
-    drop(on_timeout);
-    result
+        read_capped(&response, MAX_REPLY_BYTES).await
+    })
+    .await
 }
 
 /// The phone app's request to a print server: plain http to a local address, no redirect, cookie
@@ -342,13 +421,6 @@ async fn until_cancelled<T>(
     .await
 }
 
-/// How long a print may take, end to end.
-#[cfg(kind_mobile)]
-const PRINT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-/// The longest reply to a print request read.
-#[cfg(kind_mobile)]
-const PRINT_REPLY_BYTES: usize = 64 * 1024;
-
 #[cfg(kind_mobile)]
 pub(crate) async fn post_png(endpoint: &str, png: &[u8]) -> Result<String, String> {
     crate::capture::check_server(endpoint)?;
@@ -357,8 +429,8 @@ pub(crate) async fn post_png(endpoint: &str, png: &[u8]) -> Result<String, Strin
         endpoint,
         Some("image/png"),
         bytes::Bytes::copy_from_slice(png),
-        PRINT_REPLY_BYTES,
-        PRINT_TIMEOUT,
+        crate::print::server_printer::MAX_REPLY_BYTES,
+        std::time::Duration::from_secs(PRINT_TIMEOUT_SECS),
     )
     .await?;
     let text = String::from_utf8_lossy(&reply.body).into_owned();
@@ -444,6 +516,10 @@ pub(crate) async fn queued_usb_for(choice: &str) -> Result<Option<UsbSelection>,
     let Some(profile) = crate::raster_job::profile_of_choice(choice) else {
         return Ok(None);
     };
+    // A Bluetooth printer is found again by its id when the job is sent.
+    if crate::raster_job::ble_id_of_choice(choice).is_some() {
+        return Ok(None);
+    }
     crate::capture::check_usb()?;
     if let Some(selected) = selected_usb_for(choice) {
         return Ok(Some(selected));
@@ -490,7 +566,7 @@ fn sent_message(len: usize) -> String {
 /// Print panel for the web build: server address + Print.
 #[component]
 pub fn WebPrintPanel(editor: Signal<Editor>) -> Element {
-    let mut server = use_signal(|| DEFAULT_SERVER.to_string());
+    let mut server = use_signal(|| initial_server(cfg!(kind_mobile)));
     let mut status = use_signal(String::new);
     let mut busy = use_signal(|| false);
 
@@ -500,11 +576,14 @@ pub fn WebPrintPanel(editor: Signal<Editor>) -> Element {
             input {
                 value: "{server}",
                 oninput: move |e| server.set(e.value()),
-                placeholder: "http://127.0.0.1:8632",
+                placeholder: server_example(),
                 autocapitalize: "none",
                 autocorrect: "off",
                 spellcheck: "false",
                 inputmode: "url",
+            }
+            if cfg!(kind_mobile) {
+                p { class: "field-hint", "The address of the computer running the print server." }
             }
             button {
                 disabled: busy(),
@@ -542,7 +621,71 @@ pub fn WebPrintPanel(editor: Signal<Editor>) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::print_endpoint;
+    use super::{DEFAULT_SERVER, initial_server, print_endpoint, push_capped, server_placeholder};
+
+    /// A phone starts with an empty field and a network example; the web and desktop keep the
+    /// local default. The starting text is never a loopback address on a phone.
+    #[test]
+    fn the_server_field_starts_empty_on_a_phone() {
+        assert_eq!(initial_server(true), "");
+        assert_eq!(server_placeholder(true), "http://192.168.1.20:8632");
+        assert_eq!(initial_server(false), DEFAULT_SERVER);
+        assert_eq!(server_placeholder(false), DEFAULT_SERVER);
+        assert!(print_endpoint(server_placeholder(true)).is_some());
+    }
+
+    /// The text of one function of this file, from its first signature to the closing brace.
+    fn function(signature: &str) -> &'static str {
+        let source = include_str!("web_print.rs");
+        let from = source.find(signature).expect(signature);
+        &source[from..from + source[from..].find("\n}\n").expect("end") + 3]
+    }
+
+    /// The browser's two requests to a print server are built one way and bounded the same
+    /// way; the browser form cannot run on the host, so the source is what is pinned.
+    #[test]
+    fn the_browser_requests_have_one_set_of_limits() {
+        let init = function("fn request_init(");
+        for setting in [
+            "set_credentials(web_sys::RequestCredentials::Omit)",
+            "set_cache(web_sys::RequestCache::NoStore)",
+            "set_referrer_policy(web_sys::ReferrerPolicy::NoReferrer)",
+            "RequestRedirect::Error",
+            "set_signal(",
+        ] {
+            assert!(init.contains(setting), "{setting}");
+        }
+        let post = function("pub(crate) async fn post_png(endpoint: &str, png: &[u8])");
+        assert!(post.contains("request_init(\"POST\", &cancel)"));
+        assert!(post.contains("within(&cancel, ms,"), "a time limit");
+        assert!(post.contains("read_capped(&response, MAX_REPLY_BYTES)"));
+        let get = function("pub(crate) async fn get_printers(endpoint: &str, cancel: &Cancel)");
+        assert!(get.contains("request_init(\"GET\", cancel)"));
+        // The print's time limit is 30 s, and the reader is the one place a reply is kept.
+        assert!(include_str!("web_print.rs").contains("const PRINT_TIMEOUT_SECS: u64 = 30;"));
+        assert!(get.contains("read_capped(&response, MAX_REPLY_BYTES)"));
+    }
+
+    /// A reply is kept up to the cap exactly; the chunk that would pass it is refused before it
+    /// is added.
+    #[test]
+    fn a_reply_over_the_cap_is_refused_before_it_is_kept() {
+        let mut buf = Vec::new();
+        assert!(push_capped(&mut buf, b"abc", 8).is_ok(), "under the cap");
+        assert!(
+            push_capped(&mut buf, b"defgh", 8).is_ok(),
+            "exactly at the cap"
+        );
+        assert_eq!(buf, b"abcdefgh");
+        assert!(push_capped(&mut buf, b"i", 8).is_err(), "one over");
+        assert_eq!(buf, b"abcdefgh", "nothing of the refused chunk is kept");
+        let mut big = vec![0u8; 5];
+        assert!(
+            push_capped(&mut big, &[1; 4], 8).is_err(),
+            "a chunk crossing the cap"
+        );
+        assert_eq!(big.len(), 5);
+    }
 
     #[test]
     fn endpoint_is_built_from_a_base_url() {

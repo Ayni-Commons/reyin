@@ -19,3 +19,4 @@ __pycache__/
 
 # Left behind by packaging/ios/build.sh if it is killed
 *.before-ios-build
+/packaging/ios/.build/

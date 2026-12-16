@@ -12,7 +12,7 @@ The ink ground (`#20241F`) is used only where a context has a dark variant: `ios
 `ios/AppIcon-1024-tinted.png` (grayscale) and the dark half of `favicon.svg`. The colours in
 `site.webmanifest` are unchanged (ink): they colour browser chrome, not the icon.
 
-**Small sizes.** 128 px and larger use the artwork unchanged. 64 px and smaller use a larger label and flap
+**Small sizes.** 128 px and larger use the artwork unchanged, except that the Linux and Windows files draw the light tile's edge darker and wider (`#8E9488`, 3.11:1 on white), because those platforms draw no shadow (S8). 64 px and smaller use a larger label and flap
 and a one-pixel tile edge; 16 px is fitted to the pixel grid. On macOS the tile sits at 824 of 1024 with a
 soft shadow, which keeps the light tile visible on a white Finder window.
 
@@ -23,6 +23,7 @@ soft shadow, which keeps the light tile visible on a white Finder window.
 | `linux/hicolor/`, `linux/window-icon-256.png` | desktop entry and packages |
 | `ios/` | the iOS asset catalog (any, dark, tinted) |
 | `android/` | launcher, adaptive icon (foreground, monochrome, background) and the store icon |
+| `brand/reyin-lockup-{light,dark}.svg` | the marketing lockup (Peel tile and the wordmark `reyin`) for light and dark pages; the public README title |
 | `../crates/reyin-editor-ui/public/` | web favicon, apple-touch icon, icons for a future web app manifest and `site.webmanifest` (icons only: no `start_url` or `display`, so not yet an installable PWA; paths assume the site root) |
 | `../crates/reyin-editor-ui/assets/window-icon-256.rgba` | the desktop window icon, embedded at build time |
 

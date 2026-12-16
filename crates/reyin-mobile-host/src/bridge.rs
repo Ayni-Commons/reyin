@@ -54,6 +54,9 @@ pub enum RequestKind {
     Confirm,
     /// The system browser.
     OpenUrl,
+    /// A Bluetooth LE operation (`ble`): bounded by the caller; a late answer holds nothing to
+    /// clean up.
+    Ble,
 }
 
 pub(crate) enum Slot {

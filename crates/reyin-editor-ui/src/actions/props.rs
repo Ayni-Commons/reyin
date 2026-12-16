@@ -128,18 +128,16 @@ pub(crate) fn set_hidden_all(
     Ok(n)
 }
 
-fn clamp_x(frame: &mut Rect, label_w: i32) {
-    let max = (label_w - frame.w.0).max(0);
-    frame.x.0 = frame.x.0.clamp(0, max);
-}
-
-fn clamp_y(frame: &mut Rect, label_l: Option<i32>) {
-    let max = label_l.map(|l| (l - frame.h.0).max(0)).unwrap_or(i32::MAX);
-    frame.y.0 = frame.y.0.clamp(0, max);
+/// `frame` for the element at `index`, moved so it stays inside the margins.
+fn inside_margins(ed: &Editor, index: usize, frame: Rect) -> Rect {
+    match ed.document().elements.get(index) {
+        Some(element) => crate::safe_area::slide_frame(ed.document(), element, frame),
+        None => frame,
+    }
 }
 
 /// Align the selected elements to their common left/centre/right/top/middle/bottom,
-/// keeping every frame on the label. Returns how many frames moved.
+/// keeping every frame inside the margins. Returns how many frames moved.
 pub(crate) fn align(ed: &mut Editor, indices: &[usize], align: Align) -> Result<usize, String> {
     let indices = clean_indices(ed, indices);
     if indices.len() < 2 {
@@ -153,10 +151,6 @@ pub(crate) fn align(ed: &mut Editor, indices: &[usize], align: Align) -> Result<
     let max_r = frames.iter().map(|f| f.x.0 + f.w.0).max().unwrap_or(0);
     let min_y = frames.iter().map(|f| f.y.0).min().unwrap_or(0);
     let max_b = frames.iter().map(|f| f.y.0 + f.h.0).max().unwrap_or(0);
-    let (label_w, label_l) = (
-        ed.document().media.size.width.0,
-        ed.document().media.size.length.map(|l| l.0),
-    );
     let mut moved = 0;
     for (i, frame) in indices.iter().zip(frames.iter()) {
         let mut next = *frame;
@@ -169,8 +163,7 @@ pub(crate) fn align(ed: &mut Editor, indices: &[usize], align: Align) -> Result<
             Align::Bottom => next.y.0 = max_b - next.h.0,
         }
         if next != *frame {
-            clamp_x(&mut next, label_w);
-            clamp_y(&mut next, label_l);
+            next = inside_margins(ed, *i, next);
             ed.apply(Command::PatchElement {
                 index: *i,
                 patch: ElementPatch::Frame { frame: next },
@@ -223,10 +216,6 @@ pub(crate) fn distribute(
         (first.y.0 + first.h.0 / 2, last.y.0 + last.h.0 / 2)
     };
     let steps = ordered.len() - 1;
-    let (label_w, label_l) = (
-        ed.document().media.size.width.0,
-        ed.document().media.size.length.map(|l| l.0),
-    );
     let mut moved = 0;
     for (n, (i, frame)) in ordered.iter().enumerate() {
         if n == 0 || n == steps {
@@ -240,8 +229,7 @@ pub(crate) fn distribute(
             next.y.0 = centre - next.h.0 / 2;
         }
         if next != *frame {
-            clamp_x(&mut next, label_w);
-            clamp_y(&mut next, label_l);
+            next = inside_margins(ed, *i, next);
             ed.apply(Command::PatchElement {
                 index: *i,
                 patch: ElementPatch::Frame { frame: next },
@@ -280,6 +268,7 @@ pub(crate) fn center_on_label(
         } else {
             continue;
         }
+        next = inside_margins(ed, i, next);
         if next != frame {
             ed.apply(Command::PatchElement {
                 index: i,

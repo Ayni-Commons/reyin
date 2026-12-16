@@ -34,7 +34,22 @@ impl TcpProvider {
     /// `discover` or `open` is called.
     pub fn new() -> Self {
         Self {
-            connector: Arc::new(TokioConnector),
+            connector: Arc::new(TokioConnector {
+                any_loopback_port: false,
+            }),
+        }
+    }
+
+    /// For tests that listen on an ephemeral loopback port: like [`TcpProvider::new`], but
+    /// loopback is allowed on any port. Built only with the `test-any-loopback-port` feature,
+    /// which only this crate's own tests turn on, so applications cannot reach it.
+    #[cfg(feature = "test-any-loopback-port")]
+    #[doc(hidden)]
+    pub fn new_allowing_any_loopback_port() -> Self {
+        Self {
+            connector: Arc::new(TokioConnector {
+                any_loopback_port: true,
+            }),
         }
     }
 

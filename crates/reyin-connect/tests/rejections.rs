@@ -74,7 +74,7 @@ async fn welcome_and_envelope_rejections() {
     // Wrong connector id inside the signed welcome.
     let mut wrong_connector = welcome.clone();
     wrong_connector.connector_id = "another-connector".into();
-    let wrong_signature = wrong_connector.sign(&fixture.signing);
+    let wrong_signature = wrong_connector.sign(&fixture.signing).unwrap();
     assert_eq!(
         connector
             .apply_welcome(&wrong_connector, &wrong_signature, &[1u8; 32], NOW)
@@ -136,28 +136,28 @@ async fn welcome_and_envelope_rejections() {
     let envelope = fixture.envelope("policy", body.clone(), 1, NOW);
     let mut wrong_account = envelope.clone();
     wrong_account.account = "another-account".into();
-    wrong_account.signature = wrong_account.signature(&fixture.signing);
+    wrong_account.signature = wrong_account.signature(&fixture.signing).unwrap();
     assert_eq!(
         connector.accept_control(&wrong_account, NOW).await,
         Err(ConnectError::Session(SessionError::Identity))
     );
     let mut wrong_connector = envelope.clone();
     wrong_connector.connector_id = "another-connector".into();
-    wrong_connector.signature = wrong_connector.signature(&fixture.signing);
+    wrong_connector.signature = wrong_connector.signature(&fixture.signing).unwrap();
     assert_eq!(
         connector.accept_control(&wrong_connector, NOW).await,
         Err(ConnectError::Session(SessionError::Identity))
     );
     let mut expired = envelope.clone();
     expired.exp = NOW - 1;
-    expired.signature = expired.signature(&fixture.signing);
+    expired.signature = expired.signature(&fixture.signing).unwrap();
     assert_eq!(
         connector.accept_control(&expired, NOW).await,
         Err(ConnectError::Session(SessionError::Expired))
     );
     let mut far_future = envelope.clone();
     far_future.exp = NOW + 3_600;
-    far_future.signature = far_future.signature(&fixture.signing);
+    far_future.signature = far_future.signature(&fixture.signing).unwrap();
     assert_eq!(
         connector.accept_control(&far_future, NOW).await,
         Err(ConnectError::Session(SessionError::Expired)),
@@ -165,7 +165,7 @@ async fn welcome_and_envelope_rejections() {
     );
     let mut unknown_key = envelope.clone();
     unknown_key.key_id = "sha256:not-certified".into();
-    unknown_key.signature = unknown_key.signature(&fixture.signing);
+    unknown_key.signature = unknown_key.signature(&fixture.signing).unwrap();
     assert_eq!(
         connector.accept_control(&unknown_key, NOW).await,
         Err(ConnectError::Session(SessionError::Signature))

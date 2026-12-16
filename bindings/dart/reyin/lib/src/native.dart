@@ -546,7 +546,7 @@ class ManagerChannel {
       _managers.remove(id);
       for (final completer in _pending.values) {
         completer.completeError(const ReyinException(
-          code: ErrorCode.internal,
+          code: ErrorCode.closed,
           message: 'manager is closed',
         ));
       }

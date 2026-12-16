@@ -134,9 +134,13 @@
 
   :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
 
-  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-detail { border-left: 0; border-top: 1px solid var(--border-subtle); max-height: 40dvh; }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-detail { border-left: 0; border-top: 1px solid var(--border-subtle); max-height: min(26dvh, 280px); }
 
-  :root:is([data-layout="narrow"],[data-layout="compact"]) .dialog.library-browser { width: 100vw; height: 100dvh; border-radius: 0; }
+  /* One scrolling row of topic chips, so the list keeps the room the second row took. */
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-main .chips { flex-wrap: nowrap; overflow-x: auto; flex: none; }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-main .chip { flex: none; }
+
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .dialog.library-browser { width: 100vw; height: 100dvh; border-radius: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 
   :root:is([data-layout="narrow"],[data-layout="compact"]) .chip { min-height: var(--touch-min); }
 

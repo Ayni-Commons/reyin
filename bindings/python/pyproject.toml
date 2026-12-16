@@ -1,19 +1,22 @@
 [build-system]
-requires = ["maturin>=1.5,<2.0"]
+# 1.9.3 is the first release with complete PEP 639 support (license-files in
+# the wheel and the sdist, License-Expression metadata).
+requires = ["maturin>=1.9.3,<2.0"]
 build-backend = "maturin"
 
 [project]
 name = "reyin"
-version = "0.1.0a2"
+version = "0.1.0a3"
 description = "Reyin Python binding: print labels to thermal printers"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT OR Apache-2.0" }
+license = "MIT OR Apache-2.0"
+# Symlinks to the workspace-root files (maturin refuses `..` paths); the
+# notices cover the statically linked crates, so they ship in both artifacts.
+license-files = ["LICENSE-APACHE", "LICENSE-MIT", "THIRD_PARTY_NOTICES"]
 keywords = ["label", "printer", "thermal", "zpl", "qr"]
 classifiers = [
     "Development Status :: 3 - Alpha",
-    "License :: OSI Approved :: Apache Software License",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",

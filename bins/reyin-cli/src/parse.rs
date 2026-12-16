@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 
 use reyin::qr::Payload;
 use reyin::templates::Record;
-use reyin_data::{Format, ReadOptions, Severity, Source};
+use reyin_data::{
+    Format, ReadOptions, Severity, Source, SourceKind, TypeTarget, Typed, TypingOptions, parse_cell,
+};
+use reyin_model::label::{VariableDecl, VariableKind};
 use reyin_model::options::{Dither, Scaling};
 use serde_json::Value;
 
@@ -352,6 +355,67 @@ pub(crate) fn records_from_csv(path: &Path) -> Result<Vec<Record>, reyin::Error>
     Ok(records)
 }
 
+/// Turn the text of every `number` variable's cell into a JSON number.
+///
+/// A CSV cell is text, but a number variable wants a number. The cell is read with the
+/// plain rule JSON uses: an optional sign, digits, an optional `.` decimal part and an
+/// optional exponent (`1.50`, `-2`, `1e3`), with no thousands separators and no leading
+/// zeros (`007` is refused), and a whole number must fit 64 bits. A comma decimal
+/// such as `1,50` is refused, because only a locale can say whether it is a decimal or a
+/// thousands mark, and `--data` has none. An empty cell is null, so the default applies;
+/// spaces around a value are ignored, and a cell of only spaces is refused.
+pub(crate) fn type_number_cells(
+    records: &[Record],
+    variables: &[VariableDecl],
+) -> Result<Vec<Record>, reyin::Error> {
+    let mut typed = records.to_vec();
+    let options = TypingOptions::default();
+    for decl in variables
+        .iter()
+        .filter(|decl| matches!(decl.kind, VariableKind::Number { .. }))
+    {
+        for (index, record) in typed.iter_mut().enumerate() {
+            let Some(Value::String(text)) = record.get(&decl.key) else {
+                continue;
+            };
+            let refuse = |why: &str| {
+                usage(format!(
+                    "--data row {}: {:?} is not a number for the variable {}; {why}. Write a dot decimal such as 1.50, with no thousands separators and no leading zeros; whole numbers stop at 9223372036854775807",
+                    index + 1,
+                    text,
+                    decl.key
+                ))
+            };
+            let value = match parse_cell(
+                text.trim(),
+                SourceKind::Number,
+                TypeTarget::Number,
+                &options,
+            ) {
+                Ok(parsed) => parsed.value,
+                Err(_) if text.contains(',') => {
+                    return Err(refuse(
+                        "a comma could be a decimal or a thousands mark and --data has no locale to say which",
+                    ));
+                }
+                Err(_) => {
+                    return Err(refuse(
+                        "it must be digits with an optional sign, decimal part or exponent",
+                    ));
+                }
+            };
+            let number = match value {
+                Typed::Integer(n) => Value::from(n),
+                Typed::Decimal { canonical, .. } => serde_json::from_str(&canonical)
+                    .map_err(|_| refuse("it does not fit a number"))?,
+                _ => continue,
+            };
+            record.insert(decl.key.clone(), number);
+        }
+    }
+    Ok(typed)
+}
+
 /// The longest timeout the CLI accepts, in seconds (7 days).
 ///
 /// `tokio::time::Instant + Duration` panics on overflow, so the value is bounded
@@ -504,6 +568,50 @@ mod tests {
         let empty = dir.path().join("empty.csv");
         std::fs::write(&empty, "").unwrap();
         assert!(records_from_csv(&empty).is_err());
+    }
+
+    #[test]
+    fn number_cells_accept_dot_decimals_and_refuse_comma_decimals() {
+        let decl = |key: &str, kind| VariableDecl {
+            key: key.to_string(),
+            kind,
+            label: key.to_string(),
+            required: false,
+            default: None,
+        };
+        let variables = vec![
+            decl("price", VariableKind::Number { pattern: None }),
+            decl("name", VariableKind::Text { max_len: None }),
+        ];
+        let record = |price: &str| -> Record {
+            serde_json::from_value(serde_json::json!({"price": price, "name": "1,50"})).unwrap()
+        };
+        for (cell, expected) in [
+            ("1.50", serde_json::json!(1.5)),
+            ("-2", serde_json::json!(-2)),
+            ("1e3", serde_json::json!(1000.0)),
+            (" 7.25 ", serde_json::json!(7.25)),
+        ] {
+            let typed = type_number_cells(&[record(cell)], &variables).unwrap();
+            assert_eq!(typed[0]["price"], expected, "{cell}");
+            assert_eq!(typed[0]["name"], "1,50", "text variables are untouched");
+        }
+        for cell in ["1,50", "1.234,5", "1,234", "1 234", "abc", "1.", " ", "007"] {
+            let message = type_number_cells(&[record(cell)], &variables)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                message.contains("price") && message.contains(cell),
+                "{message}"
+            );
+            assert!(message.contains("1.50"), "{message}");
+        }
+        let comma = type_number_cells(&[record("1,50")], &variables)
+            .unwrap_err()
+            .to_string();
+        assert!(comma.contains("locale"), "{comma}");
+        let blank: Record = serde_json::from_value(serde_json::json!({"price": null})).unwrap();
+        assert!(type_number_cells(&[blank], &variables).is_ok());
     }
 
     #[test]

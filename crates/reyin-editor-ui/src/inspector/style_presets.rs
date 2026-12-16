@@ -335,7 +335,7 @@ pub(crate) fn StylePresetsRow(
                     "Paste style"
                 }
             }
-            p { class: "field-hint", "Built-in styles only; a user style library is not planned (D-17)." }
+            p { class: "field-hint", "Only the built-in styles are available." }
         }
     }
 }

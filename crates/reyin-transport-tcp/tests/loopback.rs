@@ -18,7 +18,7 @@ fn tcp_address(address: String) -> DeviceAddress {
 }
 
 fn provider() -> TcpProvider {
-    TcpProvider::new()
+    TcpProvider::new_allowing_any_loopback_port()
 }
 
 /// Accept connections forever; `handle` spawns a task per connection.

@@ -1,0 +1,195 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "recovery-codes-50x30",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 30000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "service",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Service",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "code_1",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Code group 1",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "code_2",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Code group 2",
+      "required": false,
+      "default": null
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "service-line",
+      "frame": {
+        "x": 2500,
+        "y": 2400,
+        "w": 45000,
+        "h": 5200
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Service name",
+      "font": null,
+      "sizePt": 10.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "subtitle-line",
+      "frame": {
+        "x": 2500,
+        "y": 7800,
+        "w": 45000,
+        "h": 3400
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Two-step recovery codes",
+      "font": null,
+      "sizePt": 6.5,
+      "weight": 400,
+      "italic": true,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "line",
+      "id": "title-rule",
+      "frame": {
+        "x": 2500,
+        "y": 11800,
+        "w": 45000,
+        "h": 200
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "x2": 45000,
+      "y2": 0,
+      "thicknessUm": 200
+    },
+    {
+      "type": "text",
+      "id": "code-1",
+      "frame": {
+        "x": 2500,
+        "y": 13400,
+        "w": 45000,
+        "h": 6200
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "XXXX DDDD",
+      "font": "Noto Sans Mono",
+      "sizePt": 13.0,
+      "weight": 700,
+      "italic": false,
+      "align": "center",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "code-2",
+      "frame": {
+        "x": 2500,
+        "y": 20000,
+        "w": 45000,
+        "h": 6200
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "XXXX DDDD",
+      "font": "Noto Sans Mono",
+      "sizePt": 13.0,
+      "weight": 700,
+      "italic": false,
+      "align": "center",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    }
+  ],
+  "printDefaults": {
+    "labelMode": null,
+    "tearOffset": null,
+    "mediaTracking": null,
+    "mediaTopOffset": null,
+    "mediaLeftOffset": null,
+    "darknessPct": null,
+    "resolution": null,
+    "roll": null,
+    "speedIpsX10": null,
+    "mediaSize": null,
+    "printMethod": null,
+    "copies": null,
+    "cutEvery": null,
+    "dither": null,
+    "scaling": null,
+    "orientation": null
+  },
+  "lengthMode": {
+    "mode": "fixed"
+  },
+  "repeat": null,
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

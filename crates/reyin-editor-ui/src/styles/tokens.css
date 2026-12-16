@@ -52,6 +52,8 @@
   --space-7: 48px;
   --control-h: 36px;
   --status-h: 32px;
+  /* The layer of canvas popovers: above the sticky rulers (8 to 10) inside the workspace. */
+  --z-popover: 20;
   --control-h-primary: 44px;
   --touch-min: 44px;
   --page-pad: 24px;

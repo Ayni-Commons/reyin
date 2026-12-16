@@ -66,6 +66,11 @@
 .ruler-tick.active { background:var(--action-primary); }
 .ruler-label { font:400 var(--text-tick)/10px var(--font-mono); color:var(--text-secondary); transform:translateX(-50%); pointer-events:none; white-space:nowrap; }
 .ruler-label.vertical { writing-mode:vertical-rl; transform:translateY(-50%) rotate(180deg); }
+/* The first and last numbers lean inwards so the ruler's edges do not cut them. */
+.ruler-label.start { transform:none; padding-left:2px; }
+.ruler-label.end { transform:translateX(-100%); padding-right:2px; }
+.ruler-label.vertical.start { transform:rotate(180deg); padding:2px 0 0; }
+.ruler-label.vertical.end { transform:translateY(-100%) rotate(180deg); padding:0 0 2px; }
 
 /* Selection: 2 px canvas-selection outline, white handles with an ink border. */
 .canvas-element { border-color:color-mix(in srgb, var(--canvas-selection) 32%, transparent); }
@@ -107,7 +112,9 @@
 
   :root:is([data-layout="narrow"],[data-layout="compact"]) .canvas-handle::after { content: ""; position: absolute; inset: -8px; }
 
-  :root:is([data-layout="narrow"],[data-layout="compact"]) .canvas-rotate { min-width: 44px; min-height: 44px; }
+  /* The 44 px touch target is an invisible area round the 16 px handle: a larger box would grow down over
+     the element's top edge and its text. The 24 px gap above the element holds the area's lower half. */
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .canvas-rotate::before { content: ""; position: absolute; inset: -14px; }
 
 
 /* In-place text typing (double-click a text element): the field fills the
@@ -117,7 +124,8 @@
 .canvas-text-edit-input.invert { color:var(--canvas-surface); background:var(--canvas-ink); }
 .canvas-text-edit-input:focus { border-color:var(--action-primary); box-shadow:0 0 0 2px color-mix(in srgb, var(--action-primary) 28%, transparent); }
 
-.canvas-text-editor { position: absolute; inset: 0; z-index: 4; }
+/* Above the sticky rulers (z-index 8 to 10): its palette lives in this layer. */
+.canvas-text-editor { position: absolute; inset: 0; z-index: var(--z-popover); }
 
 /* Styled parts while typing: a layer behind the box draws the text with its bold,
    italic, underlined and struck parts, and the box above it shows only its caret
@@ -146,6 +154,7 @@
     position: absolute;
     left: 0;
     top: calc(100% + 8px);
+    z-index: var(--z-popover);
     visibility: hidden;
     transform-origin: top left;
     width: max-content;
@@ -173,7 +182,7 @@
     position:absolute;
     left:0;
     top:100%;
-    z-index:5;
+    z-index:var(--z-popover);
     visibility:hidden;
     transform-origin:top left;
     width:max-content;

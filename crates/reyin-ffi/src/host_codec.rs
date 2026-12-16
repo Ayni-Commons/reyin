@@ -1,27 +1,22 @@
-//! Bounded typed host request/reply codec.
+//! Bounded typed host request/reply codec for the C ABI.
 //!
-//! Requests are serialized from fixed structs into a capped 64 KiB JSON buffer.
-//! Replies are parsed into closed DTOs whose collections enforce item caps while
-//! deserializing, so a small hostile input cannot expand into an unbounded vector.
+//! The wire itself (request shapes, names, the strict reply reader) is
+//! `reyin_transport_ble::host_codec`, shared with the phone app. This module adds what is
+//! specific to the C ABI: requests are serialized into a capped 64 KiB JSON buffer charged to a
+//! memory budget, and a reply's size, depth and memory charge are checked before it is read.
 #![forbid(unsafe_code)]
 use crate::budget::{Budget, Reservation};
 use reyin_model::{Error, ErrorCode};
-use serde::{
-    Deserialize, Deserializer, Serialize,
-    de::{self, DeserializeOwned, SeqAccess, Visitor},
-};
-use std::{ffi::CString, io::Write, marker::PhantomData};
+use reyin_transport_ble::host_codec::{self as wire, Invalid, op, strict};
+use reyin_transport_ble::{DiscoveredPeripheral, GattService};
+use serde::Serialize;
+use std::{ffi::CString, io::Write};
 use uuid::Uuid;
+
+pub(crate) use wire::{MAX_ITEMS, strict::MAX_BYTES, strict::MAX_STRING};
 
 /// Host request/reply JSON cap for one invocation.
 pub(crate) const MAX_INPUT: usize = 64 * 1024;
-/// Scalar text cap for ids, names and UUID strings.
-pub(crate) const MAX_STRING: usize = 4096;
-/// Collection cap for scan, services, characteristics and UUID lists.
-pub(crate) const MAX_ITEMS: usize = 256;
-/// Byte-buffer cap. The JSON integer-array encoding costs at most four bytes
-/// per element (255 plus separator), so 16 KiB of bytes fits the 64 KiB input cap.
-pub(crate) const MAX_BYTES: usize = 16 * 1024;
 const MAX_DEPTH: usize = 16;
 
 fn invalid() -> Error {
@@ -29,39 +24,6 @@ fn invalid() -> Error {
 }
 fn too_large() -> Error {
     Error::new(ErrorCode::EDocumentTooLarge, "FFI host JSON exceeds limit")
-}
-
-/// A sequence that fails instead of growing past N elements.
-pub(crate) struct Bounded<T, const N: usize>(Vec<T>);
-impl<T, const N: usize> Bounded<T, N> {
-    fn into_vec(self) -> Vec<T> {
-        self.0
-    }
-}
-impl<'de, T: Deserialize<'de>, const N: usize> Deserialize<'de> for Bounded<T, N> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Sequence<T, const N: usize>(PhantomData<T>);
-        impl<'de, T: Deserialize<'de>, const N: usize> Visitor<'de> for Sequence<T, N> {
-            type Value = Bounded<T, N>;
-            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                write!(formatter, "at most {N} items")
-            }
-            fn visit_seq<A: SeqAccess<'de>>(
-                self,
-                mut sequence: A,
-            ) -> Result<Self::Value, A::Error> {
-                let mut items = Vec::with_capacity(sequence.size_hint().unwrap_or(0).min(N));
-                while let Some(item) = sequence.next_element()? {
-                    if items.len() == N {
-                        return Err(<A::Error as de::Error>::custom("too many FFI host items"));
-                    }
-                    items.push(item);
-                }
-                Ok(Bounded(items))
-            }
-        }
-        deserializer.deserialize_seq(Sequence(PhantomData))
-    }
 }
 
 struct Writer {
@@ -132,6 +94,7 @@ fn encode<T: Serialize>(value: &T, budget: &Budget) -> Result<RequestJson, Error
     })
 }
 
+// Request side only (the reply side is `strict`): a device id must fit and hold no NUL.
 fn checked_text(text: &str) -> Result<(), Error> {
     if text.len() > MAX_STRING || text.as_bytes().contains(&0) {
         Err(invalid())
@@ -140,53 +103,18 @@ fn checked_text(text: &str) -> Result<(), Error> {
     }
 }
 
-fn checked_uuid(text: &str) -> Result<Uuid, Error> {
-    checked_text(text)?;
-    let uuid = Uuid::parse_str(text).map_err(|_| invalid())?;
-    if uuid.hyphenated().to_string() != text.to_ascii_lowercase() {
-        return Err(invalid());
-    }
-    Ok(uuid)
-}
-
-#[derive(Serialize)]
-struct ScanRequest {
-    op: &'static str,
-    request_id: u64,
-    services: Vec<String>,
-    timeout_ms: u64,
-}
 pub(crate) fn scan(
     request_id: u64,
     services: &[Uuid],
     timeout_ms: u64,
     budget: &Budget,
 ) -> Result<RequestJson, Error> {
-    if services.len() > MAX_ITEMS || timeout_ms > 30_000 {
+    if services.len() > MAX_ITEMS || timeout_ms > wire::MAX_SCAN_MS {
         return Err(too_large());
     }
-    let services = services
-        .iter()
-        .map(|uuid| uuid.hyphenated().to_string())
-        .collect();
-    encode(
-        &ScanRequest {
-            op: "scan",
-            request_id,
-            services,
-            timeout_ms,
-        },
-        budget,
-    )
+    encode(&wire::scan(Some(request_id), services, timeout_ms), budget)
 }
 
-#[derive(Serialize)]
-struct ConnectRequest<'a> {
-    op: &'static str,
-    request_id: u64,
-    device_id: &'a str,
-    connection: u64,
-}
 pub(crate) fn connect(
     request_id: u64,
     device_id: &str,
@@ -195,22 +123,11 @@ pub(crate) fn connect(
 ) -> Result<RequestJson, Error> {
     checked_text(device_id)?;
     encode(
-        &ConnectRequest {
-            op: "connect",
-            request_id,
-            device_id,
-            connection,
-        },
+        &wire::connect(Some(request_id), device_id, connection),
         budget,
     )
 }
 
-#[derive(Serialize)]
-struct ConnectionRequest {
-    op: &'static str,
-    request_id: u64,
-    connection: u64,
-}
 pub(crate) fn simple(
     op: &'static str,
     request_id: u64,
@@ -218,11 +135,7 @@ pub(crate) fn simple(
     budget: &Budget,
 ) -> Result<RequestJson, Error> {
     encode(
-        &ConnectionRequest {
-            op,
-            request_id,
-            connection,
-        },
+        &wire::on_connection(op, Some(request_id), connection),
         budget,
     )
 }
@@ -231,16 +144,9 @@ pub(crate) fn discover(
     connection: u64,
     budget: &Budget,
 ) -> Result<RequestJson, Error> {
-    simple("discover", request_id, connection, budget)
+    simple(op::DISCOVER, request_id, connection, budget)
 }
 
-#[derive(Serialize)]
-struct CharacteristicRequest<'a> {
-    op: &'static str,
-    request_id: u64,
-    connection: u64,
-    characteristic: &'a str,
-}
 pub(crate) fn characteristic(
     op: &'static str,
     request_id: u64,
@@ -248,51 +154,19 @@ pub(crate) fn characteristic(
     characteristic: Uuid,
     budget: &Budget,
 ) -> Result<RequestJson, Error> {
-    let characteristic = characteristic.hyphenated().to_string();
-    encode(
-        &CharacteristicRequest {
-            op,
-            request_id,
-            connection,
-            characteristic: &characteristic,
-        },
-        budget,
-    )
+    let request = wire::on_characteristic(op, Some(request_id), connection, characteristic);
+    encode(&request, budget)
 }
 
-#[derive(Serialize)]
-struct MtuRequest {
-    op: &'static str,
-    request_id: u64,
-    connection: u64,
-    target: u16,
-}
 pub(crate) fn mtu(
     request_id: u64,
     connection: u64,
     target: u16,
     budget: &Budget,
 ) -> Result<RequestJson, Error> {
-    encode(
-        &MtuRequest {
-            op: "mtu",
-            request_id,
-            connection,
-            target,
-        },
-        budget,
-    )
+    encode(&wire::mtu(Some(request_id), connection, target), budget)
 }
 
-#[derive(Serialize)]
-struct WriteRequest<'a> {
-    op: &'static str,
-    request_id: u64,
-    connection: u64,
-    characteristic: &'a str,
-    data: &'a [u8],
-    with_response: bool,
-}
 pub(crate) fn write(
     request_id: u64,
     connection: u64,
@@ -304,105 +178,23 @@ pub(crate) fn write(
     if data.len() > MAX_BYTES {
         return Err(too_large());
     }
-    let characteristic = characteristic.hyphenated().to_string();
-    encode(
-        &WriteRequest {
-            op: "write",
-            request_id,
-            connection,
-            characteristic: &characteristic,
-            data,
-            with_response,
-        },
-        budget,
-    )
+    let request = wire::write(
+        Some(request_id),
+        connection,
+        characteristic,
+        data,
+        with_response,
+    );
+    encode(&request, budget)
 }
 
-#[derive(Serialize)]
-struct CancelRequest {
-    op: &'static str,
-    request_id: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    connection: Option<u64>,
-}
 pub(crate) fn cancel(
     original: u64,
     connection: Option<u64>,
     budget: &Budget,
 ) -> Result<RequestJson, Error> {
-    encode(
-        &CancelRequest {
-            op: "cancel",
-            request_id: original,
-            connection,
-        },
-        budget,
-    )
+    encode(&wire::cancel(original, connection), budget)
 }
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScanItem {
-    id: String,
-    name: Option<String>,
-    rssi: Option<i16>,
-    services: Bounded<String, MAX_ITEMS>,
-}
-
-pub(crate) struct Discovered {
-    pub(crate) id: String,
-    pub(crate) name: Option<String>,
-    pub(crate) rssi: Option<i16>,
-    pub(crate) services: Vec<Uuid>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CharacteristicReply {
-    uuid: String,
-    read: bool,
-    write: bool,
-    write_without_response: bool,
-    notify: bool,
-    indicate: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ServiceReply {
-    uuid: String,
-    characteristics: Bounded<CharacteristicReply, MAX_ITEMS>,
-}
-
-pub(crate) struct Characteristic {
-    pub(crate) uuid: Uuid,
-    pub(crate) read: bool,
-    pub(crate) write: bool,
-    pub(crate) write_without_response: bool,
-    pub(crate) notify: bool,
-    pub(crate) indicate: bool,
-}
-
-pub(crate) struct Service {
-    pub(crate) uuid: Uuid,
-    pub(crate) characteristics: Vec<Characteristic>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MtuReply {
-    mtu: u16,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReadReply {
-    data: Bounded<u8, MAX_BYTES>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EmptyReply {}
 
 /// A parsed reply retaining its admission charge through typed consumption.
 pub(crate) struct Parsed<T> {
@@ -410,7 +202,12 @@ pub(crate) struct Parsed<T> {
     _admission: Reservation,
 }
 
-fn parse_wire<T: DeserializeOwned>(bytes: &[u8], budget: &Budget) -> Result<Parsed<T>, Error> {
+/// Checks the reply's size and depth, charges the budget, then reads it with `read`.
+fn parse_wire<T>(
+    bytes: &[u8],
+    budget: &Budget,
+    read: fn(&[u8]) -> Result<T, Invalid>,
+) -> Result<Parsed<T>, Error> {
     if bytes.len() > MAX_INPUT {
         return Err(too_large());
     }
@@ -421,85 +218,37 @@ fn parse_wire<T: DeserializeOwned>(bytes: &[u8], budget: &Budget) -> Result<Pars
         .and_then(|length| length.checked_add(4096))
         .ok_or_else(too_large)?;
     let admission = budget.reserve(charge)?;
-    let value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    let value = read(bytes).map_err(|Invalid| invalid())?;
     Ok(Parsed {
         value,
         _admission: admission,
     })
 }
 
-pub(crate) fn parse_scan(bytes: &[u8], budget: &Budget) -> Result<Parsed<Vec<Discovered>>, Error> {
-    let wire = parse_wire::<Bounded<ScanItem, MAX_ITEMS>>(bytes, budget)?;
-    let mut items = Vec::with_capacity(wire.value.0.len());
-    for item in wire.value.into_vec() {
-        checked_text(&item.id)?;
-        if let Some(name) = &item.name {
-            checked_text(name)?;
-        }
-        let services = item
-            .services
-            .into_vec()
-            .into_iter()
-            .map(|text| checked_uuid(&text))
-            .collect::<Result<Vec<_>, _>>()?;
-        items.push(Discovered {
-            id: item.id,
-            name: item.name,
-            rssi: item.rssi,
-            services,
-        });
-    }
-    Ok(Parsed {
-        value: items,
-        _admission: wire._admission,
-    })
+pub(crate) fn parse_scan(
+    bytes: &[u8],
+    budget: &Budget,
+) -> Result<Parsed<Vec<DiscoveredPeripheral>>, Error> {
+    parse_wire(bytes, budget, strict::scan)
 }
 
-pub(crate) fn parse_discover(bytes: &[u8], budget: &Budget) -> Result<Parsed<Vec<Service>>, Error> {
-    let wire = parse_wire::<Bounded<ServiceReply, MAX_ITEMS>>(bytes, budget)?;
-    let mut services = Vec::with_capacity(wire.value.0.len());
-    for service in wire.value.into_vec() {
-        let uuid = checked_uuid(&service.uuid)?;
-        let mut characteristics = Vec::with_capacity(service.characteristics.0.len());
-        for characteristic in service.characteristics.into_vec() {
-            characteristics.push(Characteristic {
-                uuid: checked_uuid(&characteristic.uuid)?,
-                read: characteristic.read,
-                write: characteristic.write,
-                write_without_response: characteristic.write_without_response,
-                notify: characteristic.notify,
-                indicate: characteristic.indicate,
-            });
-        }
-        services.push(Service {
-            uuid,
-            characteristics,
-        });
-    }
-    Ok(Parsed {
-        value: services,
-        _admission: wire._admission,
-    })
+pub(crate) fn parse_discover(
+    bytes: &[u8],
+    budget: &Budget,
+) -> Result<Parsed<Vec<GattService>>, Error> {
+    parse_wire(bytes, budget, strict::discover)
 }
 
 pub(crate) fn parse_mtu(bytes: &[u8], budget: &Budget) -> Result<Parsed<u16>, Error> {
-    let wire = parse_wire::<MtuReply>(bytes, budget)?;
-    Ok(Parsed {
-        value: wire.value.mtu,
-        _admission: wire._admission,
-    })
+    parse_wire(bytes, budget, strict::mtu)
 }
 
 pub(crate) fn parse_read(bytes: &[u8], budget: &Budget) -> Result<Parsed<Vec<u8>>, Error> {
-    let wire = parse_wire::<ReadReply>(bytes, budget)?;
-    Ok(Parsed {
-        value: wire.value.data.into_vec(),
-        _admission: wire._admission,
-    })
+    parse_wire(bytes, budget, strict::read_value)
 }
 
 pub(crate) fn parse_empty(bytes: &[u8], budget: &Budget) -> Result<(), Error> {
-    parse_wire::<EmptyReply>(bytes, budget).map(|_| ())
+    parse_wire(bytes, budget, strict::empty).map(|_| ())
 }
 
 /// Fixed nonzero-status categories; host diagnostics are never parsed or logged.
@@ -566,6 +315,60 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(write.text()).unwrap();
         assert_eq!(value["with_response"], true);
         assert_eq!(value["data"], serde_json::json!([0, 255]));
+    }
+
+    #[test]
+    fn requests_and_replies_are_the_pinned_wire_with_a_request_id() {
+        let pinned: serde_json::Value =
+            serde_json::from_str(include_str!("../../reyin-transport-ble/host-wire.json")).unwrap();
+        let budget = budget();
+        let (nordic, notify, write_uuid) = (
+            uuid("6e400001-b5a3-f393-e0a9-e50e24dcca9e"),
+            uuid("6e400003-b5a3-f393-e0a9-e50e24dcca9e"),
+            uuid("6e400002-b5a3-f393-e0a9-e50e24dcca9e"),
+        );
+        let requests = [
+            ("scan", scan(7, &[nordic], 1500, &budget)),
+            ("connect", connect(7, "P1", 7, &budget)),
+            ("discover", discover(7, 7, &budget)),
+            (
+                "subscribe",
+                characteristic(op::SUBSCRIBE, 7, 7, notify, &budget),
+            ),
+            (
+                "unsubscribe",
+                characteristic(op::UNSUBSCRIBE, 7, 7, notify, &budget),
+            ),
+            ("mtu", mtu(7, 7, 247, &budget)),
+            ("write", write(7, 7, write_uuid, &[0, 255], true, &budget)),
+            ("read", characteristic(op::READ, 7, 7, write_uuid, &budget)),
+            ("high_priority", simple(op::HIGH_PRIORITY, 7, 7, &budget)),
+            ("disconnect", simple(op::DISCONNECT, 7, 7, &budget)),
+        ];
+        for (name, request) in requests {
+            let mut sent: serde_json::Value =
+                serde_json::from_str(request.unwrap().text()).unwrap();
+            assert_eq!(
+                sent.as_object_mut().unwrap().remove("request_id"),
+                Some(7.into())
+            );
+            assert_eq!(sent, pinned["requests"][name], "{name}");
+        }
+        let bytes = |name: &str| serde_json::to_vec(&pinned["replies"][name]).unwrap();
+        assert_eq!(parse_scan(&bytes("scan"), &budget).unwrap().value.len(), 1);
+        assert_eq!(
+            parse_discover(&bytes("discover"), &budget)
+                .unwrap()
+                .value
+                .len(),
+            1
+        );
+        assert_eq!(parse_mtu(&bytes("mtu"), &budget).unwrap().value, 247);
+        assert_eq!(
+            parse_read(&bytes("read"), &budget).unwrap().value,
+            [1, 2, 3]
+        );
+        assert!(parse_empty(&bytes("empty"), &budget).is_ok());
     }
 
     #[test]

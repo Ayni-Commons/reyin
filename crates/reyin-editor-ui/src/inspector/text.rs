@@ -76,6 +76,16 @@ fn opts(list: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The plain sentence for a text that prints variables, in place of its template.
+fn shows_sentence(names: &[String]) -> String {
+    let shown = match names {
+        [one] => format!("the value of {one}"),
+        [rest @ .., last] => format!("the values of {} and {last}", rest.join(", ")),
+        [] => String::new(),
+    };
+    format!("This text shows {shown}. Change it in the Variables panel.")
+}
+
 /// The text content and layout of the text element at `index`.
 #[component]
 pub(crate) fn TextSettings(
@@ -120,15 +130,50 @@ pub(crate) fn TextSettings(
         )
         .map_err(refusal)
     };
+    // The names of the variables the text prints, as the Variables panel shows them.
+    let (shown, names) = {
+        let ed = editor.read();
+        let shown = crate::variables::values_of_text(&ed, &text);
+        // In the order of the text, which is the order `shown` has.
+        let names: Vec<String> = shown
+            .iter()
+            .filter_map(|key| ed.document().variables.iter().find(|v| v.key == *key))
+            .map(|v| reyin_editor_core::screens::display_text(&v.label, 64).to_string())
+            .collect();
+        (shown, names)
+    };
     rsx! {
         Fold { id: "insp-text", title: "Content", class: "edit",
-            TextAreaField {
-                id: "insp-text-content",
-                label: "Text",
-                value: text,
-                placeholder: "Type the label text",
-                hint: "Enter applies; Shift+Enter adds a line break.",
-                on_apply: move |value: String| apply_text(value),
+            {
+                let text_field = rsx! {
+                    TextAreaField {
+                        id: "insp-text-content",
+                        label: "Text",
+                        value: text,
+                        placeholder: "Type the label text",
+                        hint: crate::inspector::fields::LINE_BREAK_HINT,
+                        on_apply: move |value: String| apply_text(value),
+                    }
+                };
+                match shown.first().cloned() {
+                    // The words a novice sees are the value, not the template: the
+                    // value is set in Variables and the template is behind a fold.
+                    Some(first) => rsx! {
+                        p { class: "field-hint", id: "insp-text-shows", "{shows_sentence(&names)}" }
+                        button {
+                            r#type: "button",
+                            id: "insp-text-change-value",
+                            class: "text-button",
+                            onclick: move |_| crate::variables::show_value(&first),
+                            "Change the value"
+                        }
+                        details { class: "insp-template-text", id: "insp-text-template",
+                            summary { "Edit the template text" }
+                            {text_field}
+                        }
+                    },
+                    None => text_field,
+                }
             }
             if variable_keys.is_empty() {
                 p { class: "field-hint", "{NO_VARIABLES_HINT}" }
@@ -249,6 +294,98 @@ mod hint_tests {
         } else {
             assert!(NO_VARIABLES_HINT.contains("from the Label data menu"));
             assert!(!NO_VARIABLES_HINT.contains("Automations"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod value_tests {
+    use super::*;
+    use reyin_model::label::{VariableDecl, VariableKind};
+
+    /// The Content section of a text holding `text`, with variables `price`
+    /// (Number), `first` (Text) and `pin` (Secret) declared.
+    fn render(text: &str) -> String {
+        #[component]
+        fn App(text: String) -> Element {
+            let editor = use_signal(|| {
+                let mut document = crate::test_label_document(50_000, 30_000);
+                document.elements = vec![
+                    serde_json::from_value(serde_json::json!({
+                        "type": "text", "id": "line", "text": text,
+                        "frame": {"x": 1000, "y": 1000, "w": 30000, "h": 5000}
+                    }))
+                    .expect("text element"),
+                ];
+                let mut editor = Editor::new(document);
+                let decl = |key: &str, label: &str, kind| VariableDecl {
+                    key: key.into(),
+                    kind,
+                    label: label.into(),
+                    required: false,
+                    default: None,
+                };
+                let kinds = [
+                    decl("price", "Price", VariableKind::Number { pattern: None }),
+                    decl("first", "First name", VariableKind::Text { max_len: None }),
+                    decl("pin", "Pin", VariableKind::Secret { multiline: false }),
+                ];
+                for (i, mut v) in kinds.into_iter().enumerate() {
+                    v.default = match v.key.as_str() {
+                        "price" => Some(serde_json::json!(8.99)),
+                        "first" => Some(serde_json::json!("x")),
+                        _ => None,
+                    };
+                    editor.add_variable(v, i).expect("add");
+                }
+                editor
+            });
+            let note = use_signal(String::new);
+            rsx! { TextSettings { editor, index: 0, note, printer_dpi: None } }
+        }
+        let mut dom = VirtualDom::new_with_props(App, AppProps { text: text.into() });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
+    #[test]
+    fn a_text_that_is_one_variable_says_so_and_keeps_the_template_behind_a_fold() {
+        let html = render("{{number price \"#,##0.00\"}}");
+        assert!(
+            html.contains("This text shows the value of Price."),
+            "{html}"
+        );
+        assert!(html.contains("insp-text-change-value"), "{html}");
+        let fold = html.find("<details").expect("the template fold");
+        assert!(html.contains("Edit the template text"), "{html}");
+        assert!(
+            html[fold..].contains("insp-text-content"),
+            "the box is inside the fold"
+        );
+        assert!(
+            !html[..fold].contains("{{number"),
+            "no raw template outside the fold"
+        );
+    }
+
+    #[test]
+    fn several_variables_are_named_in_the_order_of_the_text() {
+        let html = render("{{concat first price}}");
+        assert!(
+            html.contains("This text shows the values of First name and Price."),
+            "{html}"
+        );
+    }
+
+    /// Words around a tag, a tag naming no declared variable, a Secret (no value
+    /// box) and plain words keep the open box and say nothing about values.
+    #[test]
+    fn every_other_text_keeps_its_box_open() {
+        for text in ["Hello", "Total {{price}}", "{{today}}", "{{pin}}"] {
+            let html = render(text);
+            assert!(!html.contains("insp-text-shows"), "{text}: {html}");
+            assert!(!html.contains("<details"), "{text}: {html}");
+            assert!(html.contains("insp-text-content"), "{text}: {html}");
         }
     }
 }

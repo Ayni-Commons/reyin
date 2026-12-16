@@ -59,8 +59,12 @@ pub(crate) struct Channel {
     pub notify: Option<Uuid>,
 }
 
+/// The device does not offer the service or characteristics the profile expects: a printer
+/// this profile cannot drive (or not the printer that was chosen), refused before any byte is
+/// written. It is `Unsupported`, which callers word plainly, never an internal error.
 fn not_found(message: String) -> TransportError {
-    TransportError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, message))
+    tracing::debug!(%message, "BLE device does not offer the expected channel");
+    TransportError::Unsupported
 }
 
 fn find_characteristic(service: &GattService, uuid: Uuid) -> Option<&GattCharacteristic> {

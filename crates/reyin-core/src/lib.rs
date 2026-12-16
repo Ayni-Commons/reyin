@@ -154,7 +154,9 @@ mod track;
 mod value_source;
 
 pub use identify::identification_candidates;
-pub use manager::{CounterSnapshot, Manager, ManagerBuilder, ProviderFailure, QueueItem};
+pub use manager::{
+    CounterSnapshot, Manager, ManagerBuilder, PDF_INPUT_OFF, ProviderFailure, QueueItem,
+};
 pub use reyin_model::device::{CandidateEvidence, IdentificationCandidate};
 pub use reyin_model::document::{Document, DocumentFormat, Language};
 pub use reyin_model::error::{Error, ErrorCode};

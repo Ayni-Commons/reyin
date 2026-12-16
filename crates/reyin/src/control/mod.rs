@@ -10,13 +10,16 @@
 //!   port, URL or socket-name parameter anywhere (channel class L).
 //! * **Token.** Read once at connect from an owner-only regular file of the same user that
 //!   is not a link, at most 1 KiB, in a data directory that is not a link, belongs to the
-//!   user of the process and is not writable by group or other. It is sent only in the
+//!   user of the process and is not writable by group or other. On macOS, when the daemon
+//!   keeps it in the login keychain (it then leaves the file [`keychain::MARKER`] instead),
+//!   it is read from there under the same content rules (see [`keychain`]). It is sent only in the
 //!   `auth` line, after the server's user id was checked to be the user of this process. It
 //!   lives in a [`ControlToken`] (no `Clone`, no `Serialize`, no text in `Debug`) and the
 //!   client keeps no copy; the read buffer and the `auth` line are sized up front and
 //!   zeroized on drop, so no freed block holds the token. **The user check stops other
-//!   users only:** a process running as the same user can read the token file or stand in
-//!   for the daemon (threat T142, an open High; `docs/guides/daemon.md`). A host must not
+//!   users only:** a process running as the same user can read the token file (or, with the
+//!   person's "Allow", the keychain item) or stand in for the daemon (threat T142, an open
+//!   High, reduced on macOS; `docs/guides/daemon.md`). A host must not
 //!   hand the token, or this client, to a script running in a webview: scripts see only
 //!   the view model the host builds.
 //! * **Bounds.** A request line is at most 64 KiB and is refused before it is sent; a reply
@@ -118,6 +121,8 @@
 
 mod client;
 mod error;
+#[cfg(unix)]
+pub mod keychain;
 mod methods;
 #[cfg(unix)]
 mod service;

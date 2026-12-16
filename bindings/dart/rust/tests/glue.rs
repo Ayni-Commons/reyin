@@ -61,11 +61,16 @@ struct TestManager {
 
 impl TestManager {
     fn new() -> Self {
+        Self::with_pdf_input(false)
+    }
+
+    fn with_pdf_input(pdf_input: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let config = json!({
             "dataDir": dir.path().to_string_lossy(),
             "mode": "simulator",
             "deviceName": "glue-test",
+            "pdfInput": pdf_input,
         })
         .to_string();
         let config = CString::new(config).unwrap();
@@ -241,6 +246,39 @@ fn simulator_discovers_and_prints_a_png() {
     assert_eq!(info["printer"], id);
 
     assert_eq!(manager.free(), 0);
+}
+
+/// PDF input is off by default: the app refuses a PDF unless the config sets
+/// `pdfInput`; then hayro renders it.
+#[test]
+fn pdf_input_is_off_by_default_and_renders_when_turned_on() {
+    let pdf = std::fs::read(format!(
+        "{}/../../../tests/fixtures/inputs/vector_2x1in.pdf",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .expect("PDF fixture");
+    let submit = |manager: &TestManager| {
+        let printers = manager.call("discover", json!({"timeoutMs": 5_000}));
+        let id = printers[0]["id"].as_str().unwrap().to_string();
+        json!({
+            "printer": id,
+            "document": {"format": "pdf", "data": reyin_dart::base64_public(&pdf)},
+            "options": {"mediaSize": {"width": 51000, "length": 25000}},
+        })
+    };
+    let off = TestManager::new();
+    let error = off.call_expect_error("submit", submit(&off));
+    assert!(error.contains("PDF input is off"), "{error}");
+    assert_eq!(off.free(), 0);
+
+    let on = TestManager::with_pdf_input(true);
+    let job = on.call("submit", submit(&on))["jobId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let info = on.call("jobWait", json!({"id": job}));
+    assert_eq!(info["state"], "completed", "job info: {info}");
+    assert_eq!(on.free(), 0);
 }
 
 #[test]

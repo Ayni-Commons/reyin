@@ -24,8 +24,8 @@ xlsx = ["import-compat", "reyin-data/xlsx"]
 
 [dependencies]
 reyin-model = { workspace = true }
-reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.2" }
-reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.2", default-features = false, optional = true }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.3" }
+reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.3", default-features = false, optional = true }
 icu_calendar = "2.4"
 icu_datetime = { version = "2.4", features = ["unstable"] }
 icu_decimal = "2.4"

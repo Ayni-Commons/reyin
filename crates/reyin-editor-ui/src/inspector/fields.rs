@@ -194,6 +194,48 @@ pub(crate) fn SegmentedField(
     }
 }
 
+/// One choice out of a few, as native radio buttons: a group the arrow keys move
+/// through, which reads as "one of these" (a segmented toggle row can read as
+/// separate switches). The group carries the id and the name.
+#[component]
+pub(crate) fn RadioField(
+    id: String,
+    label: String,
+    value: String,
+    options: Vec<(String, String)>,
+    on_select: EventHandler<String>,
+    #[props(default)] hint: String,
+    #[props(default = false)] disabled: bool,
+) -> Element {
+    let disabled = disabled || read_only();
+    rsx! {
+        div { class: "field insp-field",
+            span { id: "{id}-label", class: "field-label", "{label}" }
+            div { id: "{id}", class: "insp-radios", role: "radiogroup", "aria-labelledby": "{id}-label",
+                for (option_value, option_label) in options {
+                    label { key: "{option_value}", class: "insp-radio",
+                        input {
+                            r#type: "radio",
+                            name: "{id}",
+                            value: "{option_value}",
+                            checked: value == option_value,
+                            disabled,
+                            onchange: {
+                                let option_value = option_value.clone();
+                                move |_| on_select.call(option_value.clone())
+                            },
+                        }
+                        span { "{option_label}" }
+                    }
+                }
+            }
+            if !hint.is_empty() {
+                p { class: "field-hint", "{hint}" }
+            }
+        }
+    }
+}
+
 /// A checkbox that also honours the Inspector read-only state.
 #[component]
 pub(crate) fn CheckField(
@@ -424,12 +466,16 @@ pub(crate) fn ValueField(
     #[props(default)] placeholder: String,
     #[props(default)] hint: String,
     #[props(default = false)] disabled: bool,
+    // A password: masked, with a Show/Hide button, and never offered to the browser's
+    // autofill or spelling check.
+    #[props(default = false)] secret: bool,
     on_commit: Callback<String, CommitResult>,
 ) -> Element {
     let disabled = disabled || read_only();
     let mut typed = use_signal(|| value.clone());
     let mut error = use_signal(String::new);
     let mut focused = use_signal(|| false);
+    let mut shown = use_signal(|| false);
     let mut current = use_signal(|| value.clone());
     let err_id = field_error_text(&id);
     let pending: Pending = use_hook(Default::default);
@@ -446,14 +492,20 @@ pub(crate) fn ValueField(
             }
         });
     }
-    use_effect(move || {
-        let now = value.clone();
-        current.set(now.clone());
+    // Reactive in the value: the label can change the value from outside (a print moves a
+    // Counter on), and the box must follow. While it has the focus, a box the person has
+    // not edited follows too, so leaving it never writes the old value back; an edited box
+    // keeps what was typed.
+    use_effect(use_reactive!(|(value,)| {
+        let before = current.peek().clone();
+        current.set(value.clone());
         if !focused() {
-            typed.set(now);
+            typed.set(value);
             error.set(String::new());
+        } else if *typed.peek() == before {
+            typed.set(value);
         }
-    });
+    }));
     let commit_pending = pending.clone();
     let commit = use_callback(move |text: String| {
         commit_pending.borrow_mut().take();
@@ -475,7 +527,13 @@ pub(crate) fn ValueField(
             label { r#for: "{id}", class: "field-label", "{label}" }
             input {
                 id: "{id}",
-                r#type: "text",
+                r#type: if secret && !shown() { "password" } else { "text" },
+                autocomplete: secret.then_some("new-password"),
+                spellcheck: secret.then_some("false"),
+                "data-1p-ignore": secret.then_some("true"),
+                "data-lpignore": secret.then_some("true"),
+                "data-bwignore": secret.then_some("true"),
+                "data-form-type": secret.then_some("other"),
                 value: "{typed}",
                 placeholder: "{placeholder}",
                 disabled,
@@ -517,6 +575,16 @@ pub(crate) fn ValueField(
                     }
                 },
             }
+            if secret {
+                button {
+                    r#type: "button",
+                    class: "text-button",
+                    "aria-controls": "{id}",
+                    "aria-pressed": "{shown()}",
+                    onclick: move |_| shown.toggle(),
+                    if shown() { "Hide" } else { "Show" }
+                }
+            }
             if !hint.is_empty() {
                 p { class: "field-hint", "{hint}" }
             }
@@ -527,8 +595,19 @@ pub(crate) fn ValueField(
     }
 }
 
+/// Whether Enter applies a multi-line box. A phone or tablet keyboard has no Shift+Enter, so there
+/// Return adds a line break and leaving the box applies it (MO-5L).
+pub(crate) const ENTER_APPLIES: bool = !cfg!(kind_mobile);
+
+/// The hint under a multi-line text box that says which keys apply it and which add a line.
+pub(crate) const LINE_BREAK_HINT: &str = if ENTER_APPLIES {
+    "Enter applies; Shift+Enter adds a line break."
+} else {
+    "Return adds a line break; tap outside the box to apply."
+};
+
 /// A multi-line text box (text content, QR content) applied on blur and on
-/// Enter (Shift+Enter adds a line break). The callback reports
+/// Enter (Shift+Enter adds a line break; on a phone Return adds it). The callback reports
 /// success/failure; a refused value stays with the reason.
 #[component]
 pub(crate) fn TextAreaField(
@@ -618,7 +697,7 @@ pub(crate) fn TextAreaField(
                         pending.borrow_mut().take();
                         typed.set(last());
                         error.set(String::new());
-                    } else if key == "Enter" && !e.modifiers().shift() {
+                    } else if key == "Enter" && ENTER_APPLIES && !e.modifiers().shift() {
                         e.prevent_default();
                         apply.call(typed());
                     }

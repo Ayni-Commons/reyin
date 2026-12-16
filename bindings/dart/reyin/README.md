@@ -41,6 +41,9 @@ alone (Android USB/SPP descriptors, BLE, NSD; Apple CoreBluetooth and NetService
 examples; the real package otherwise uses the host backends on Android/iOS and the
 system transports on desktop.
 
+The template example (`example/lib/print_template.dart`) prints a template with two records
+on the simulator; `flutter test test/example_print_template_test.dart` runs it.
+
 ## Building the native glue
 
 Desktop (host platform):
@@ -50,9 +53,31 @@ Desktop (host platform):
 
 Android/iOS/macOS (prebuilt for the plugin):
 
-    ANDROID_NDK=/path/to/ndk ./tool/build_mobile.sh android
-    DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./tool/build_mobile.sh ios
+    ANDROID_NDK_HOME=/path/to/ndk ./tool/build_mobile.sh android   # debug build, arm64-v8a and x86_64
+    ./tool/build_mobile.sh ios        # debug XCFramework; same as scripts/build-ios-xcframework.sh
     ./tool/build_mobile.sh macos
+
+iOS: `scripts/build-ios-xcframework.sh` (from the repository root) builds the glue for
+`aarch64-apple-ios` and `aarch64-apple-ios-sim` and packs both slices as
+`ios/reyin_dart.xcframework`, which the podspec vendors. It needs full Xcode (set
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` if `xcode-select` points at the
+Command Line Tools) and a cargo whose toolchain has both targets (`CARGO=...` picks one).
+`PROFILE=debug` is faster; the release slices are stripped of local symbols (about
+34 MiB for the device slice, 33 MiB for the simulator slice). The slices are arm64 only, so the podspec's `user_target_xcconfig` also
+excludes `x86_64` from the consuming app's simulator builds: Intel-Mac simulators are
+unsupported, and an app that sets its own `EXCLUDED_ARCHS` must add
+`EXCLUDED_ARCHS[sdk=iphonesimulator*]=x86_64` itself. The XCFramework is git-ignored; after
+changing the podspec, delete `example/ios/Pods` so Flutter re-runs `pod install`.
+
+Android: `scripts/build-android-jnilibs.sh` (from the repository root) builds the glue with
+the NDK for `aarch64-linux-android` and writes `android/src/main/jniLibs/arm64-v8a/libreyin_dart.so`,
+which the Android Gradle plugin packs into the app. Set `ANDROID_NDK_HOME` (the Flutter Gradle
+plugin pins NDK r28; r27 also builds, and the script passes `-Wl,-z,max-page-size=16384` so the
+library suits 16 KB pages) and use a cargo whose toolchain has the Rust target: put rustup's cargo
+first on `PATH` (a Homebrew `rustc` has no Android std) or set `CARGO=...`. `ABIS="arm64-v8a x86_64"` adds the Intel emulator; `PROFILE=debug` is faster; both
+profiles are stripped. The library is git-ignored. On the emulator the host is `10.0.2.2`. Then, with an emulator running:
+
+    cd example && flutter test integration_test -d emulator-5554
 
 Windows/Linux: run `build.sh` on that host. Flutter desktop does not yet bundle the
 library automatically for these two targets; ship it beside the executable or set

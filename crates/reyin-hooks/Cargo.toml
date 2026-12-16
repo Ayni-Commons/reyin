@@ -18,8 +18,8 @@ default = []
 test-support = []
 
 [dependencies]
-reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.2" }
-reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.2" }
+reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.3" }
+reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.3" }
 reyin-model = { workspace = true }
 thiserror = "2"
 # Signature verification: maintained RustCrypto MAC and digest, strict base64 and

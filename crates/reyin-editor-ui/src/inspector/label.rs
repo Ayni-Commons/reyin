@@ -1,7 +1,8 @@
 //! Whole-label stock presets and resize rules.
 
+use crate::safe_area::Pulled;
 use reyin_editor_core::{Command, Editor};
-use reyin_model::label::LengthMode;
+use reyin_model::label::{LabelDocument, LengthMode};
 use reyin_model::media::MediaKind;
 use reyin_model::units::Um;
 
@@ -11,6 +12,7 @@ const SIZES: &[(&str, &str, f64, Option<f64>)] = &[
     ("50x30", "50 x 30 mm", 50.0, Some(30.0)),
     ("50x25", "50 x 25 mm", 50.0, Some(25.0)),
     ("58x40", "58 x 40 mm", 58.0, Some(40.0)),
+    ("62x100", "62 x 100 mm", 62.0, Some(100.0)),
     ("100x150", "100 x 150 mm (4 x 6 in)", 100.0, Some(150.0)),
     ("58c", "58 mm continuous", 58.0, None),
     ("62c", "62 mm continuous", 62.0, None),
@@ -41,20 +43,40 @@ pub(crate) fn size_name(width: f64, length: Option<f64>) -> String {
     }
 }
 
-/// The option the current size matches, or "custom".
+/// The key `size_key` gives a size that matches no common size, and the text
+/// of the chip that says so (S3).
+pub(crate) const CUSTOM_SIZE: &str = "custom";
+pub(crate) const CUSTOM_SIZE_TEXT: &str = "Custom";
+
+/// The option the current size matches, or [`CUSTOM_SIZE`].
 pub(crate) fn size_key(width: f64, length: Option<f64>) -> String {
     SIZES
         .iter()
         .find(|(_, _, w, l)| {
             (*w - width).abs() < 0.01 && *l == length.map(|v| (v * 100.0).round() / 100.0)
         })
-        .map_or_else(|| "custom".to_string(), |(k, ..)| (*k).to_string())
+        .map_or_else(|| CUSTOM_SIZE.to_string(), |(k, ..)| (*k).to_string())
 }
 
-/// The document resized to `width` mm and (when fixed) `length` mm. A
-/// continuous label stays continuous when only its width changes. The undo
-/// history starts over, the same rule as the Label menu.
-pub(crate) fn label_size_edit(editor: &Editor, width: f64, length: Option<f64>) -> Option<Editor> {
+/// The length a roll that was always continuous gets when switched to separate
+/// labels: 100 mm, a common length, so 62 mm stock becomes the common 62 × 100
+/// and not a square (S2). A length the label had before is used again.
+pub(crate) fn separate_length(remembered: Option<f64>) -> f64 {
+    remembered
+        .unwrap_or(DEFAULT_SEPARATE_LENGTH_MM)
+        .clamp(5.0, 1000.0)
+}
+
+const DEFAULT_SEPARATE_LENGTH_MM: f64 = 100.0;
+
+/// The document resized to `width` mm and (when fixed) `length` mm, or None
+/// when the size is out of range. A continuous label stays continuous when only
+/// its width changes.
+pub(crate) fn resized_document(
+    editor: &Editor,
+    width: f64,
+    length: Option<f64>,
+) -> Option<LabelDocument> {
     if !(5.0..=300.0).contains(&width) {
         return None;
     }
@@ -84,6 +106,35 @@ pub(crate) fn label_size_edit(editor: &Editor, width: f64, length: Option<f64>) 
             doc.media.kind = MediaKind::Continuous;
         }
     }
+    Some(doc)
+}
+
+/// Resize the label in place as one undoable step, so a size chip never costs
+/// the undo history (S4). False when the size is refused.
+pub(crate) fn resize_label(editor: &mut Editor, width: f64, length: Option<f64>) -> bool {
+    resize_label_report(editor, width, length).is_some()
+}
+
+/// [`resize_label`], and what it took to keep the content inside the margins of the new size
+/// (`None` when the size is refused).
+pub(crate) fn resize_label_report(
+    editor: &mut Editor,
+    width: f64,
+    length: Option<f64>,
+) -> Option<Pulled> {
+    let mut doc = resized_document(editor, width, length)?;
+    let pulled = crate::safe_area::pull_inside(&mut doc);
+    let variables = editor.variables().clone();
+    editor.replace_document(doc, variables).ok()?;
+    Some(pulled)
+}
+
+/// A new editor on the resized label (keeps the variables and the date clock;
+/// the undo history starts over). For a label that has just been created or
+/// loaded; an open label uses [`resize_label`].
+pub(crate) fn label_size_edit(editor: &Editor, width: f64, length: Option<f64>) -> Option<Editor> {
+    let mut doc = resized_document(editor, width, length)?;
+    crate::safe_area::pull_inside(&mut doc);
     let mut next = Editor::new(doc);
     next.set_date_clock(editor.date_clock());
     for (name, value) in editor.variables() {
@@ -94,6 +145,20 @@ pub(crate) fn label_size_edit(editor: &Editor, width: f64, length: Option<f64>) 
         .ok();
     }
     Some(next)
+}
+
+/// Why a print stops after one label and what to do; shown in the print error and as the tip
+/// next to the stock choice in Label properties. `button`: the chosen printer offers
+/// "Calibrate for this roll" in Printer settings (`print::calibrate::offered`).
+pub(crate) fn calibrate_advice(button: bool) -> String {
+    let button = if button {
+        ", or use Calibrate for this roll in Printer settings"
+    } else {
+        ""
+    };
+    format!(
+        "Many printers keep the gap setting from the last roll and do not adjust on their own. Calibrate the printer for this roll (see its manual; on many models, hold the Feed button until it feeds a label){button}, then print again."
+    )
 }
 
 #[cfg(test)]

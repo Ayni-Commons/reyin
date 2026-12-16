@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "food-prep",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 25000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "item",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Item",
+      "required": true
+    },
+    {
+      "key": "batch",
+      "kind": {
+        "type": "counter",
+        "start": 1,
+        "step": 1,
+        "pad": 4
+      },
+      "label": "Batch",
+      "required": false
+    },
+    {
+      "key": "prepped",
+      "kind": {
+        "type": "date",
+        "rule": "now"
+      },
+      "label": "Prepped",
+      "required": false
+    },
+    {
+      "key": "use_by",
+      "kind": {
+        "type": "date"
+      },
+      "label": "Use by",
+      "required": true
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "item-line",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 45000,
+        "h": 8000
+      },
+      "text": "{{item}}",
+      "sizePt": 11,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "dates-line",
+      "frame": {
+        "x": 2540,
+        "y": 11000,
+        "w": 45000,
+        "h": 6000
+      },
+      "text": "Prepped {{date prepped \"dd MMM HH:mm\"}} — use by {{date use_by \"dd MMM yyyy\"}}",
+      "sizePt": 8,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "batch-line",
+      "frame": {
+        "x": 2540,
+        "y": 17500,
+        "w": 45000,
+        "h": 5000
+      },
+      "text": "Batch {{batch}}",
+      "sizePt": 8,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

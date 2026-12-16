@@ -199,8 +199,24 @@ pub fn validate_listeners(config: &Config) -> Result<(), DaemonError> {
 
 /// Start the daemon in print-server mode (and optionally the hub).
 pub async fn start(config: &Config, sim: bool, hub_enabled: bool) -> Result<Daemon, DaemonError> {
+    start_with_worker(config, sim, hub_enabled, None).await
+}
+
+/// [`start`] with the PDF worker executable given. The worker is this executable
+/// (`reyind --pdf-worker`); a test binary cannot play that part, so it names the
+/// `reyind` binary here. `None` is the normal case.
+///
+/// # Errors
+/// A [`DaemonError`], as for [`start`].
+#[doc(hidden)]
+pub async fn start_with_worker(
+    config: &Config,
+    sim: bool,
+    hub_enabled: bool,
+    worker_exe: Option<PathBuf>,
+) -> Result<Daemon, DaemonError> {
     let env = (config.control.mode == ControlMode::Service).then(ServiceEnv::system);
-    start_with(config, sim, hub_enabled, env).await
+    start_inner(config, sim, hub_enabled, env, worker_exe).await
 }
 
 /// [`start`] with the service-mode environment given (tests inject another euid, group
@@ -214,6 +230,16 @@ pub async fn start_with(
     sim: bool,
     hub_enabled: bool,
     service_env: Option<ServiceEnv>,
+) -> Result<Daemon, DaemonError> {
+    start_inner(config, sim, hub_enabled, service_env, None).await
+}
+
+async fn start_inner(
+    config: &Config,
+    sim: bool,
+    hub_enabled: bool,
+    service_env: Option<ServiceEnv>,
+    worker_exe: Option<PathBuf>,
 ) -> Result<Daemon, DaemonError> {
     // Removed hub options (`config::reject_removed_hub_options`) are refused before
     // anything is created, also for a configuration built without `load_with_env`.
@@ -240,7 +266,7 @@ pub async fn start_with(
     }
     let lock = acquire_instance_lock(&config.data_dir)?;
 
-    let manager = build_manager(config, sim).await?;
+    let manager = build_manager(config, sim, worker_exe).await?;
     // A provider that fails (for example Bluetooth on a host without an adapter or BlueZ)
     // is logged and skipped: the daemon runs with the providers that work. A journal error
     // still stops the start.
@@ -335,7 +361,12 @@ pub async fn start_with(
             "control token is turned off in the configuration file; any process of the daemon user can use the control socket"
         );
     }
-    let token_path = control_token(config);
+    // The file this start owns: the token file, the service token, or (macOS keychain
+    // store) the marker that points a host at the keychain item.
+    let token_path = match &service {
+        Some(_) => control_token(config),
+        None => crate::token_store::owned_path(config),
+    };
     let socket = control_socket(config);
     if let Some(token) = &token {
         let written = match &service {
@@ -349,7 +380,7 @@ pub async fn start_with(
                 .map_err(|e| std::io::Error::other(e.to_string()))
                 .and_then(|result| result)
             }
-            None => write_token(&token_path, token).await,
+            None => crate::token_store::write(config, token).await,
         };
         if let Err(e) = written {
             abort_task(hub_task).await;
@@ -510,9 +541,16 @@ async fn abort_task(task: Option<JoinHandle<()>>) {
     }
 }
 
-async fn build_manager(config: &Config, sim: bool) -> Result<Manager, DaemonError> {
-    let exe =
-        std::env::current_exe().map_err(|e| DaemonError::Service(format!("current exe: {e}")))?;
+async fn build_manager(
+    config: &Config,
+    sim: bool,
+    worker_exe: Option<PathBuf>,
+) -> Result<Manager, DaemonError> {
+    let exe = match worker_exe {
+        Some(exe) => exe,
+        None => std::env::current_exe()
+            .map_err(|e| DaemonError::Service(format!("current exe: {e}")))?,
+    };
     // A maintainer decision of 2026-11-07: hayro is the default engine and PDFium
     // is an opt-in fallback for documents hayro cannot render. PDFium is compiled
     // in only by the developer feature `pdfium` (AR-1: no real sandbox); a shipped
@@ -520,6 +558,8 @@ async fn build_manager(config: &Config, sim: bool) -> Result<Manager, DaemonErro
     // Neither engine renders inside the daemon: a hostile PDF can ask hayro for
     // gigabytes, so each document is rendered in a child process that has
     // memory, CPU and time limits (reyin-pdf `worker`).
+    // That worker is not a sandbox, so PDF input is off unless `[pdf] input = true`; with no backend the
+    // manager refuses PDF jobs and IPP stops advertising `application/pdf`.
     let hayro_exe = exe.clone();
     let hayro_spawn = move || {
         let mut command = std::process::Command::new(&hayro_exe);
@@ -555,14 +595,41 @@ async fn build_manager(config: &Config, sim: bool) -> Result<Manager, DaemonErro
             .driver(Arc::new(reyin_driver_zpl::ZplDriver))
             .transport(Arc::new(provider))
     } else {
-        reyin::manager()
+        reyin::manager_with(bluetooth_usable().await)
+    };
+    let builder = if config.pdf.input {
+        builder.pdf_backend(backend)
+    } else {
+        builder
     };
     builder
         .data_dir(&config.data_dir)
-        .pdf_backend(backend)
         .build()
         .await
         .map_err(|e| DaemonError::Service(format!("manager: {e}")))
+}
+
+/// Whether the Bluetooth transports can be used.
+///
+/// Always true off macOS. On macOS the first Bluetooth use can end the whole process when the
+/// program that started the daemon (a terminal, an agent, `launchd`) has no Bluetooth
+/// permission, so it is checked in a child first; when it fails the daemon runs without
+/// Bluetooth and says why in its log.
+#[cfg(target_os = "macos")]
+async fn bluetooth_usable() -> bool {
+    match reyin::bluetooth_check::unavailable_reason().await {
+        None => true,
+        Some(reason) => {
+            tracing::warn!(%reason, "Bluetooth skipped; continuing with the other transports");
+            false
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[allow(clippy::unused_async)]
+async fn bluetooth_usable() -> bool {
+    true
 }
 
 fn ipp_config(config: &Config) -> Result<IppConfig, DaemonError> {
@@ -760,7 +827,8 @@ async fn write_token(path: &Path, token: &str) -> std::io::Result<()> {
     write_private(path, token.as_bytes()).await
 }
 
-async fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Write `bytes` to a new owner-only file at `path` (its directory made private first).
+pub(crate) async fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         create_private_dir(parent).await?;
     }
@@ -818,12 +886,21 @@ that runs as the daemon user; a memory-safety bug there can read the daemon data
 directory and control token. This is crash isolation, not a privilege boundary \
 (known issue AR-1, see KNOWN-ISSUES.md). Prefer hayro unless you need the coverage.";
 
-/// The summary a start must print and log, when the configured engine is the
-/// PDFium fallback.
-pub fn startup_pdfium_warning(engine: PdfEngine) -> Option<&'static str> {
-    match engine {
-        PdfEngine::Pdfium => Some(PDFIUM_WARNING),
-        PdfEngine::Hayro => None,
+/// The summary printed and logged at every start when PDF input is on with
+/// hayro (SE-AR1): the residual stays open for a person who turns PDF on.
+pub const PDF_INPUT_WARNING: &str = "PDF input is on. PDF files are rendered by hayro in \
+a short-lived worker process that runs as the daemon user, with no sandbox; hayro's image \
+and colour dependencies use `unsafe` code, so a hostile PDF that finds a memory-safety bug \
+there can read the daemon data directory and control token (known issue AR-1, see \
+KNOWN-ISSUES.md). Turn it off with `[pdf] input = false` unless you need PDF input.";
+
+/// The summary a start must print and log: one when PDF input is on (PDFium's is
+/// stronger), none while PDF input is off (the default).
+pub fn startup_pdf_warning(pdf: &crate::config::PdfSection) -> Option<&'static str> {
+    match (pdf.input, pdf.engine) {
+        (false, _) => None,
+        (true, PdfEngine::Hayro) => Some(PDF_INPUT_WARNING),
+        (true, PdfEngine::Pdfium) => Some(PDFIUM_WARNING),
     }
 }
 
@@ -968,15 +1045,24 @@ mod tests {
     }
 
     #[test]
-    fn a_start_warns_only_for_the_pdfium_fallback() {
+    fn a_start_warns_only_when_pdf_input_is_on() {
+        use crate::config::{PdfEngine, PdfSection};
+        let section = |input, engine| PdfSection { input, engine };
         assert_eq!(
-            super::startup_pdfium_warning(crate::config::PdfEngine::Hayro),
+            super::startup_pdf_warning(&section(false, PdfEngine::Pdfium)),
             None
         );
         assert_eq!(
-            super::startup_pdfium_warning(crate::config::PdfEngine::Pdfium),
+            super::startup_pdf_warning(&section(true, PdfEngine::Hayro)),
+            Some(super::PDF_INPUT_WARNING)
+        );
+        assert_eq!(
+            super::startup_pdf_warning(&section(true, PdfEngine::Pdfium)),
             Some(super::PDFIUM_WARNING)
         );
+        for needle in ["daemon user", "no sandbox", "AR-1", "input = false"] {
+            assert!(super::PDF_INPUT_WARNING.contains(needle), "{needle:?}");
+        }
     }
 
     #[test]

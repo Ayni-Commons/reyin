@@ -26,7 +26,7 @@ use reyin_flow::{
     PrintRequest, PrintStatus, SecretError, SecretRef, SecretStore, SecretValue,
 };
 use reyin_model::ids::PrinterId;
-use reyin_model::label::{Element, LabelDocument, VariableDecl};
+use reyin_model::label::{Element, LabelDocument, VariableDecl, VariableKind};
 use reyin_model::options::PrintOptions;
 
 use crate::batch_service::BatchService;
@@ -345,19 +345,23 @@ impl HostAliases for HostCfg {
     }
 }
 
-/// Whether the print path accepts `value` for the variable `decl`: the one cell goes through the
-/// same `reyin_data::map` call, with the same untrusted options and the same cell text, as
-/// `records_of` in the facade's batch port, so the two verdicts agree today (a test guards drift; only this mapping step is mirrored, not the later plan checks). A
-/// secret is refused (the print port refuses it) and so is a kind a text cell cannot feed.
+/// Whether the print path accepts `value` for the variable `decl`: the one cell, with the same
+/// text and kind as `records_of` in the facade's batch port builds, goes through the same
+/// `reyin_data::map` call with the same untrusted options, so the two verdicts agree today (a
+/// test guards drift; only this mapping step is mirrored, not the later plan checks). A secret
+/// is refused (the print port refuses it) and so is a kind a text cell cannot feed.
 fn print_path_accepts(decl: &VariableDecl, value: &serde_json::Value) -> bool {
     use reyin_data::{
-        Cell, ColumnBinding, ColumnMapping, ColumnRef, Format, Limits, SourceInfo, TableBuilder,
-        ValidateOptions, map,
+        Cell, ColumnBinding, ColumnMapping, ColumnRef, Format, Limits, SourceInfo, SourceKind,
+        TableBuilder, ValidateOptions, json_text_cell, map,
     };
     let cell = match value {
-        serde_json::Value::String(s) => Cell::text(s.clone()),
+        serde_json::Value::String(s) => {
+            json_text_cell(s, matches!(decl.kind, VariableKind::Number { .. }))
+        }
         serde_json::Value::Bool(b) => Cell::text(b.to_string()),
-        serde_json::Value::Number(n) => Cell::text(n.to_string()),
+        // A JSON number is a number cell, the same kind a text decimal gets.
+        serde_json::Value::Number(n) => Cell::typed(n.to_string(), SourceKind::Number),
         _ => return false,
     };
     let mut b = TableBuilder::new(SourceInfo::new(Format::Json), Limits::default());
@@ -458,13 +462,14 @@ impl BatchHost for FlowBatchHost {
     }
 }
 
-/// The print port of a daemon without a batch service: every print step fails closed.
+/// The print port of a daemon without a batch service: every print step fails closed and
+/// the error names the setting that turns the service on.
 #[derive(Debug, Default)]
 pub struct NoPrint;
 
 impl PrintPort for NoPrint {
     fn plan<'a>(&'a self, _req: PrintRequest) -> BoxFuture<'a, Result<PrintPlan, PrintError>> {
-        Box::pin(async { Err(PrintError::Unavailable) })
+        Box::pin(async { Err(PrintError::Disabled) })
     }
 
     fn start<'a>(
@@ -472,14 +477,14 @@ impl PrintPort for NoPrint {
         _req: PrintRequest,
         _key: &'a reyin_flow::BatchKey,
     ) -> BoxFuture<'a, Result<PrintReceipt, PrintError>> {
-        Box::pin(async { Err(PrintError::Unavailable) })
+        Box::pin(async { Err(PrintError::Disabled) })
     }
 
     fn status<'a>(
         &'a self,
         _r: &'a PrintReceipt,
     ) -> BoxFuture<'a, Result<PrintStatus, PrintError>> {
-        Box::pin(async { Err(PrintError::Unavailable) })
+        Box::pin(async { Err(PrintError::Disabled) })
     }
 }
 

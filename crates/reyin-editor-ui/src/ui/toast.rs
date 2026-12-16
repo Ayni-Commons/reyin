@@ -1,8 +1,8 @@
 //! Toast and live-region host. One toast is
 //! visible at a time and the rest queue; success toasts dismiss after five
-//! seconds (hover/focus pauses the timer), error toasts and toasts with an
-//! action (Undo and the like) persist until they are closed or used. Toasts
-//! never take focus: success is role=status and error is role=alert.
+//! seconds and toasts with an action (Undo) after eight (hover/focus pauses the
+//! timer; Escape closes it while focus is on it), error toasts persist until they are
+//! closed. Toasts never take focus: success is role=status and error is role=alert.
 
 use super::icons::{Alert, Check, Close, Info};
 use dioxus::prelude::*;
@@ -100,6 +100,14 @@ pub(crate) fn dismiss(id: u64) {
     TOASTS.write().retain(|toast| toast.id != id);
 }
 
+/// Close every toast that offers an action: starting a print or a queue job makes
+/// an earlier Undo offer stale.
+pub(crate) fn dismiss_actions() {
+    if TOASTS.peek().iter().any(|toast| toast.on_action.is_some()) {
+        TOASTS.write().retain(|toast| toast.on_action.is_none());
+    }
+}
+
 /// The test hook: empty the queue between cases.
 #[cfg(test)]
 pub(crate) fn clear() {
@@ -112,25 +120,55 @@ pub(crate) fn auto_dismiss_after_ms(kind: ToastKind) -> Option<u32> {
     if kind.persists() { None } else { Some(5_000) }
 }
 
-/// [`auto_dismiss_after_ms`] for a whole toast: a toast with an action never
-/// closes on its own, so an Undo stays available until the person dismisses it
-/// (a five-second timer would make the offer useless).
+/// How long a toast with an action stays: longer than a plain one so the
+/// action can be reached, but never forever.
+const ACTION_DISMISS_MS: u32 = 8_000;
+
+/// [`auto_dismiss_after_ms`] for a whole toast: a toast with an action waits
+/// longer, and an error still persists.
 pub(crate) fn auto_dismiss_for(toast: &Toast) -> Option<u32> {
-    if toast.on_action.is_some() {
-        None
+    let after_ms = auto_dismiss_after_ms(toast.kind)?;
+    Some(if toast.on_action.is_some() {
+        ACTION_DISMISS_MS
     } else {
-        auto_dismiss_after_ms(toast.kind)
-    }
+        after_ms
+    })
+}
+
+/// The script that starts one dismissal timer for toast `id`. It first ends any
+/// timer already running for that id, and its promise ends when the timer fires
+/// or is cleared, so no script is left waiting.
+fn schedule_script(id: u64, after_ms: u32) -> String {
+    format!(
+        "window.__reyinToasts = window.__reyinToasts || {{}};
+const old = window.__reyinToasts[{id}];
+if (old) {{ clearTimeout(old.handle); old.done(); }}
+await new Promise((done) => {{
+  const handle = setTimeout(() => {{ delete window.__reyinToasts[{id}]; dioxus.send({id}); done(); }}, {after_ms});
+  window.__reyinToasts[{id}] = {{ handle, done }};
+}});"
+    )
+}
+
+/// The script that clears the timer of toast `id` and ends its promise.
+fn pause_script(id: u64) -> String {
+    format!(
+        "const timer = window.__reyinToasts && window.__reyinToasts[{id}];
+if (timer) {{ clearTimeout(timer.handle); delete window.__reyinToasts[{id}]; timer.done(); }}"
+    )
 }
 
 fn schedule_dismiss(id: u64, after_ms: u32) {
-    let script = format!(
-        "const handle = setTimeout(() => dioxus.send({id}), {after_ms});
-window.__reyinToasts = window.__reyinToasts || {{}};
-window.__reyinToasts[{id}] = handle;
-await new Promise(() => {{}});"
-    );
+    // No timer starts while the pointer or focus is on the toast: its leave or
+    // focus-out starts one. Checked again in the task, which runs a little later.
+    if held(*HOLD.peek()) {
+        return;
+    }
+    let script = schedule_script(id, after_ms);
     spawn(async move {
+        if held(*HOLD.peek()) {
+            return;
+        }
         let mut eval = document::eval(&script);
         if let Ok(id) = eval.recv::<u64>().await {
             dismiss(id);
@@ -138,19 +176,34 @@ await new Promise(() => {{}});"
     });
 }
 
-/// Stop a success toast's timer while the pointer or focus is on it.
+/// Whether the pointer is over the toast region, and whether focus is inside it.
+static HOLD: GlobalSignal<(bool, bool)> = Signal::global(|| (false, false));
+
+/// A timer may run only while neither the pointer nor focus is on the toast.
+fn held(hold: (bool, bool)) -> bool {
+    hold.0 || hold.1
+}
+
+/// Stop a toast's timer while the pointer or focus is on it.
 pub(crate) fn pause(id: u64) {
-    let _ = document::eval(&format!(
-        "if (window.__reyinToasts && window.__reyinToasts[{id}]) {{ clearTimeout(window.__reyinToasts[{id}]); delete window.__reyinToasts[{id}]; }}"
-    ));
+    let _ = document::eval(&pause_script(id));
 }
 
 /// Restart the dismissal timer after hover/focus leaves, so a paused toast is
-/// still read and then closes. Only the visible toast has a timer.
+/// still read and then closes. Only the visible toast has a timer, and none
+/// starts while the pointer or focus is still on it.
 pub(crate) fn resume(id: u64) {
     let toast = TOASTS.peek().iter().find(|toast| toast.id == id).cloned();
     if let Some(after_ms) = toast.as_ref().and_then(auto_dismiss_for) {
         schedule_dismiss(id, after_ms);
+    }
+}
+
+/// Close the visible toast (Escape).
+fn dismiss_visible() {
+    let id = TOASTS.peek().last().map(|toast| toast.id);
+    if let Some(id) = id {
+        dismiss(id);
     }
 }
 
@@ -199,10 +252,27 @@ pub(crate) fn ToastHost() -> Element {
             class: "toast-region",
             role: "region",
             "aria-label": "Notifications",
-            onmouseenter: move |_| if let Some(toast) = visible(&TOASTS()) { pause(toast.id) },
-            onmouseleave: move |_| if let Some(toast) = visible(&TOASTS()) { resume(toast.id) },
-            onfocusin: move |_| if let Some(toast) = visible(&TOASTS()) { pause(toast.id) },
-            onfocusout: move |_| if let Some(toast) = visible(&TOASTS()) { resume(toast.id) },
+            onmouseenter: move |_| {
+                HOLD.write().0 = true;
+                if let Some(toast) = visible(&TOASTS()) { pause(toast.id) }
+            },
+            onmouseleave: move |_| {
+                HOLD.write().0 = false;
+                if let Some(toast) = visible(&TOASTS()) { resume(toast.id) }
+            },
+            onkeydown: move |e| {
+                if e.key() == Key::Escape && !e.data().is_composing() {
+                    dismiss_visible();
+                }
+            },
+            onfocusin: move |_| {
+                HOLD.write().1 = true;
+                if let Some(toast) = visible(&TOASTS()) { pause(toast.id) }
+            },
+            onfocusout: move |_| {
+                HOLD.write().1 = false;
+                if let Some(toast) = visible(&TOASTS()) { resume(toast.id) }
+            },
             if let Some(toast) = toast {
                 {
                     let id = toast.id;
@@ -269,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn a_toast_with_an_action_does_not_close_on_its_own() {
+    fn a_toast_with_an_action_closes_after_a_longer_wait() {
         fn app() -> Element {
             let plain = sample(1, ToastKind::Success);
             assert_eq!(auto_dismiss_for(&plain), Some(5_000));
@@ -278,10 +348,103 @@ mod tests {
                 on_action: Some(EventHandler::new(|_: ()| {})),
                 ..sample(2, ToastKind::Info)
             };
-            assert_eq!(auto_dismiss_for(&undo), None, "an Undo stays available");
+            assert_eq!(auto_dismiss_for(&undo), Some(8_000), "an Undo waits longer");
             let error = sample(3, ToastKind::Error);
             assert_eq!(auto_dismiss_for(&error), None);
             rsx! { span { "toast rule" } }
+        }
+        let mut dom = VirtualDom::new(app);
+        assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn a_newer_toast_replaces_the_visible_one_and_dismiss_removes_by_id() {
+        fn app() -> Element {
+            clear();
+            let first = push(ToastKind::Info, "Using Wi-Fi access.");
+            let second = push(ToastKind::Info, "Using Shop.");
+            assert_eq!(visible(&TOASTS.peek()).map(|t| t.id), Some(second));
+            dismiss(second);
+            assert_eq!(visible(&TOASTS.peek()).map(|t| t.id), Some(first));
+            dismiss(first);
+            assert!(visible(&TOASTS.peek()).is_none());
+            rsx! { span { "toast queue" } }
+        }
+        let mut dom = VirtualDom::new(app);
+        assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn undo_offers_stack_newest_first_and_a_print_closes_them_all() {
+        fn app() -> Element {
+            clear();
+            let offer = |text: &str| {
+                push_with_action(
+                    ToastKind::Success,
+                    text,
+                    Some("Undo"),
+                    Some(EventHandler::new(|_: ()| {})),
+                )
+            };
+            let first = offer("Removed Shop.");
+            let note = push(ToastKind::Info, "Saved");
+            let second = offer("Using Wi-Fi access.");
+            let ids: Vec<u64> = TOASTS.peek().iter().map(|t| t.id).collect();
+            assert_eq!(ids, vec![first, note, second], "no offer is lost");
+            assert_eq!(visible(&TOASTS.peek()).map(|t| t.id), Some(second));
+            dismiss_actions();
+            let ids: Vec<u64> = TOASTS.peek().iter().map(|t| t.id).collect();
+            assert_eq!(
+                ids,
+                vec![note],
+                "printing closes the offers, not other notes"
+            );
+            rsx! { span { "offers" } }
+        }
+        let mut dom = VirtualDom::new(app);
+        assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn a_timer_replaces_any_running_timer_and_ends_its_script() {
+        let script = schedule_script(7, 8_000);
+        let cleared = script
+            .find("clearTimeout(old.handle)")
+            .expect("clears the old timer");
+        let started = script.find("setTimeout(").expect("starts a timer");
+        assert!(cleared < started, "the old timer goes first");
+        assert!(script.contains("old.done()"), "the old script ends");
+        assert!(script.contains("done();"), "the timer ends its own script");
+        assert!(
+            !script.contains("new Promise(() =>"),
+            "no script waits forever"
+        );
+        assert!(script.contains("8000"));
+        let pause = pause_script(7);
+        assert!(pause.contains("clearTimeout(timer.handle)") && pause.contains("timer.done()"));
+    }
+
+    #[test]
+    fn a_timer_resumes_only_when_neither_pointer_nor_focus_is_on_the_toast() {
+        assert!(!held((false, false)));
+        assert!(held((true, false)), "pointer over: stay paused");
+        assert!(held((false, true)), "focus inside: stay paused");
+        assert!(held((true, true)));
+    }
+
+    #[test]
+    fn escape_closes_the_visible_toast_only() {
+        fn app() -> Element {
+            clear();
+            let older = push(ToastKind::Info, "Saved");
+            let newer = push(ToastKind::Info, "Using Shop.");
+            dismiss_visible();
+            let ids: Vec<u64> = TOASTS.peek().iter().map(|t| t.id).collect();
+            assert_eq!(ids, vec![older], "{newer} closed, the older one is next");
+            dismiss_visible();
+            assert!(TOASTS.peek().is_empty());
+            dismiss_visible();
+            rsx! { span { "escape" } }
         }
         let mut dom = VirtualDom::new(app);
         assert!(!dom.rebuild_to_vec().edits.is_empty());

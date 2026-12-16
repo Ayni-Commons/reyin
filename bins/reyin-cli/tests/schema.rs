@@ -136,6 +136,11 @@ fn command_json_validates_against_the_schemas() {
     assert_exit(&output, 0);
     assert_schema("job.schema.json", &json(&output));
 
+    // The submitted job (no --wait) keeps the printer busy, and the core refuses
+    // device settings and calibration while a job is active: cancel it first.
+    let output = run(data_dir, &["--json", "job", "cancel", &id]);
+    assert_exit(&output, 0);
+
     // settings
     let output = run(
         data_dir,

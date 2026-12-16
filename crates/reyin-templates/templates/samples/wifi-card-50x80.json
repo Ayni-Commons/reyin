@@ -1,0 +1,5 @@
+{
+  "network": "Network name",
+  "security": "wpa",
+  "wifi_key": "Wi-Fi password"
+}

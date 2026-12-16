@@ -1,0 +1,29 @@
+{
+  "note": "The wire between the transport core and a native Bluetooth host, pinned once. Read by the Rust tests of reyin-transport-ble, reyin-ffi and reyin-mobile-host and by the Swift tests of the iOS host. A request carries `request_id` only to hosts that correlate by it (the C ABI); the phone app leaves it out. `cancel` is not pinned here: it is a C ABI request only (op, request_id, optional connection; tested in reyin-transport-ble), and the phone app cancels through its own table, not a request.",
+  "limits": {
+    "max_items": 256,
+    "max_payload": 512,
+    "max_id_bytes": 128,
+    "max_name_chars": 64,
+    "scan_max_ms": 30000
+  },
+  "requests": {
+    "scan": {"op": "scan", "services": ["6e400001-b5a3-f393-e0a9-e50e24dcca9e"], "timeout_ms": 1500},
+    "connect": {"op": "connect", "device_id": "P1", "connection": 7},
+    "discover": {"op": "discover", "connection": 7},
+    "subscribe": {"op": "subscribe", "connection": 7, "characteristic": "6e400003-b5a3-f393-e0a9-e50e24dcca9e"},
+    "unsubscribe": {"op": "unsubscribe", "connection": 7, "characteristic": "6e400003-b5a3-f393-e0a9-e50e24dcca9e"},
+    "mtu": {"op": "mtu", "connection": 7, "target": 247},
+    "write": {"op": "write", "connection": 7, "characteristic": "6e400002-b5a3-f393-e0a9-e50e24dcca9e", "data": [0, 255], "with_response": true},
+    "read": {"op": "read", "connection": 7, "characteristic": "6e400002-b5a3-f393-e0a9-e50e24dcca9e"},
+    "high_priority": {"op": "high_priority", "connection": 7},
+    "disconnect": {"op": "disconnect", "connection": 7}
+  },
+  "replies": {
+    "scan": [{"id": "P1", "name": "QL", "rssi": -40, "services": ["6e400001-b5a3-f393-e0a9-e50e24dcca9e"]}],
+    "discover": [{"uuid": "6e400001-b5a3-f393-e0a9-e50e24dcca9e", "characteristics": [{"uuid": "6e400002-b5a3-f393-e0a9-e50e24dcca9e", "read": false, "write": true, "write_without_response": true, "notify": false, "indicate": false}]}],
+    "mtu": {"mtu": 247},
+    "read": {"data": [1, 2, 3]},
+    "empty": {}
+  }
+}

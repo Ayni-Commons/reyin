@@ -108,6 +108,12 @@ pub fn topics_of(preset: &Preset) -> Vec<Topic> {
         }
         "builtin:password" => vec![Keys],
         "builtin:wifi" => vec![Contact, Qr],
+        "builtin:wifi-card-50x80" => vec![Keys, Contact, Qr],
+        "builtin:recovery-codes-50x80"
+        | "builtin:recovery-codes-50x30"
+        | "builtin:router-admin-50x30"
+        | "builtin:shared-account-40x30"
+        | "builtin:key-reference-40x30" => vec![Keys],
         "builtin:qr-only" => vec![Qr, Contact],
         "builtin:food-prep" => vec![Food],
         "builtin:food-retail-us" | "builtin:food-retail-eu" | "builtin:food-retail-br" => {

@@ -8,7 +8,7 @@ use crate::codec::{CodecError, canonical};
 use crate::keys::DeviceKeys;
 use crate::message::CrlPush;
 use crate::policy::ServerPolicy;
-use crate::state::{ConnectorState, StateError};
+use crate::state::{ConnectorState, SequenceRefusal, StateError};
 
 /// Session failure.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -34,12 +34,24 @@ pub enum SessionError {
     /// Replayed sequence.
     #[error("replayed sequence")]
     Replay,
+    /// Sequence or `seq_base` more than 2^32 above the stored floor.
+    #[error("sequence jumps too far above the stored floor")]
+    SequenceJump,
     /// Malformed message.
     #[error("malformed message")]
     Malformed,
     /// Stale status list.
     #[error("status list is stale")]
     StaleStatus,
+}
+
+impl From<SequenceRefusal> for SessionError {
+    fn from(refusal: SequenceRefusal) -> Self {
+        match refusal {
+            SequenceRefusal::Replay => Self::Replay,
+            SequenceRefusal::Jump => Self::SequenceJump,
+        }
+    }
 }
 
 /// A certificate and its root signature.
@@ -110,9 +122,12 @@ impl Welcome {
     }
 
     /// Sign the welcome with a signing key.
-    pub fn sign(&self, key: &ed25519_dalek::SigningKey) -> [u8; 64] {
-        let bytes = canonical("reyin connect welcome v1", self.value()).unwrap_or_default();
-        key.sign(&bytes).to_bytes()
+    ///
+    /// Fails if the value cannot be encoded canonically (for example a
+    /// policy map with duplicate keys); empty bytes are never signed.
+    pub fn sign(&self, key: &ed25519_dalek::SigningKey) -> Result<[u8; 64], CodecError> {
+        let bytes = canonical("reyin connect welcome v1", self.value())?;
+        Ok(key.sign(&bytes).to_bytes())
     }
 }
 
@@ -162,9 +177,12 @@ impl Envelope {
     }
 
     /// Sign this envelope.
-    pub fn signature(&self, key: &ed25519_dalek::SigningKey) -> [u8; 64] {
-        let bytes = canonical("reyin connect msg v1", self.value()).unwrap_or_default();
-        key.sign(&bytes).to_bytes()
+    ///
+    /// Fails if the body cannot be encoded canonically (for example duplicate
+    /// map keys); empty bytes are never signed.
+    pub fn signature(&self, key: &ed25519_dalek::SigningKey) -> Result<[u8; 64], CodecError> {
+        let bytes = canonical("reyin connect msg v1", self.value())?;
+        Ok(key.sign(&bytes).to_bytes())
     }
 }
 
@@ -284,10 +302,11 @@ impl Session {
         // revocation list: a list carrying the reset epoch must be accepted on
         // the same welcome that introduces the epoch. A reset aimed at another
         // connector is stored (so its epoch is known) but not applied.
+        let mut reset_applied = false;
         if let Some((reset, sig)) = &welcome.newest_reset {
             reset.verify(&self.root, sig).map_err(SessionError::Cert)?;
             if reset.applies_to(&self.connector_id) {
-                self.state.apply_reset(reset);
+                reset_applied = self.state.apply_reset(reset);
             }
             if reset.epoch > self.state.seen_reset_epoch {
                 self.state.seen_reset_epoch = reset.epoch;
@@ -313,14 +332,18 @@ impl Session {
         // Drop those keys now: the session must not keep trusting a key that
         // this same welcome revoked.
         self.retain_trusted_certificates();
+        // A welcome that applies a reset must be signed by a key that reset
+        // (and its list) left trusted: otherwise a thief carrying the genuine
+        // reset that revokes its key could consume the epoch and use the
+        // lifted 2^32 bound below. The caller persists state only on success.
+        if reset_applied && !self.signing_certs.contains_key(&welcome.signer_key_id) {
+            return Err(SessionError::Signature);
+        }
         // One strictly increasing sequence per connector; the welcome's
         // seq_base is a floor the relay promises, so messages below it are
         // replays even when signed by a newly rotated key.
-        let stored_floor = self.state.last_sequence();
-        if welcome.seq_base < stored_floor {
-            return Err(SessionError::Replay);
-        }
-        self.state.sequence_floor = stored_floor.max(welcome.seq_base);
+        self.state
+            .accept_seq_base(&welcome.signer_key_id, welcome.seq_base, reset_applied)?;
         self.account = welcome.account.clone();
         self.session = welcome.session.clone();
         self.heartbeat_s = welcome.heartbeat_s;
@@ -419,9 +442,7 @@ impl Session {
         let bytes = canonical("reyin connect msg v1", envelope.value())?;
         key.verify_strict(&bytes, &Signature::from_bytes(&envelope.signature))
             .map_err(|_| SessionError::Signature)?;
-        if !self.state.accept_sequence(&envelope.key_id, envelope.seq) {
-            return Err(SessionError::Replay);
-        }
+        self.state.accept_sequence(&envelope.key_id, envelope.seq)?;
         Ok(envelope.body.clone())
     }
 
@@ -459,7 +480,9 @@ pub fn auth_value(
         Value::Text(connector_id.to_string()),
         Value::Integer(last_seq.into()),
     ]);
-    let bytes = canonical("reyin connect auth v1", value.clone()).unwrap_or_default();
+    // Fixed fields only (bytes, integers, text; no map), so encoding cannot fail.
+    let bytes = canonical("reyin connect auth v1", value.clone())
+        .expect("an auth array of fixed scalar fields always encodes");
     (value, keys.signing().sign(&bytes).to_bytes())
 }
 
@@ -554,7 +577,7 @@ mod tests {
             seq_base: 0,
             issued_at: now,
         };
-        let signature = welcome.sign(signing);
+        let signature = welcome.sign(signing).unwrap();
         (welcome, signature)
     }
 
@@ -569,7 +592,7 @@ mod tests {
             body,
             signature: [0u8; 64],
         };
-        envelope.signature = envelope.signature(signing);
+        envelope.signature = envelope.signature(signing).unwrap();
         envelope
     }
 
@@ -594,7 +617,7 @@ mod tests {
         let mut changed = envelope;
         changed.seq = 2;
         changed.exp = now - 1;
-        changed.signature = changed.signature(&signing);
+        changed.signature = changed.signature(&signing).unwrap();
         assert_eq!(session.accept(&changed, now), Err(SessionError::Expired));
     }
 
@@ -618,7 +641,7 @@ mod tests {
 
         let mut stale = welcome.clone();
         stale.crl.next_update = now - 100_000;
-        let stale_sig = stale.sign(&signing);
+        let stale_sig = stale.sign(&signing).unwrap();
         let mut session = Session::new(root.verifying_key(), "conn", ConnectorState::default());
         assert_eq!(
             session.apply_welcome(&stale, &stale_sig, &[1u8; 32], now),
@@ -665,7 +688,7 @@ mod tests {
         let mut welcome = welcome;
         welcome.certs = vec![signing_cert, status_cert.clone()];
         welcome.signer_key_id = status_cert.cert.key_id.clone();
-        let signature = welcome.sign(&signing);
+        let signature = welcome.sign(&signing).unwrap();
         let mut session = Session::new(root.verifying_key(), "conn", ConnectorState::default());
         assert_eq!(
             session.apply_welcome(&welcome, &signature, &[1u8; 32], now),
@@ -685,7 +708,7 @@ mod tests {
             .unwrap();
         let mut envelope = envelope("job.offer", Value::Null, &signing, now);
         envelope.exp = now + 85 * 3600 + 60;
-        envelope.signature = envelope.signature(&signing);
+        envelope.signature = envelope.signature(&signing).unwrap();
         assert_eq!(
             session.accept(&envelope, now + 85 * 3600),
             Err(SessionError::StaleStatus)
@@ -695,7 +718,7 @@ mod tests {
         root_welcome.crl_signature = root
             .sign(&canonical("reyin connect crl v1", root_welcome.crl.value()).unwrap())
             .to_bytes();
-        let signature = root_welcome.sign(&signing);
+        let signature = root_welcome.sign(&signing).unwrap();
         let mut session = Session::new(root.verifying_key(), "conn", ConnectorState::default());
         session
             .apply_welcome(&root_welcome, &signature, &[1u8; 32], now)
@@ -717,7 +740,7 @@ mod tests {
         welcome
             .certs
             .push(signed_cert(&root, &status_b, CertRole::Status, now));
-        let signature = welcome.sign(&signing);
+        let signature = welcome.sign(&signing).unwrap();
         let mut session = Session::new(root.verifying_key(), "conn", ConnectorState::default());
         session
             .apply_welcome(&welcome, &signature, &[1u8; 32], now)
@@ -805,7 +828,7 @@ mod tests {
         welcome.crl_signature = signing
             .sign(&canonical("reyin connect crl v1", welcome.crl.value()).unwrap())
             .to_bytes();
-        let signature = welcome.sign(&signing);
+        let signature = welcome.sign(&signing).unwrap();
         let mut session = Session::new(root.verifying_key(), "conn", ConnectorState::default());
         assert!(
             session
@@ -815,7 +838,7 @@ mod tests {
         );
         let mut envelope = envelope("job.offer", Value::Null, &signing, now);
         envelope.exp = i64::MAX;
-        envelope.signature = envelope.signature(&signing);
+        envelope.signature = envelope.signature(&signing).unwrap();
         assert_eq!(session.accept(&envelope, now), Err(SessionError::Expired));
     }
 }

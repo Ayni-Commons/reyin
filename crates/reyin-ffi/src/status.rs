@@ -157,6 +157,12 @@ pub(crate) fn boundary(operation: impl FnOnce() -> Result<(), Error>) -> i32 {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    mod parity_page {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/parity_page.rs"
+        ));
+    }
     fn snapshot() -> serde_json::Value {
         LAST.with(|last| serde_json::from_slice(last.borrow().text().to_bytes()).unwrap())
     }
@@ -298,6 +304,31 @@ mod tests {
             Err(error) => assert!(!in_repository, "cannot read the model registry: {error}"),
         }
     }
+
+    /// The C status column of the binding parity page is this ABI's mapping, one row per status
+    /// 1..=24; `tests/binding_parity.rs` checks the other bindings against the same rows.
+    #[test]
+    fn parity_page_lists_the_abi_statuses() {
+        let Some(page) = parity_page::page() else {
+            return;
+        };
+        let mut statuses = Vec::new();
+        for row in parity_page::rows(&page, "## Error codes") {
+            let text = row[0].trim_matches('`');
+            let code: ErrorCode = serde_json::from_value(serde_json::json!(text))
+                .unwrap_or_else(|_| panic!("{text} is not a registry code"));
+            let status: i32 = row[1].parse().expect("C status");
+            assert_eq!(number(code), status, "{text}");
+            statuses.push(status);
+        }
+        statuses.sort_unstable();
+        assert_eq!(
+            statuses,
+            (1..=24).collect::<Vec<_>>(),
+            "one row per ABI status"
+        );
+    }
+
     #[test]
     fn bounded_utf8_json_and_panic_fallback_remain_valid() {
         set(&Error::new(ErrorCode::EInvalidDocument, "é".repeat(600)));

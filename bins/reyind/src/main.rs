@@ -29,6 +29,11 @@ fn main() -> ExitCode {
     // First, before anything can hold a secret or start a thread: no core dump (HK-S11).
     let core_dumps = reyind::hardening::disable_core_dumps();
     let raw: Vec<String> = std::env::args().collect();
+    // Hidden child mode: the macOS Bluetooth preflight (see `reyin::bluetooth_check`).
+    #[cfg(target_os = "macos")]
+    if let Some(code) = reyin::bluetooth_check::answer_child(&raw) {
+        return ExitCode::from(code);
+    }
     if raw.get(1).map(String::as_str) == Some("connect") {
         return reyind::connect::run(&raw[2..]);
     }
@@ -118,10 +123,10 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    // A maintainer decision of 2026-11-07: enabling the PDFium fallback always logs
-    // the security summary at start, even when the log filter would hide it.
-    // stderr keeps a JSON log stream on stdout parseable.
-    if let Some(warning) = daemon::startup_pdfium_warning(config.pdf.engine) {
+    // A maintainer decision of 2026-11-07, widened by SE-AR1: turning PDF input on
+    // always logs the security summary at start, even when the log filter would
+    // hide it. stderr keeps a JSON log stream on stdout parseable.
+    if let Some(warning) = daemon::startup_pdf_warning(&config.pdf) {
         eprintln!("[info] {warning}");
         tracing::info!("{warning}");
     }

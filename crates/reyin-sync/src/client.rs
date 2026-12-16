@@ -16,7 +16,7 @@ use crate::codec::{ChangeRecord, DeviceRecord, Frame, Role, SignedRecord};
 use crate::crypto::{self, DeviceKeys, SealedChange, WorkspaceKey};
 use crate::error::SyncError;
 use crate::ids::{DeviceId, ItemId, WorkspaceId};
-use crate::items::{ItemDoc, ItemKind, ItemMeta, Revision, SyncItem};
+use crate::items::{ItemDoc, ItemKind, ItemMeta, MAX_ITEM_BYTES, Revision, SyncItem};
 use crate::store::{Store, StoredDirectoryEntry, StoredRecord};
 use subtle::ConstantTimeEq;
 
@@ -148,6 +148,8 @@ pub struct SyncClient {
     counter_blocks: BTreeMap<[u8; 32], (u64, u32)>,
     pending_joins: Vec<crate::pairing::PendingJoin>,
     quarantined: BTreeSet<(ItemId, DeviceId, u64, u64)>,
+    /// Items that did not load on open; kept for the client's life.
+    skipped: Vec<ItemId>,
     events: broadcast::Sender<SyncEvent>,
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
     ticket: Option<String>,
@@ -218,6 +220,7 @@ impl SyncClient {
             counter_blocks: BTreeMap::new(),
             pending_joins: Vec::new(),
             quarantined: BTreeSet::new(),
+            skipped: Vec::new(),
             events,
             clock,
             ticket: None,
@@ -281,6 +284,7 @@ impl SyncClient {
             counter_blocks: BTreeMap::new(),
             pending_joins: Vec::new(),
             quarantined: BTreeSet::new(),
+            skipped: Vec::new(),
             events,
             clock,
             ticket: None,
@@ -320,6 +324,7 @@ impl SyncClient {
             counter_blocks: BTreeMap::new(),
             pending_joins: Vec::new(),
             quarantined: BTreeSet::new(),
+            skipped: Vec::new(),
             events,
             clock: Arc::new(Store::now_secs),
             ticket: None,
@@ -328,6 +333,7 @@ impl SyncClient {
             stored
                 .record
                 .verify(&client.root_ed25519, &stored.signature)?;
+            crypto::warn_if_weak_device_key(&stored.record);
             client.roster.insert(stored.record.device, stored);
         }
         client.reload_items()?;
@@ -556,6 +562,7 @@ impl SyncClient {
             stored
                 .record
                 .verify(&payload.root_ed25519, &stored.signature)?;
+            crypto::warn_if_weak_device_key(&stored.record);
             store.put_roster_record(stored)?;
         }
         let clock = Arc::new(Store::now_secs);
@@ -574,6 +581,7 @@ impl SyncClient {
             counter_blocks: BTreeMap::new(),
             pending_joins: Vec::new(),
             quarantined: BTreeSet::new(),
+            skipped: Vec::new(),
             events: broadcast::channel(64).0,
             clock,
             ticket: None,
@@ -610,6 +618,12 @@ impl SyncClient {
     /// Event subscription.
     pub fn events(&self) -> broadcast::Receiver<SyncEvent> {
         self.events.subscribe()
+    }
+
+    /// Stored items that could not be loaded when the client opened and are
+    /// left out of `items`.
+    pub fn skipped_items(&self) -> &[ItemId] {
+        &self.skipped
     }
 
     /// This device's role in the verified roster.
@@ -700,8 +714,7 @@ impl SyncClient {
         };
         doc.put(&value)?;
         let incremental = doc.changes();
-        let bytes = doc.save();
-        self.store.put_item(id, doc.kind().as_str(), &bytes)?;
+        self.store_item(id)?;
         self.queue_change(id, incremental)?;
         let _ = self.events.send(SyncEvent::LocalChange { item: id });
         Ok(())
@@ -724,8 +737,7 @@ impl SyncClient {
             .ok_or_else(|| SyncError::InvalidData(format!("no item {id}")))?;
         doc.restore(seq)?;
         let incremental = doc.changes();
-        let bytes = doc.save();
-        self.store.put_item(id, doc.kind().as_str(), &bytes)?;
+        self.store_item(id)?;
         self.queue_change(id, incremental)
     }
 
@@ -953,6 +965,7 @@ impl SyncClient {
         signature: [u8; 64],
     ) -> Result<(), SyncError> {
         record.verify(&self.root_ed25519, &signature)?;
+        crypto::check_device_key(&record.ed25519)?;
         self.store.put_roster_record(&StoredRecord {
             record: record.clone(),
             signature,
@@ -1441,20 +1454,22 @@ impl SyncClient {
             ));
         }
         let mut incoming = ItemDoc::load_any(item, &plaintext)?;
-        let merged = if let Some(local) = self.items.get_mut(&item) {
-            local.merge(&mut incoming)?;
-            local.save()
+        if let Some(local) = self.items.get_mut(&item) {
+            if let Err(error) = local.merge(&mut incoming) {
+                // A failed merge may leave the document half-merged; drop it so
+                // the next use reloads the item from the unchanged store.
+                self.items.remove(&item);
+                return Err(error);
+            }
         } else {
-            incoming.save()
-        };
-        let kind = self
-            .items
-            .get(&item)
-            .map_or(incoming.kind(), |doc| doc.kind());
-        self.store.put_item(item, kind.as_str(), &merged)?;
-        if let std::collections::btree_map::Entry::Vacant(slot) = self.items.entry(item) {
-            slot.insert(ItemDoc::load_any(item, &merged)?);
+            if self.store.item(item)?.is_some() {
+                // A stored copy that is not in memory (skipped on open, or
+                // dropped after a refusal) is replaced, not merged.
+                tracing::warn!(item = %item, "snapshot replaces a stored item that was not loaded");
+            }
+            self.items.insert(item, incoming);
         }
+        self.store_item(item)?;
         self.store
             .set_meta(&cursor_key, &upto_cursor.to_be_bytes())?;
         Ok(())
@@ -1547,11 +1562,13 @@ impl SyncClient {
                 self.items.get_mut(&change.item).expect("just inserted")
             }
         };
-        doc.apply(&plaintext)?;
-        doc.refresh_kind()?;
-        let bytes = doc.save();
-        self.store
-            .put_item(change.item, doc.kind().as_str(), &bytes)?;
+        if let Err(error) = doc.apply(&plaintext).and_then(|()| doc.refresh_kind()) {
+            // A failed apply may leave the document half-updated; drop it so the
+            // next use reloads the item from the store, which is unchanged.
+            self.items.remove(&change.item);
+            return Err(error);
+        }
+        self.store_item(change.item)?;
         self.store.append_change(
             change.item,
             change.seq,
@@ -1566,6 +1583,15 @@ impl SyncClient {
     fn apply_roster(&mut self, records: Vec<SignedRecord>) -> Result<(), SyncError> {
         for stored in records {
             stored.record.verify(&self.root_ed25519, &stored.sig)?;
+            let known = self
+                .roster
+                .get(&stored.record.device)
+                .is_some_and(|held| held.record.ed25519 == stored.record.ed25519);
+            if known {
+                crypto::warn_if_weak_device_key(&stored.record);
+            } else {
+                crypto::check_device_key(&stored.record.ed25519)?;
+            }
             self.store.put_roster_record(&StoredRecord {
                 record: stored.record.clone(),
                 signature: stored.sig,
@@ -1601,21 +1627,54 @@ impl SyncClient {
             stored
                 .record
                 .verify(&self.root_ed25519, &stored.signature)?;
+            crypto::warn_if_weak_device_key(&stored.record);
             self.roster.insert(stored.record.device, stored);
         }
         Ok(())
     }
 
+    /// Load every stored item. One that does not load is skipped and
+    /// reported, so a single bad item cannot keep the client from opening;
+    /// a later change for it is refused the same way, while a later snapshot
+    /// replaces the stored copy.
     fn reload_items(&mut self) -> Result<(), SyncError> {
         self.items.clear();
+        self.skipped.clear();
         for (id, kind) in self.store.items()? {
             let Some((_, bytes)) = self.store.item(id)? else {
                 continue;
             };
-            let kind = ItemKind::parse(&kind)?;
-            self.items.insert(id, ItemDoc::load(id, kind, &bytes)?);
+            match ItemKind::parse(&kind).and_then(|kind| ItemDoc::load(id, kind, &bytes)) {
+                Ok(doc) => {
+                    self.items.insert(id, doc);
+                }
+                Err(error) => {
+                    tracing::warn!(item = %id, %error, "stored item skipped");
+                    self.skipped.push(id);
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Save an in-memory item to the store. A document over the item limit is
+    /// refused and dropped from memory, so the next use reloads the unchanged
+    /// stored copy; nothing the loader would refuse for its size is stored.
+    fn store_item(&mut self, id: ItemId) -> Result<(), SyncError> {
+        let doc = self
+            .items
+            .get_mut(&id)
+            .ok_or_else(|| SyncError::InvalidData(format!("no item {id}")))?;
+        let bytes = doc.save();
+        let kind = doc.kind();
+        if bytes.len() > MAX_ITEM_BYTES {
+            self.items.remove(&id);
+            return Err(SyncError::InvalidData(format!(
+                "item would be {} bytes, limit {MAX_ITEM_BYTES}; not stored",
+                bytes.len()
+            )));
+        }
+        self.store.put_item(id, kind.as_str(), &bytes)
     }
 }
 
@@ -2717,6 +2776,132 @@ mod tests {
             Ok(SyncEvent::RejectedFrame { kind, .. }) => assert_eq!(kind, "snapshot"),
             other => panic!("expected a rejected-snapshot event, got {other:?}"),
         }
+    }
+
+    /// Seal `plaintext` as admin's snapshot of `item` and apply it.
+    fn apply_own_snapshot(admin: &mut SyncClient, item: ItemId, plaintext: &[u8]) -> SnapshotApply {
+        let workspace = admin.workspace.clone();
+        let sealed = crypto::seal_snapshot(
+            &admin.device,
+            &workspace,
+            admin.workspace_id,
+            item,
+            5,
+            plaintext,
+        )
+        .unwrap();
+        admin
+            .apply_snapshot_frame(Frame::SnapshotData {
+                item,
+                device: admin.device_id,
+                upto_cursor: 5,
+                epoch: workspace.epoch,
+                ct: sealed.ciphertext,
+                sig: sealed.signature,
+            })
+            .unwrap()
+    }
+
+    /// `len` letters and digits that compress poorly.
+    fn noise(len: usize, mut state: u64) -> String {
+        const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        (0..len)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                ALPHABET[usize::try_from(state >> 58).unwrap() % ALPHABET.len()] as char
+            })
+            .collect()
+    }
+
+    #[test]
+    fn oversized_snapshot_is_refused() {
+        let mut admin =
+            SyncClient::create_workspace(Store::open_in_memory().unwrap(), keystore(), "admin")
+                .unwrap();
+        let item = ItemId::random();
+        admin.put(item, &folder("local")).unwrap();
+        let mut events = admin.events();
+        let accepted = apply_own_snapshot(&mut admin, item, &vec![0; MAX_ITEM_BYTES + 1]);
+        assert!(matches!(
+            accepted,
+            SnapshotApply::Rejected { permanent: true }
+        ));
+        match events.try_recv() {
+            Ok(SyncEvent::RejectedFrame { kind, message }) => {
+                assert_eq!(kind, "snapshot");
+                assert!(message.contains("limit"), "{message}");
+            }
+            other => panic!("expected a rejected-snapshot event, got {other:?}"),
+        }
+        let read: Folder = admin.get(item).unwrap();
+        assert_eq!(read, folder("local"));
+    }
+
+    #[test]
+    fn an_oversized_merge_is_not_stored_and_the_client_still_opens() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("client.db");
+        let keys = keystore();
+        let item = ItemId::random();
+        let mut local = folder("local");
+        local.order = noise(3_500_000, 1);
+        {
+            let mut admin = SyncClient::create_workspace(
+                Store::open(&path).unwrap(),
+                Arc::clone(&keys),
+                "admin",
+            )
+            .unwrap();
+            admin.put(item, &local).unwrap();
+            let stored = admin.store.item(item).unwrap();
+            // A concurrent version of the item, each under the limit alone.
+            let mut remote = folder("remote");
+            remote.order = noise(3_500_000, 2);
+            let value = serde_json::to_value(&remote).unwrap();
+            let plaintext = ItemDoc::new(item, ItemKind::Folder, &value).unwrap().save();
+            assert!(plaintext.len() <= MAX_ITEM_BYTES);
+            let mut events = admin.events();
+            let accepted = apply_own_snapshot(&mut admin, item, &plaintext);
+            assert!(matches!(
+                accepted,
+                SnapshotApply::Rejected { permanent: true }
+            ));
+            match events.try_recv() {
+                Ok(SyncEvent::RejectedFrame { message, .. }) => {
+                    assert!(message.contains("not stored"), "{message}");
+                }
+                other => panic!("expected a rejected-snapshot event, got {other:?}"),
+            }
+            assert_eq!(admin.store.item(item).unwrap(), stored);
+        }
+        let mut reopened = SyncClient::open(Store::open(&path).unwrap(), keys).unwrap();
+        let read: Folder = reopened.get(item).unwrap();
+        assert_eq!(read, local);
+    }
+
+    #[test]
+    fn a_stored_item_that_does_not_load_is_skipped_on_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("client.db");
+        let keys = keystore();
+        let (good, bad) = (ItemId::random(), ItemId::random());
+        {
+            let mut admin = SyncClient::create_workspace(
+                Store::open(&path).unwrap(),
+                Arc::clone(&keys),
+                "admin",
+            )
+            .unwrap();
+            admin.put(good, &folder("good")).unwrap();
+            admin.store.put_item(bad, "folder", b"not an item").unwrap();
+        }
+        let mut reopened = SyncClient::open(Store::open(&path).unwrap(), keys).unwrap();
+        assert_eq!(reopened.skipped_items(), [bad]);
+        assert_eq!(reopened.items(None).len(), 1);
+        let read: Folder = reopened.get(good).unwrap();
+        assert_eq!(read, folder("good"));
     }
 
     #[test]

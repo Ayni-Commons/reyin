@@ -16,8 +16,9 @@
 //!
 //! The classifier also refuses the cloud instance-metadata addresses (`169.254.169.254`,
 //! `fd00:ec2::254`), which lie inside the link-local and unique local ranges but are never
-//! printers. It is written for the on-device mobile print paths; a server or desktop host that
-//! decides destinations needs its own review before reusing it.
+//! printers. It is used by the editor's network printer entry and mobile print paths and by the raw
+//! TCP printer transport's connect step; a server or desktop host that decides other
+//! destinations needs its own review before reusing it.
 //!
 //! The two address helpers have separate contracts on purpose. A security review found that
 //! unmapping the IPv4-compatible form too would turn `::1` into `0.0.0.1`, and that judging a
@@ -166,6 +167,13 @@ pub fn classify_local(ip: IpAddr) -> Option<LocalKind> {
         }
     }
 }
+
+/// The only ports a printer connection may use on the loopback address: 9100 to 9109
+/// (raw printing, with room for a second queue or a simulator), 515 (LPD) and 631 (IPP).
+/// Any other loopback port is a different local service, never a printer.
+pub const LOOPBACK_PRINTER_PORTS: [u16; 12] = [
+    9100, 9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 515, 631,
+];
 
 /// Whether a resolved address is a local destination ([`classify_local`] is `Some`).
 #[must_use]

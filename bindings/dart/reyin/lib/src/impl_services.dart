@@ -277,6 +277,7 @@ class SyncClientImpl implements SyncClient {
     final result = await _reyin.invoke('syncConnect', {'hub': hub.toString()});
     _workspace = workspaceFromWire((result as Map).cast<String, dynamic>());
     _events.add(SyncConnected(_workspace!));
+    _reportSkippedItems();
     _refreshJoins();
   }
 
@@ -287,6 +288,7 @@ class SyncClientImpl implements SyncClient {
     });
     _workspace = workspaceFromWire((result as Map).cast<String, dynamic>());
     _events.add(SyncConnected(_workspace!));
+    _reportSkippedItems();
     _refreshJoins();
     return _workspace!;
   }
@@ -419,6 +421,14 @@ class SyncClientImpl implements SyncClient {
 
   @override
   Stream<SyncEvent> get events => _events.stream;
+
+  /// Tells listeners which stored items could not be loaded.
+  void _reportSkippedItems() {
+    final ids = _reyin.invokeSync('syncSkippedItems', const {});
+    for (final id in (ids as List<dynamic>).cast<String>()) {
+      _events.add(SyncItemSkipped(id));
+    }
+  }
 
   void _onSyncEvent(Map<String, dynamic> json) {
     final type = json['type'] as String? ?? '';

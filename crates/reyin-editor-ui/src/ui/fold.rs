@@ -118,6 +118,15 @@ pub(crate) fn expand_all() {
     *CLOSED.write() = Vec::new();
 }
 
+/// Back to the defaults: every block open except the default-closed ones
+/// (Reset all settings).
+pub(crate) fn reset() {
+    crate::storage::write_setting(OPEN_SETTING, "");
+    *OPENED.write() = Vec::new();
+    save(&[]);
+    *CLOSED.write() = Vec::new();
+}
+
 /// Fold every block.
 pub(crate) fn collapse_all() {
     crate::storage::write_setting(OPEN_SETTING, "");

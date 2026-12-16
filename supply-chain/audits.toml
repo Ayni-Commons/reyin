@@ -1,4 +1,56 @@
 
 # cargo-vet audits file
 
-[audits]
+[[audits.bs58]]
+who = "Reyin maintainers (AI-assisted review)"
+criteria = "safe-to-deploy"
+version = "0.5.1"
+notes = "Scope: the only unsafe block (encode.rs, as_bytes_mut for encoding into a &mut str) and its Guard, which rewrites any non-UTF-8 byte to NUL on drop (also on unwind) so the str stays valid; plus a scan for build script, fs, net and process use (none). The rest of the codec (about 900 lines) is safe Rust and was not read line by line."
+
+[[audits.content_disposition]]
+who = "Reyin maintainers (AI-assisted review)"
+criteria = "safe-to-deploy"
+version = "0.4.0"
+notes = "Read the whole of src/lib.rs (307 lines). No unsafe, no build script, no fs, net or process use. Header parsing slices only at ASCII delimiters; the unwraps and asserts rely on keys the code itself derived from the map; hex_to_nybble is only reached for ASCII hex digits. Not fuzzed."
+
+[[audits.cookie]]
+who = "Reyin maintainers (AI-assisted review)"
+criteria = "safe-to-deploy"
+version = "0.18.3"
+notes = "Read build.rs (5 lines, version_check for the doc_cfg feature only) and the whole of src/parse.rs (563 lines). No unsafe anywhere in the crate (grep, all files), no fs, net or process use. The parser slices only at ASCII ';' and '=' offsets and parses dates through checked get() calls; malformed attributes are skipped. Reyin gets the crate on two desktop-editor paths: wry (default features) and dioxus-fullstack -> reqwest (cookies) -> cookie_store, which enables the percent-encode feature (percent decoding of name and value in parse.rs, read; it adds no unsafe). The secure, private and signed modules (aes-gcm, hmac) are not enabled and were not read beyond the unsafe and import scan."
+
+[[audits.data-url]]
+who = "Reyin maintainers (AI-assisted review)"
+criteria = "safe-to-deploy"
+version = "0.3.2"
+notes = "Read lib.rs, forgiving_base64.rs and the parameter parser in mime.rs. No unsafe, no build script, no fs, net or process use. Slice offsets fall on ASCII bytes; base64 decoding is a table lookup with explicit padding checks; output goes only to the caller closure. Not fuzzed."
+
+[[audits.form_urlencoded]]
+who = "Reyin maintainers (AI-assisted review)"
+criteria = "safe-to-deploy"
+version = "1.2.3"
+notes = "Read the whole of src/lib.rs (425 lines). No build script, no fs, net or process use. Two unsafe blocks, both sound: from_utf8_unchecked in ByteSerialize on a run of bytes that byte_serialized_unchanged limits to ASCII [*-._0-9A-Za-z]; from_utf8_unchecked in decode_utf8_lossy only after String::from_utf8_lossy returned Borrowed, which proves the owned bytes are valid UTF-8. Parsing splits only at ASCII '&' and '='. Not fuzzed."
+
+[[audits.subtle]]
+who = "Reyin maintainers (AI-assisted review)"
+criteria = "safe-to-deploy"
+version = "2.6.1"
+notes = "Scope: both unsafe blocks (read_volatile in black_box on a Copy value it owns; the Ordering cast from an i8 that holds -1, 0 or 1) and a scan for build script, fs, net and process use (none). The constant-time property depends on the compiler and is not proven by this audit."
+
+[[audits.untrusted]]
+who = "Reyin maintainers (AI-assisted review)"
+criteria = "safe-to-deploy"
+version = "0.9.0"
+notes = "Read all four source files (input, reader, no_panic, lib; about 370 lines). No unsafe, no build script, no fs, net or process use. Slice access goes through get() and checked_add, so malformed input returns EndOfInput and cannot panic or read out of range."
+
+[[audits.url]]
+who = "Reyin maintainers (AI-assisted review)"
+criteria = "safe-to-deploy"
+version = "2.5.9"
+notes = "Scope: the only unsafe block (fast_u16_to_str in parser.rs: from_utf8_unchecked over a 5-byte buffer that the loop fills from the end with ASCII digits; a u16 has at most 5 digits, so the index cannot underflow) and every powerful import. No build script. The one net use is Url::socket_addrs, which resolves the host with to_socket_addrs only when the caller asks; no fs or process use (from_file_path and to_file_path only convert strings and never touch the filesystem). The WHATWG parser logic (about 6.5k lines, safe Rust) was not read line by line. Not fuzzed."
+
+[[audits.webpki-roots]]
+who = "Reyin maintainers (AI-assisted review)"
+criteria = "safe-to-deploy"
+version = "0.26.11"
+notes = "Read the whole crate: src/lib.rs (33 lines) is no_std, forbid(unsafe_code), and only re-exports TLS_SERVER_ROOTS from webpki-roots 1 (semver trick). No build script, no fs, net or process use. This audit covers this shim only; the root certificate data lives in webpki-roots 1.0.12, which keeps its own exemption."

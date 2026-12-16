@@ -60,14 +60,14 @@ pub(crate) struct Capture {
 }
 
 /// One value as the parser saw it.
-enum Value {
+pub(crate) enum Value {
     Text(String),
     /// Longer than [`MAX_FIELD_BYTES`] before decoding: counts as a value no name accepts.
     TooLong,
 }
 
 /// Decode `%XX` escapes; `+` stays a literal `+`. `None` for a bad escape or non-UTF-8 bytes.
-fn percent_decode(raw: &str) -> Option<String> {
+pub(crate) fn percent_decode(raw: &str) -> Option<String> {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -94,73 +94,63 @@ fn hex(byte: u8) -> Option<u8> {
     }
 }
 
+/// The `name=value` pairs of a query string, after the rules every address parameter shares: an
+/// empty query or one over [`MAX_QUERY_BYTES`] has none; parts are split at `&` and at their first
+/// `=` (a part without `=` is skipped); a name over [`MAX_FIELD_BYTES`] is skipped; a value over it
+/// is [`Value::TooLong`], checked before decoding; a pair whose name or value does not decode (bad
+/// escape, not UTF-8) is skipped, so it does not count as an occurrence.
+fn pairs(query: &str) -> impl Iterator<Item = (String, Value)> + '_ {
+    let readable = !query.is_empty() && query.len() <= MAX_QUERY_BYTES;
+    query
+        .split('&')
+        .filter(move |_| readable)
+        .filter_map(|part| {
+            let (raw_name, raw_value) = part.split_once('=')?;
+            if raw_name.len() > MAX_FIELD_BYTES {
+                return None;
+            }
+            let name = percent_decode(raw_name)?;
+            let value = if raw_value.len() > MAX_FIELD_BYTES {
+                Value::TooLong
+            } else {
+                Value::Text(percent_decode(raw_value)?)
+            };
+            Some((name, value))
+        })
+}
+
+/// The value of the first occurrence of `name` (case-sensitive), after the rules of [`pairs`]. The
+/// first occurrence is the only one that counts: a repeat never rescues an unaccepted first one.
+/// The one place `demo=` and `template=` read the address.
+pub(crate) fn query_value(query: &str, name: &str) -> Option<Value> {
+    pairs(query)
+        .find(|(n, _)| n == name)
+        .map(|(_, value)| value)
+}
+
 /// Read the capture parameters from a query string (without the leading `?`).
 ///
 /// `None` unless `capture=1` is in force; then `demo` and `theme` are read, each from its first
-/// occurrence only. Rules, in order: an empty query or one over 256 bytes is `None`; parts are
-/// split at `&` and at their first `=` (a part without `=` is skipped); a name or raw value over
-/// 32 bytes is checked before decoding (a long name is skipped, a long value is an unaccepted
-/// occurrence); a pair whose decoding fails or is not UTF-8 is skipped and does not count as an
-/// occurrence; names and values are compared byte for byte, case-sensitively; an unaccepted first
-/// occurrence leaves the name unset even if a later repeat is valid; a repeated `capture` that
-/// differs from the first turns capture mode off.
+/// occurrence only ([`query_value`]). A first `capture` other than `1`, or a repeated `capture`
+/// that differs from the first, turns capture mode off.
 #[must_use]
 pub(crate) fn parse_capture(query: &str) -> Option<Capture> {
-    if query.is_empty() || query.len() > MAX_QUERY_BYTES {
+    let mut captures = pairs(query)
+        .filter(|(name, _)| name == "capture")
+        .map(|(_, value)| matches!(&value, Value::Text(text) if text == "1"));
+    if !captures.next()? || !captures.all(|is_one| is_one) {
         return None;
     }
-    // `Some(true)`: the first `capture` was `1`.
-    let mut capture_first: Option<bool> = None;
-    let mut capture_agrees = true;
-    let mut demo: Option<Option<DemoId>> = None;
-    let mut theme: Option<Option<ThemeChoice>> = None;
-    for part in query.split('&') {
-        let Some((raw_name, raw_value)) = part.split_once('=') else {
-            continue;
-        };
-        if raw_name.len() > MAX_FIELD_BYTES {
-            continue;
-        }
-        let Some(name) = percent_decode(raw_name) else {
-            continue;
-        };
-        let value = if raw_value.len() > MAX_FIELD_BYTES {
-            Value::TooLong
-        } else {
-            match percent_decode(raw_value) {
-                Some(text) => Value::Text(text),
-                None => continue,
-            }
-        };
-        match name.as_str() {
-            "capture" => {
-                let is_one = matches!(&value, Value::Text(text) if text == "1");
-                match capture_first {
-                    None => capture_first = Some(is_one),
-                    Some(_) if !is_one => capture_agrees = false,
-                    Some(_) => {}
-                }
-            }
-            "demo" if demo.is_none() => {
-                demo = Some(match &value {
-                    Value::Text(text) => DemoId::parse(text),
-                    Value::TooLong => None,
-                });
-            }
-            "theme" if theme.is_none() => {
-                theme = Some(match &value {
-                    Value::Text(text) if text == "light" => Some(ThemeChoice::Light),
-                    Value::Text(text) if text == "dark" => Some(ThemeChoice::Dark),
-                    _ => None,
-                });
-            }
-            _ => {}
-        }
-    }
-    (capture_first == Some(true) && capture_agrees).then(|| Capture {
-        demo: demo.flatten(),
-        theme: theme.flatten(),
-    })
+    let demo = match query_value(query, "demo") {
+        Some(Value::Text(text)) => DemoId::parse(&text),
+        _ => None,
+    };
+    let theme = match query_value(query, "theme") {
+        Some(Value::Text(text)) if text == "light" => Some(ThemeChoice::Light),
+        Some(Value::Text(text)) if text == "dark" => Some(ThemeChoice::Dark),
+        _ => None,
+    };
+    Some(Capture { demo, theme })
 }
 
 thread_local! {
@@ -319,7 +309,7 @@ pub(crate) fn DemoMarker() -> dioxus::prelude::Element {
 // ---- Sending -------------------------------------------------------------------------------------
 
 /// What a capture page says when asked to send over USB.
-pub(crate) const USB_REFUSED: &str = "In capture mode nothing is sent to a USB printer. Use a print server on this computer (localhost, 127.0.0.1 or [::1]).";
+pub(crate) const USB_REFUSED: &str = crate::web_usb::USB_REFUSED;
 
 /// What a capture page says when asked to send to any other server.
 pub(crate) const SERVER_REFUSED: &str = "In capture mode labels are sent only to a print server on this computer (localhost, 127.0.0.1 or [::1]).";

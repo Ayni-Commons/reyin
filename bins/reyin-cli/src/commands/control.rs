@@ -5,7 +5,8 @@
 //! read, the error map and the one place that can add the daemon's `confirm` member.
 //!
 //! * The socket is `<data-dir>/reyind.sock` and the token `<data-dir>/control.token`, read
-//!   exactly as `reyin daemon` always did. The client creates no file and no directory: with
+//!   exactly as `reyin daemon` always did, or on macOS the daemon's login keychain item when
+//!   `reyind` left the marker `control.keychain` instead (T142). The client creates no file and no directory: with
 //!   the daemon down the command fails (exit 5) and leaves the data directory as it found it.
 //! * Every reply is read with a 1 MiB bound and must carry the id of the request.
 //! * The namespaced methods are preceded by `api.info`, so a daemon that is too old, was built
@@ -257,7 +258,8 @@ mod unix {
         ///
         /// The server must run as the user of this process: the token is not sent to a
         /// daemon of another user. That stops other users only; a process of the same user
-        /// can read the token or stand in for the daemon (T142).
+        /// can read the token file (or, with the person's "Allow", the keychain item) or stand
+        /// in for the daemon (T142).
         pub(crate) async fn connect(global: &Global) -> Result<Self, Error> {
             // The service-user mode is explicit (CA-31): a control directory that is set
             // is the only place tried, and one that is not set means the default mode and
@@ -286,7 +288,6 @@ mod unix {
         /// (tests only; production passes the default).
         async fn connect_checked(global: &Global, probe: Probe) -> Result<Self, Error> {
             let socket_path = global.data_dir.join("reyind.sock");
-            let token_path = global.data_dir.join("control.token");
             // The daemon makes its socket itself and never as a link: a link here is
             // somebody else's doing, and the token would go to wherever it leads.
             if std::fs::symlink_metadata(&socket_path).is_ok_and(|m| m.file_type().is_symlink()) {
@@ -295,7 +296,7 @@ mod unix {
                     socket_path.display()
                 )));
             }
-            let token = read_control_token(&token_path);
+            let token = read_default_token(&global.data_dir);
             let stream = dial(&socket_path, "is reyind running with this --data-dir?").await?;
             // The server must be run by the user of this process. Checked after `connect`
             // and before the first byte is written; an id that cannot be read refuses.
@@ -441,6 +442,37 @@ mod unix {
         Ok(())
     }
 
+    /// The default-mode token: on macOS from the login keychain when `reyind` left its marker
+    /// in the data directory (T142), otherwise from `control.token`.
+    pub(super) fn read_default_token(data_dir: &std::path::Path) -> Option<String> {
+        #[cfg(target_os = "macos")]
+        {
+            read_default_token_with(data_dir, |dir| {
+                reyin::control::keychain::LoginKeychain.token_text_for_cli(dir)
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            read_control_token(&data_dir.join("control.token"))
+        }
+    }
+
+    /// [`read_default_token`] with the keychain read given, so a test uses a fake and never
+    /// the person's keychain. The keychain read is the facade's, which checks the token under
+    /// the same rules as its own client.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn read_default_token_with<T: AsRef<str>>(
+        data_dir: &std::path::Path,
+        keychain: impl FnOnce(&std::path::Path) -> Option<T>,
+    ) -> Option<String> {
+        let marker = data_dir.join(reyin::control::keychain::MARKER);
+        if std::fs::symlink_metadata(marker).is_ok_and(|m| m.is_file()) {
+            keychain(data_dir).map(|token| token.as_ref().to_owned())
+        } else {
+            read_control_token(&data_dir.join("control.token"))
+        }
+    }
+
     /// Read the per-run control token, refusing an oversized file.
     pub(super) fn read_control_token(path: &std::path::Path) -> Option<String> {
         // A link is not followed: the token file is made by the daemon as a plain file.
@@ -541,6 +573,7 @@ mod unix {
                 control_dir: None,
                 sim: false,
                 sim_faults: Vec::new(),
+                pdf_input: false,
             }
         }
 
@@ -624,6 +657,29 @@ mod unix {
             std::os::unix::fs::symlink(&real, &link).unwrap();
             assert!(read_control_token(&link).is_none());
             assert_eq!(read_control_token(&real).as_deref(), Some("abc123"));
+        }
+
+        #[test]
+        fn the_marker_sends_the_read_to_the_keychain() {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("control.token"), "from-file").unwrap();
+            let never = |_: &std::path::Path| -> Option<String> {
+                panic!("no marker: the keychain is not asked")
+            };
+            assert_eq!(
+                read_default_token_with(dir.path(), never).as_deref(),
+                Some("from-file")
+            );
+            std::fs::write(dir.path().join(reyin::control::keychain::MARKER), "").unwrap();
+            let fake = |asked: &std::path::Path| {
+                assert_eq!(asked, dir.path());
+                Some("from-keychain")
+            };
+            assert_eq!(
+                read_default_token_with(dir.path(), fake).as_deref(),
+                Some("from-keychain")
+            );
+            assert!(read_default_token_with(dir.path(), |_| None::<String>).is_none());
         }
 
         #[test]

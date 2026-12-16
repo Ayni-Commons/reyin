@@ -97,7 +97,9 @@ fn run_command(
                 };
                 if let Some(current) = current {
                     let next = rotate_step(current, 1);
-                    canvas_actions::rotate_element(&mut editor.write(), index, next);
+                    if let Err(why) = canvas_actions::turn(&mut editor.write(), index, next) {
+                        crate::ui::toast::push(crate::ui::toast::ToastKind::Warning, why);
+                    }
                 }
             }
         }

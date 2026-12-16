@@ -3,11 +3,17 @@ builtin:shipping-100x150	Shipping label (100×150 mm)	100.0x150.0 mm
 builtin:return-address	Return address	50.0x25.0 mm
 builtin:password	Password / credential	70.0x35.0 mm
 builtin:wifi	Wi-Fi access	50.0x30.0 mm
+builtin:wifi-card-50x80	Wi-Fi card (50×80 mm)	50.0x80.0 mm
+builtin:recovery-codes-50x80	Recovery codes (50×80 mm)	50.0x80.0 mm
+builtin:recovery-codes-50x30	Recovery codes (50×30 mm)	50.0x30.0 mm
+builtin:router-admin-50x30	Router admin login (50×30 mm)	50.0x30.0 mm
+builtin:shared-account-40x30	Shared account (40×30 mm)	40.0x30.0 mm
+builtin:key-reference-40x30	SSH or API key reference (40×30 mm)	40.0x30.0 mm
 builtin:qr-only	QR code only	40.0x40.0 mm
 builtin:food-prep	Food prep	50.0x25.0 mm
-builtin:food-retail-us	Food retail (US FDA)	100.0x50.0 mm
-builtin:food-retail-eu	Food retail (EU 1169/2011)	100.0x50.0 mm
-builtin:food-retail-br	Food retail (Brazil ANVISA)	100.0x50.0 mm
+builtin:food-retail-us	Food label, ingredients and allergens (English, month-first date)	100.0x50.0 mm
+builtin:food-retail-eu	Food label, ingredients and allergens (English, day-first date)	100.0x50.0 mm
+builtin:food-retail-br	Food label, ingredients and allergens (Portuguese)	100.0x50.0 mm
 builtin:asset-tag	Asset tag	50.0x25.0 mm
 builtin:product-price	Product / price	50.0x35.0 mm
 builtin:file-folder	File folder	30.0x90.0 mm

@@ -8,8 +8,14 @@
 //!
 //! Backends:
 //!
-//! - [`hayro::HayroBackend`] (feature `hayro`, default): the pure-Rust,
-//!   memory-safe `hayro` rasterizer.
+//! - [`hayro::HayroBackend`] (feature `hayro`, default): the Rust `hayro`
+//!   rasterizer. It is not fully memory-safe: `hayro-interpret` turns on
+//!   `hayro-syntax`'s `unsafe` feature, and its JPEG, image-scaling and
+//!   colour-management dependencies use `unsafe` and SIMD code.
+//!
+//! This crate is policy-free: whether a host accepts PDF at all is the host's
+//! setting. Every host leaves PDF input off by default (`reyin-core` refuses a
+//! PDF job until a backend is installed; known issue AR-1).
 //! - [`pdfium::PdfiumBackend`] (feature `pdfium`, opt-in): Google PDFium,
 //!   loaded from the binary fetched at build time (`build/pdfium.lock`),
 //!   `$REYIN_PDFIUM_PATH`, or the system library search path.

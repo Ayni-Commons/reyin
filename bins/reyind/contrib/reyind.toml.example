@@ -21,6 +21,10 @@ database = "/var/lib/reyin/hub.sqlite"
 # The token is required. Only this file can turn it off (a warning is logged at
 # start and `status` shows token_required = false); REYIN_CONTROL_REQUIRE_TOKEN is ignored.
 require_token = true
+# Where the default mode keeps the token (T142): "keychain" (macOS only, the default there: the
+# login keychain, with an empty control.keychain marker in the data directory) or "file"
+# (control.token, 0600; the default elsewhere). File only; the service mode always uses its file.
+# token_store = "keychain"
 
 # Linux service-user mode (T142, CA-30). Opt-in; the default mode is "user". These keys are
 # read from this file only, never from the environment. The file must be owned by root, not
@@ -34,6 +38,13 @@ require_token = true
 # allowed_users = ["alice"]                 # empty, unknown or root refuses to start
 # [automation]
 # input_dirs = ["/var/lib/reyin-inbox"]     # service mode: exactly this one entry
+
+[pdf]
+# PDF input is off by default: PDF files are parsed by a renderer that runs as the
+# daemon user with no sandbox (known issue AR-1). IPP then advertises raster
+# formats only. Set true (or REYIN_PDF_INPUT=1) to accept PDF; the daemon prints
+# the AR-1 summary at every start while it is on.
+input = false
 
 [log]
 level = "info"

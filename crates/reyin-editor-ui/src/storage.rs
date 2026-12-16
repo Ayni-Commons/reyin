@@ -109,19 +109,22 @@ pub(crate) fn save_library(lib: &UserLibrary) -> Result<(), String> {
     write_library_text(&text)
 }
 
-/// Desktop tests point app data and documents at one throwaway directory.
 #[cfg(all(feature = "desktop", test))]
-static TEST_ROOT: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+thread_local! {
+    /// Desktop tests point app data and documents at one throwaway directory. The root belongs
+    /// to the test's own thread, so a test that holds no lock never writes into another test's folder.
+    static TEST_ROOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
 
 #[cfg(all(feature = "desktop", test))]
 fn desktop_test_root() -> Option<std::path::PathBuf> {
-    TEST_ROOT.lock().ok().and_then(|guard| guard.clone())
+    TEST_ROOT.with(|root| root.borrow().clone())
 }
 
 /// Point the desktop settings at a throwaway root for a test (tests only).
 #[cfg(all(test, feature = "desktop"))]
 pub(crate) fn set_test_root(root: Option<std::path::PathBuf>) {
-    *TEST_ROOT.lock().unwrap_or_else(|e| e.into_inner()) = root;
+    TEST_ROOT.with(|cell| *cell.borrow_mut() = root);
 }
 
 #[cfg(all(test, feature = "desktop"))]
@@ -851,7 +854,7 @@ mod desktop_tests {
         let root =
             std::env::temp_dir().join(format!("reyin-wp1205-storage-{}", std::process::id()));
         std::fs::create_dir_all(&root).expect("temp root");
-        *TEST_ROOT.lock().expect("test root lock") = Some(root.clone());
+        set_test_root(Some(root.clone()));
 
         let mut lib = UserLibrary::new();
         lib.save_preset(
@@ -883,7 +886,7 @@ mod desktop_tests {
         assert!(problem.is_some(), "the load problem is reported");
         assert!(root.join("Reyin").join("library.json.bak").is_file());
 
-        *TEST_ROOT.lock().expect("test root lock") = None;
+        set_test_root(None);
         std::fs::remove_dir_all(&root).ok();
         let _ = (first, second);
     }
@@ -895,7 +898,7 @@ mod desktop_tests {
         let _guard = TEST_SETTINGS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let root = std::env::temp_dir().join(format!("reyin-library-fail-{}", std::process::id()));
         std::fs::create_dir_all(&root).expect("temp root");
-        *TEST_ROOT.lock().expect("test root lock") = Some(root.clone());
+        set_test_root(Some(root.clone()));
         let library_file = root.join("Reyin").join("library.json");
 
         // Startup with no library: reading does not create one.
@@ -941,7 +944,7 @@ mod desktop_tests {
         assert!(save_library(&lib).is_ok());
         assert_eq!(load_library().0.presets.len(), 2);
 
-        *TEST_ROOT.lock().expect("test root lock") = None;
+        set_test_root(None);
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -955,7 +958,7 @@ mod desktop_tests {
             std::env::temp_dir().join(format!("reyin-wp1205-settings-{}", std::process::id()));
         let dir = root.join("Reyin");
         std::fs::create_dir_all(&dir).expect("temp root");
-        *TEST_ROOT.lock().expect("test root lock") = Some(root.clone());
+        set_test_root(Some(root.clone()));
 
         use crate::printer_picker::FIELD;
         let old = format!("n|setup-old{FIELD}usb{FIELD}1{FIELD}generic-tspl-203");
@@ -1005,7 +1008,7 @@ mod desktop_tests {
         #[cfg(not(unix))]
         eprintln!("skipped: a POSIX read-only folder is needed");
 
-        *TEST_ROOT.lock().expect("test root lock") = None;
+        set_test_root(None);
         std::fs::remove_dir_all(&root).ok();
     }
 

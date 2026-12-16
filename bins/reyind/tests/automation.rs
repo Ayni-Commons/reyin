@@ -67,22 +67,15 @@ fn shipping_template() -> Value {
                "text": expr, "sizePt": 8, "weight": 400, "align": "left", "valign": "top", "fit": "clip"})
     };
     v["elements"] = json!([
-        text("order-line", 1000, "{{order_name}}"),
-        text("name-line", 7000, "{{recipient}}"),
-        text(
-            "addr-line",
-            13000,
-            "{{address1}} {{city}} {{postal_code}} {{country}}"
-        ),
+        text("sender-line", 1000, "{{sender}}"),
+        text("order-line", 7000, "{{order_no}}"),
+        text("name-line", 13000, "{{recipient}}"),
     ]);
     let var = |key: &str, required: bool| json!({"key": key, "kind": {"type": "text", "maxLen": 80}, "label": key, "required": required});
     v["variables"] = json!([
-        var("order_name", true),
+        var("sender", false),
+        var("order_no", true),
         var("recipient", false),
-        var("address1", false),
-        var("city", false),
-        var("postal_code", false),
-        var("country", false),
     ]);
     v["media"]["size"]["width"] = 50_000.into();
     v
@@ -546,6 +539,119 @@ fn status_of(resp: &[u8]) -> u16 {
 fn order_body() -> String {
     let v: Value = serde_json::from_str(ORDER).unwrap();
     serde_json::to_string(&v["payload"]).unwrap()
+}
+
+/// Every shipped example flow (its file text), read from the examples folder.
+fn shipped_examples() -> Vec<String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/reyin-flow/flows/examples");
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.to_string_lossy().ends_with(".reyinflow.json"))
+        .collect();
+    files.sort();
+    assert!(files.len() >= 2, "the shipped examples are missing");
+    files
+        .iter()
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect()
+}
+
+/// The built-in template the guide binds an example's template alias to. A new example with
+/// another alias fails here until its binding is chosen and documented.
+fn builtin_for(alias: &str) -> &'static str {
+    match alias {
+        "shipping-label" => "builtin:shipping-100x150",
+        "item-label" => "builtin:product-price",
+        other => panic!("no built-in template is chosen for the example alias {other:?}"),
+    }
+}
+
+/// Binds every template and printer alias the shipped examples require, as the guide does.
+fn bind_example_aliases(c: &mut Config) {
+    for text in shipped_examples() {
+        let flow: Value = serde_json::from_str(&text).unwrap();
+        for t in flow["requires"]["templates"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let alias = t["alias"].as_str().unwrap();
+            c.automation
+                .templates
+                .insert(alias.into(), builtin_for(alias).into());
+        }
+        for p in flow["requires"]["printers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let printer = c.automation.printers["label-printer"].clone();
+            c.automation
+                .printers
+                .insert(p["alias"].as_str().unwrap().into(), printer);
+        }
+    }
+}
+
+/// Every shipped example flow validates against the built-in template its guide binds its alias
+/// to (`shipping-label` to the 100x150 shipping label, `item-label` to the product price tag):
+/// a data or mapping key the template does not declare would be `unknown_template_variable`.
+#[tokio::test]
+async fn shipped_examples_validate_against_the_builtin_templates() {
+    let (_g, dir) = root();
+    let mut opts = Opts::default();
+    opts.tweak = Some(bind_example_aliases);
+    let r = rig_with(&dir, opts).await;
+    for text in shipped_examples() {
+        let v = r
+            .ok("flow.validate", json!({"flow": {"inline": text}}))
+            .await;
+        let id = serde_json::from_str::<Value>(&text).unwrap()["id"].clone();
+        assert_eq!(v["valid"], true, "{id}: {v}");
+        // The rig has no shop connection, so only connection findings may remain.
+        const CONNECTION: [&str; 2] = [
+            "destination_not_in_host_config",
+            "poll_source_not_configured",
+        ];
+        let other: Vec<_> = v["issues"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|i| !CONNECTION.contains(&i["code"].as_str().unwrap_or_default()))
+            .collect();
+        assert!(other.is_empty(), "{id}: {other:?}");
+    }
+    // The `price` number variable takes a JSON number and a plain dot decimal sent as text (shop
+    // APIs send prices as text), and refuses text that needs a locale to read.
+    let mut woo: Value = serde_json::from_str(
+        &shipped_examples()
+            .into_iter()
+            .find(|t| t.contains("woocommerce"))
+            .unwrap(),
+    )
+    .unwrap();
+    let cases = [
+        (json!(9.9), true),
+        (json!("9.90"), true),
+        (json!("10"), true),
+        (json!("-1.5"), true),
+        (json!("9,90"), false),
+        (json!("1,234.50"), false),
+        (json!("abc"), false),
+    ];
+    for (price, fits) in cases {
+        woo["steps"][0]["params"]["mapping"]["price"] = price.clone();
+        let v = r
+            .ok(
+                "flow.validate",
+                json!({"flow": {"inline": woo.to_string()}}),
+            )
+            .await;
+        let refused = v["issues"].to_string().contains("variable_kind_mismatch");
+        assert_eq!(!refused, fits, "price {price}: {v}");
+    }
+    r.shutdown().await;
 }
 
 fn example() -> Value {
@@ -4665,7 +4771,7 @@ fn batch_flow() -> Value {
             {"id": "b", "kind": "run_batch",
              "params": {"template": "shipping-label", "printer": "label-printer",
                         "rows": "trigger.payload.lines",
-                        "mapping": {"order_name": "{{ item.name }}"}}}
+                        "mapping": {"order_no": "{{ item.name }}"}}}
         ]
     })
 }
@@ -6217,7 +6323,7 @@ async fn put_with_unknown_variable_is_held_not_active() {
     narrow["variables"]
         .as_array_mut()
         .unwrap()
-        .retain(|v| v["key"] != "country");
+        .retain(|v| v["key"] != "recipient");
     write_json(&dir.join("tpl").join("shipping-label.json"), &narrow);
     let (a, d, svc, manager, _) = restarted(r, |_| {}).await;
     next["revision"] = 3.into();
@@ -6249,7 +6355,7 @@ async fn enable_refused_for_unknown_variable() {
     narrow["variables"]
         .as_array_mut()
         .unwrap()
-        .retain(|v| v["key"] != "country");
+        .retain(|v| v["key"] != "recipient");
     write_json(&dir.join("tpl").join("shipping-label.json"), &narrow);
     let (a, d, svc, manager, _) = restarted(r, |_| {}).await;
     let resp = d
@@ -6264,7 +6370,7 @@ async fn enable_refused_for_unknown_variable() {
         issue_paths(&resp),
         [(
             "unknown_template_variable".to_owned(),
-            "/steps/0/params/data/country".to_owned()
+            "/steps/0/params/data/recipient".to_owned()
         )]
     );
     a.shutdown().await;
@@ -6948,7 +7054,7 @@ fn media_flow(id: &str, alias: &str) -> Value {
         "limits": {"max_prints_per_run": 5},
         "steps": [{"id": "p", "kind": "print_label",
                    "params": {"template": alias, "printer": "label-printer", "copies": 1,
-                              "data": {"order_name": "A-1"}}}]
+                              "data": {"order_no": "A-1"}}}]
     })
 }
 
@@ -7477,8 +7583,7 @@ mod automation_reads {
         let mut f = cap_flow(id, 1);
         f["trigger"] = json!({"kind": "manual"});
         f["steps"][0]["params"]["data"] = json!({
-            "order_name": "#1", "recipient": "R", "address1": "A", "city": "C",
-            "postal_code": "1", "country": "XX"});
+            "sender": "S", "order_no": "#1", "recipient": "R"});
         f
     }
 

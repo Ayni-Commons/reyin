@@ -13,22 +13,19 @@
       "printer": "item-printer",
       "rows": [
         {
-          "n": 0,
-          "order": "SYN-5001",
-          "sku": "SYN-A",
-          "title": "Sample widget"
+          "price": "9.90",
+          "product": "Sample widget",
+          "sku": "SYN-A"
         },
         {
-          "n": 1,
-          "order": "SYN-5001",
-          "sku": "SYN-B",
-          "title": "Sample gadget"
+          "price": "14.50",
+          "product": "Sample gadget",
+          "sku": "SYN-B"
         },
         {
-          "n": 2,
-          "order": "SYN-5001",
-          "sku": "SYN-C",
-          "title": "Sample gizmo"
+          "price": "3.25",
+          "product": "Sample gizmo",
+          "sku": "SYN-C"
         }
       ],
       "template": "item-label"

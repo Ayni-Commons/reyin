@@ -26,8 +26,11 @@ use crate::backend::{
 };
 use crate::core::CONNECT_TIMEOUT;
 
-/// How long `connect` scans for a device that is not in the OS cache.
+/// How long `connect` scans for a device that is not in the OS cache. The scan ends as soon
+/// as the device is seen; a slower printer is looked for again by the transport core.
 const CONNECT_SCAN_TIME: Duration = Duration::from_secs(5);
+/// How often that scan checks whether the device has been seen.
+const CONNECT_SCAN_POLL: Duration = Duration::from_millis(250);
 
 /// How many platform ids the watch stream remembers for deduplication. Bounds memory
 /// against privacy-rotating MAC addresses; the oldest id is evicted past the cap.
@@ -78,20 +81,26 @@ impl BtleplugBackend {
                 return Ok(peripheral);
             }
         }
-        // Not cached: scan briefly, then retry the cache.
+        // Not cached: scan until it is seen, for at most CONNECT_SCAN_TIME.
         adapter
             .start_scan(ScanFilter::default())
             .await
             .map_err(map_error)?;
-        tokio::time::sleep(CONNECT_SCAN_TIME).await;
+        let deadline = tokio::time::Instant::now() + CONNECT_SCAN_TIME;
+        let found = loop {
+            let found = adapter
+                .peripherals()
+                .await
+                .map_err(map_error)?
+                .into_iter()
+                .find(|peripheral| peripheral.id().to_string() == id);
+            if found.is_some() || tokio::time::Instant::now() >= deadline {
+                break found;
+            }
+            tokio::time::sleep(CONNECT_SCAN_POLL).await;
+        };
         let _ = adapter.stop_scan().await;
-        adapter
-            .peripherals()
-            .await
-            .map_err(map_error)?
-            .into_iter()
-            .find(|peripheral| peripheral.id().to_string() == id)
-            .ok_or(TransportError::Gone)
+        found.ok_or(TransportError::Gone)
     }
 }
 
@@ -105,8 +114,12 @@ fn not_found(message: String) -> TransportError {
     TransportError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, message))
 }
 
+/// The transport error for a btleplug error. CoreBluetooth reports every failed GATT
+/// operation as a runtime error and BlueZ as "other": those are link failures, retryable like a
+/// broken pipe, never an internal error of Reyin (which would fail the job for good).
 fn map_error(error: btleplug::Error) -> TransportError {
     match error {
+        btleplug::Error::RuntimeError(message) => TransportError::Pipe(message),
         btleplug::Error::PermissionDenied | btleplug::Error::NoAdapterAvailable => {
             TransportError::Permission(PermissionKind::Bluetooth)
         }
@@ -121,6 +134,17 @@ fn map_error(error: btleplug::Error) -> TransportError {
             TransportError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
         }
         other => TransportError::Io(std::io::Error::other(other.to_string())),
+    }
+}
+
+/// The transport error for a failed connect. CoreBluetooth answers a connect the printer did
+/// not complete ("Connection failed", "the peripheral disconnected", "no longer available") with
+/// a runtime error, and BlueZ with "other": the printer is not there now, so it is looked for
+/// and tried again rather than reported as an internal error.
+fn connect_error(error: btleplug::Error) -> TransportError {
+    match error {
+        btleplug::Error::RuntimeError(_) | btleplug::Error::Other(_) => TransportError::Gone,
+        other => map_error(other),
     }
 }
 
@@ -174,7 +198,7 @@ impl BleBackend for BtleplugBackend {
         peripheral
             .connect_with_timeout(CONNECT_TIMEOUT)
             .await
-            .map_err(map_error)?;
+            .map_err(connect_error)?;
         Ok(Arc::new(BtleplugConnection {
             peripheral,
             adapter: adapter.clone(),
@@ -490,5 +514,45 @@ mod tests {
         assert!(!seen.iter().any(|known| known == "id-0"));
         assert!(seen.iter().any(|known| known == "id-1"));
         assert!(seen.iter().any(|known| known == "id-new"));
+    }
+
+    /// CoreBluetooth reports a connect the printer did not complete as a runtime error.
+    /// It was mapped to `Io`, which the core turns into a non-retryable `E_INTERNAL` that fails
+    /// the print. A failed connect is now a printer that is not there (looked for, retried), and
+    /// any other runtime error a retryable link failure.
+    #[test]
+    fn link_failures_are_retryable_never_internal() {
+        use reyin_model::error::{Error, ErrorCode};
+        let cases = [
+            (
+                connect_error(btleplug::Error::RuntimeError("Connection failed".into())),
+                ErrorCode::ETransportGone,
+            ),
+            (
+                connect_error(btleplug::Error::Other(
+                    "le-connection-abort-by-local".into(),
+                )),
+                ErrorCode::ETransportGone,
+            ),
+            (
+                connect_error(btleplug::Error::TimedOut(CONNECT_TIMEOUT)),
+                ErrorCode::ETransportTimeout,
+            ),
+            (
+                map_error(btleplug::Error::RuntimeError(
+                    "Peripheral no longer available".into(),
+                )),
+                ErrorCode::ETransportPipe,
+            ),
+        ];
+        for (transport, code) in cases {
+            let error = Error::from(transport);
+            assert_eq!(error.code, code, "{error}");
+            assert!(error.retryable, "{error}");
+        }
+        assert_eq!(
+            Error::from(connect_error(btleplug::Error::PermissionDenied)).code,
+            ErrorCode::EPermissionRequired
+        );
     }
 }

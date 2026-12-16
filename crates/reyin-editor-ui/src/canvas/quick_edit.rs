@@ -78,13 +78,31 @@ pub(super) fn QuickEditor(
         }
     } else {
         match element {
-            LabelElement::Text(_) => rsx! {
-                button { r#type: "button", onclick: move |_| {
-                    if target.index(false).is_ok() {
-                        *super::TEXT_EDIT.write() = Some(target.id.clone());
+            LabelElement::Text(text) => {
+                // A text that is just a variable is edited through its value; words
+                // around a variable stay typeable, with the value one click away.
+                let ed = editor.read();
+                let alone = crate::variables::values_of_text(&ed, &text.text);
+                let shown = crate::variables::values_in_text(&ed, &text.text);
+                let value_key = shown.first().cloned();
+                let value_target = target.clone();
+                rsx! {
+                    if alone.is_empty() {
+                        button { r#type: "button", onclick: move |_| {
+                            if target.index(false).is_ok() {
+                                *super::TEXT_EDIT.write() = Some(target.id.clone());
+                            }
+                        }, "Edit text" }
                     }
-                }, "Edit text" }
-            },
+                    if let Some(key) = value_key {
+                        button { r#type: "button", onclick: move |_| {
+                            if value_target.index(false).is_ok() {
+                                crate::variables::show_value(&key);
+                            }
+                        }, "Change the value" }
+                    }
+                }
+            }
             LabelElement::Barcode(barcode) => rsx! {
                 ValueField { id: "quick-code-data", label: "Barcode data", value: barcode.data,
                     on_commit: move |value: String| target.change(true, |props| {
@@ -359,6 +377,49 @@ fn TableTools(
                         variable_revision += 1;
                     }
                 }, "Insert" }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the quick tools of the text `id` say, on the real label of the canvas tests.
+    fn tools(id: &str) -> String {
+        #[component]
+        fn App(id: String) -> Element {
+            let editor = use_signal(super::super::tests::variable_texts_editor);
+            let index = editor
+                .read()
+                .document()
+                .elements
+                .iter()
+                .position(|e| e.common().id == id)
+                .expect("the element");
+            rsx! { QuickEditor { editor, index, printer_dpi: None, zoom: 1.0 } }
+        }
+        let mut dom = VirtualDom::new_with_props(App, AppProps { id: id.into() });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
+    #[test]
+    fn a_lone_variable_offers_its_value_and_words_offer_both() {
+        let lone = tools("lone");
+        assert!(lone.contains("Change the value"), "{lone}");
+        assert!(!lone.contains("Edit text"), "{lone}");
+        let words = tools("words");
+        assert!(
+            words.contains("Change the value") && words.contains("Edit text"),
+            "{words}"
+        );
+        for id in ["plain", "secret", "undeclared"] {
+            let html = tools(id);
+            assert!(
+                html.contains("Edit text") && !html.contains("Change the value"),
+                "{id}: {html}"
+            );
         }
     }
 }

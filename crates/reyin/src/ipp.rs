@@ -24,8 +24,10 @@ pub use reyin_ipp::server::{
 
 const UUID_NAMESPACE: &str = "6f1b2d3e-6a4c-5b8e-9d2f-7a1c3e5b9d40";
 
-/// The document formats this build can actually process.
-fn queue_formats() -> Vec<String> {
+/// The document formats this manager can actually process. PDF is listed (and
+/// is the default format) only when the host turned PDF input on (SE-AR1);
+/// otherwise IPP clients see raster formats only and send PWG or URF.
+fn queue_formats(pdf_input: bool) -> Vec<String> {
     let mut formats: Vec<String> = Vec::new();
     if cfg!(feature = "formats") {
         formats.extend(
@@ -34,7 +36,7 @@ fn queue_formats() -> Vec<String> {
                 .map(str::to_string),
         );
     }
-    if cfg!(feature = "pdf") {
+    if cfg!(feature = "pdf") && pdf_input {
         formats.insert(0, "application/pdf".to_string());
     }
     formats
@@ -43,7 +45,7 @@ fn queue_formats() -> Vec<String> {
 /// Serve every printer known to the manager as an IPP queue.
 pub async fn serve(manager: Manager, config: IppConfig) -> Result<IppServer, IppServerError> {
     let runtime = tokio::runtime::Handle::current();
-    let formats = queue_formats();
+    let formats = queue_formats(manager.pdf_input());
     let printers = manager.printers().await;
     let mut specs = Vec::new();
     let mut sinks: BTreeMap<String, Arc<dyn JobSink>> = BTreeMap::new();
@@ -825,14 +827,13 @@ mod tests {
     }
 
     #[test]
-    fn formats_follow_the_build_features() {
-        let formats = queue_formats();
-        assert!(!formats.is_empty());
-        assert_eq!(
-            formats.contains(&"application/pdf".to_string()),
-            cfg!(feature = "pdf")
-        );
-        assert!(formats.contains(&"image/png".to_string()));
+    fn formats_follow_the_build_features_and_the_pdf_input_setting() {
+        let pdf = "application/pdf".to_string();
+        let off = queue_formats(false);
+        assert!(!off.contains(&pdf));
+        assert!(off.contains(&"image/png".to_string()));
+        let on = queue_formats(true);
+        assert_eq!(on.first() == Some(&pdf), cfg!(feature = "pdf"));
     }
 
     #[test]

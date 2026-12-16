@@ -22,24 +22,26 @@ pdfium = ["reyin-pdf/pdfium"]
 [dependencies]
 ed25519-dalek = "3"
 url = "2"
-reyin-channel = { path = "../../crates/reyin-channel", version = "0.1.0-alpha.2" }
-reyin-connect = { path = "../../crates/reyin-connect", version = "0.1.0-alpha.2" }
-reyin = { path = "../../crates/reyin", version = "0.1.0-alpha.2", features = ["ipp-server", "sync", "hub", "blocking", "sim", "flow", "hooks"] }
-reyin-batch = { path = "../../crates/reyin-batch", version = "0.1.0-alpha.2", features = ["core"] }
-reyin-data = { path = "../../crates/reyin-data", version = "0.1.0-alpha.2", default-features = false, features = ["csv", "json", "fs"] }
+reyin-channel = { path = "../../crates/reyin-channel", version = "0.1.0-alpha.3" }
+reyin-connect = { path = "../../crates/reyin-connect", version = "0.1.0-alpha.3" }
+# `control-client` brings `reyin::control::keychain`: the keychain item's names and the macOS
+# login keychain the token store writes (T142); the tests also drive the client.
+reyin = { path = "../../crates/reyin", version = "0.1.0-alpha.3", features = ["ipp-server", "sync", "hub", "blocking", "sim", "flow", "hooks", "bluetooth-check", "control-client"] }
+reyin-batch = { path = "../../crates/reyin-batch", version = "0.1.0-alpha.3", features = ["core"] }
+reyin-data = { path = "../../crates/reyin-data", version = "0.1.0-alpha.3", default-features = false, features = ["csv", "json", "fs"] }
 time = "0.3"
-reyin-core = { path = "../../crates/reyin-core", version = "0.1.0-alpha.2", default-features = false }
+reyin-core = { path = "../../crates/reyin-core", version = "0.1.0-alpha.3", default-features = false }
 reyin-model = { workspace = true }
-reyin-driver-zpl = { path = "../../crates/reyin-driver-zpl", version = "0.1.0-alpha.2" }
-reyin-pdf = { path = "../../crates/reyin-pdf", version = "0.1.0-alpha.2", default-features = false, features = ["worker", "hayro"] }
+reyin-driver-zpl = { path = "../../crates/reyin-driver-zpl", version = "0.1.0-alpha.3" }
+reyin-pdf = { path = "../../crates/reyin-pdf", version = "0.1.0-alpha.3", default-features = false, features = ["worker", "hayro"] }
 clap = "4"
 getrandom = "0.3"
 rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
 sha2 = "0.10"
 zeroize = "1"
 ipnet = "2"
-reyin-flow = { path = "../../crates/reyin-flow", version = "0.1.0-alpha.2" }
-reyin-hooks = { path = "../../crates/reyin-hooks", version = "0.1.0-alpha.2" }
+reyin-flow = { path = "../../crates/reyin-flow", version = "0.1.0-alpha.3" }
+reyin-hooks = { path = "../../crates/reyin-hooks", version = "0.1.0-alpha.3" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "signal", "time"] }
@@ -48,9 +50,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 [dev-dependencies]
-# The facade control client is under test against the daemon here (a dev-dependency feature only,
-# so the shipped reyind does not change).
-reyin = { path = "../../crates/reyin", features = ["control-client"] }
 reyin-hooks = { path = "../../crates/reyin-hooks", features = ["test-support"] }
 base64 = "0.22"
 # The daemon-level poll tests run a TLS server that stands in for the platform (the same

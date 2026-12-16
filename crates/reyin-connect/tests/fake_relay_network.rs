@@ -127,7 +127,7 @@ async fn fake_relay_runs_operations_and_prints_through_the_simulator() {
             &[],
         );
         welcome.nonce_c = nonce_c;
-        let welcome_signature = welcome.sign(&server_fixture.signing);
+        let welcome_signature = welcome.sign(&server_fixture.signing).unwrap();
         let key = key_id(&server_fixture.signing.verifying_key().to_bytes());
         send_frame(
             &mut socket,
@@ -174,7 +174,7 @@ async fn fake_relay_runs_operations_and_prints_through_the_simulator() {
             signature: [0u8; 64],
         };
         let mut ticket = ticket;
-        ticket.signature = ticket.signature(&server_fixture.signing);
+        ticket.signature = ticket.signature(&server_fixture.signing).unwrap();
         send_frame(&mut socket, reyin_connect::wire::message_frame(&ticket)).await;
 
         // 4. ping is answered with pong.
@@ -200,7 +200,7 @@ async fn fake_relay_runs_operations_and_prints_through_the_simulator() {
             2,
             NOW,
         );
-        query.signature = query.signature(&server_fixture.signing);
+        query.signature = query.signature(&server_fixture.signing).unwrap();
         send_frame(&mut socket, reyin_connect::wire::message_frame(&query)).await;
         let (kind, status) = read_frame(&mut socket).await;
         assert_eq!(kind, "status");
@@ -233,7 +233,7 @@ async fn fake_relay_runs_operations_and_prints_through_the_simulator() {
             3,
             NOW,
         );
-        settings.signature = settings.signature(&server_fixture.signing);
+        settings.signature = settings.signature(&server_fixture.signing).unwrap();
         send_frame(&mut socket, reyin_connect::wire::message_frame(&settings)).await;
         let (kind, status) = read_frame(&mut socket).await;
         assert_eq!(kind, "status");
@@ -250,7 +250,7 @@ async fn fake_relay_runs_operations_and_prints_through_the_simulator() {
             4,
             NOW,
         );
-        policy.signature = policy.signature(&server_fixture.signing);
+        policy.signature = policy.signature(&server_fixture.signing).unwrap();
         send_frame(&mut socket, reyin_connect::wire::message_frame(&policy)).await;
         let (crl, crl_signature) = server_fixture.signed_crl(2, NOW + 5, NOW + 3_600, &[]);
         let mut crl_push = server_fixture.envelope(
@@ -265,7 +265,7 @@ async fn fake_relay_runs_operations_and_prints_through_the_simulator() {
             5,
             NOW,
         );
-        crl_push.signature = crl_push.signature(&server_fixture.signing);
+        crl_push.signature = crl_push.signature(&server_fixture.signing).unwrap();
         send_frame(&mut socket, reyin_connect::wire::message_frame(&crl_push)).await;
 
         // 8. native, end-to-end and raster jobs.
@@ -278,7 +278,7 @@ async fn fake_relay_runs_operations_and_prints_through_the_simulator() {
             vec![(Value::Text("language".into()), Value::Text("zpl".into()))],
         );
         let mut native_offer = server_fixture.envelope("job.offer", native, 6, NOW);
-        native_offer.signature = native_offer.signature(&server_fixture.signing);
+        native_offer.signature = native_offer.signature(&server_fixture.signing).unwrap();
         send_frame(
             &mut socket,
             reyin_connect::wire::message_frame(&native_offer),
@@ -319,7 +319,7 @@ async fn fake_relay_runs_operations_and_prints_through_the_simulator() {
             (Value::Text("e2e".into()), e2e_job.value()),
         ]);
         let mut e2e_offer = server_fixture.envelope("job.offer", e2e_body, 7, NOW);
-        e2e_offer.signature = e2e_offer.signature(&server_fixture.signing);
+        e2e_offer.signature = e2e_offer.signature(&server_fixture.signing).unwrap();
         send_frame(&mut socket, reyin_connect::wire::message_frame(&e2e_offer)).await;
         let (kind, accept) = read_frame(&mut socket).await;
         assert_eq!(kind, "job.accept");
@@ -337,7 +337,7 @@ async fn fake_relay_runs_operations_and_prints_through_the_simulator() {
             Vec::new(),
         );
         let mut raster_offer = server_fixture.envelope("job.offer", raster, 8, NOW);
-        raster_offer.signature = raster_offer.signature(&server_fixture.signing);
+        raster_offer.signature = raster_offer.signature(&server_fixture.signing).unwrap();
         send_frame(
             &mut socket,
             reyin_connect::wire::message_frame(&raster_offer),
@@ -360,7 +360,7 @@ async fn fake_relay_runs_operations_and_prints_through_the_simulator() {
             9,
             NOW,
         );
-        cancel.signature = cancel.signature(&server_fixture.signing);
+        cancel.signature = cancel.signature(&server_fixture.signing).unwrap();
         send_frame(&mut socket, reyin_connect::wire::message_frame(&cancel)).await;
         let (kind, update) = read_frame(&mut socket).await;
         assert_eq!(kind, "job.update");

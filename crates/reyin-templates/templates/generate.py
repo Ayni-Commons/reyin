@@ -2,7 +2,7 @@
 """Generates the built-in .rytemplate files and their sample records (CC0-1.0).
 
 The outputs are plain JSON committed to git; this script is a maintainer convenience
-for keeping the fourteen templates consistent. Run from the crate root:
+for keeping the built-in templates consistent. Run from the crate root:
     python3 templates/generate.py
 """
 import json
@@ -58,8 +58,8 @@ def common(eid, x, y, w, h, print_if=None):
 
 
 def text(eid, x, y, w, h, body, size=10, weight=400, align="left", valign="top",
-         fit="none", print_if=None):
-    return {
+         fit="none", print_if=None, font=None, italic=False):
+    el = {
         "type": "text",
         **common(eid, x, y, w, h, print_if),
         "text": body,
@@ -69,6 +69,34 @@ def text(eid, x, y, w, h, body, size=10, weight=400, align="left", valign="top",
         "valign": valign,
         "fit": fit,
     }
+    if font:
+        el["font"] = font
+    if italic:
+        el["italic"] = True
+    return el
+
+
+def rule(eid, x, y, w, thickness=0.2):
+    """A horizontal rule; its frame is one thickness tall so it stays inside the margins."""
+    return {
+        "type": "line",
+        **common(eid, x, y, w, thickness),
+        "x2": um(w),
+        "y2": 0,
+        "thicknessUm": um(thickness),
+    }
+
+
+def secret_var(key, label, required=False):
+    return {"key": key, "kind": {"type": "secret"}, "label": label, "required": required}
+
+
+def printed_var():
+    return {"key": "printed", "kind": {"type": "date", "rule": "today"},
+            "label": "Date printed", "required": False}
+
+
+MONO = "Noto Sans Mono"
 
 
 def barcode(eid, x, y, w, h, data, symbology="code128", module=0.4, hr="below"):
@@ -346,7 +374,7 @@ add(
         text_var("product", "Product", max_len=60, required=True),
         text_var("net_weight", "Net quantity", max_len=20, required=True),
         text_var("ingredients", "Ingredients", multiline=True, max_len=300, required=True),
-        text_var("allergens", "Allergens (Reg. 1169/2011 Annex II)", max_len=120),
+        text_var("allergens", "Allergens", max_len=120),
         text_var("lot", "Lot", max_len=20, required=True),
         {"key": "best_before", "kind": {"type": "date"}, "label": "Best before",
          "required": True},
@@ -489,6 +517,184 @@ add(
         "attendee": "Jane Doe",
         "company": "Reyin",
         "role": "Speaker",
+    },
+)
+
+
+# ------------------------------------------- password templates (50x80, 50x30, 40x30)
+# Every secret is a Secret variable, so none is saved in the file. The sample records hold
+# only field names as placeholders, never sample passwords, codes or emails. All content sits
+# inside the 2 mm margins; a test in reyin-editor-ui checks every built-in template.
+
+add(
+    "recovery-codes-50x80", 50, 80,
+    [
+        text_var("service", "Service", max_len=40, required=True),
+        text_var("account", "Account (name or email)", max_len=60),
+        secret_var("code_1", "Code group 1", required=True),
+        secret_var("code_2", "Code group 2"),
+        secret_var("code_3", "Code group 3"),
+        secret_var("code_4", "Code group 4"),
+        printed_var(),
+    ],
+    [
+        text("service-line", 2.5, 2.5, 45, 6.5, "{{service}}", size=14, weight=700, fit="shrink"),
+        text("subtitle-line", 2.5, 9.3, 45, 4, "Two-step recovery codes", size=8, italic=True),
+        rule("title-rule", 2.5, 14.3, 45),
+        text("account-line", 2.5, 16.3, 45, 4.5, "{{account}}", size=8, fit="shrink"),
+        text("code-1", 2.5, 24, 45, 8, "{{code_1}}", size=16, weight=700, font=MONO,
+             align="center", fit="shrink"),
+        text("code-2", 2.5, 34, 45, 8, "{{code_2}}", size=16, weight=700, font=MONO,
+             align="center", fit="shrink"),
+        text("code-3", 2.5, 44, 45, 8, "{{code_3}}", size=16, weight=700, font=MONO,
+             align="center", fit="shrink"),
+        text("code-4", 2.5, 54, 45, 8, "{{code_4}}", size=16, weight=700, font=MONO,
+             align="center", fit="shrink"),
+        text("keep-line", 2.5, 65, 45, 4, "Keep this card somewhere safe.", size=7, italic=True,
+             align="center"),
+        text("printed-line", 2.5, 72.5, 45, 4, "Printed {{date printed \"yyyy-MM-dd\"}}", size=7.5),
+    ],
+    {
+        "service": "Service name",
+        "account": "Account name or email",
+        "code_1": "XXXX DDDD",
+        "code_2": "XXXX DDDD",
+        "code_3": "XXXX DDDD",
+        "code_4": "XXXX DDDD",
+    },
+)
+
+add(
+    "recovery-codes-50x30", 50, 30,
+    [
+        text_var("service", "Service", max_len=40, required=True),
+        secret_var("code_1", "Code group 1", required=True),
+        secret_var("code_2", "Code group 2"),
+    ],
+    [
+        text("service-line", 2.5, 2.4, 45, 5.2, "{{service}}", size=10, weight=700, fit="shrink"),
+        text("subtitle-line", 2.5, 7.8, 45, 3.4, "Two-step recovery codes", size=6.5, italic=True),
+        rule("title-rule", 2.5, 11.8, 45),
+        text("code-1", 2.5, 13.4, 45, 6.2, "{{code_1}}", size=13, weight=700, font=MONO,
+             align="center", fit="shrink"),
+        text("code-2", 2.5, 20, 45, 6.2, "{{code_2}}", size=13, weight=700, font=MONO,
+             align="center", fit="shrink"),
+    ],
+    {
+        "service": "Service name",
+        "code_1": "XXXX DDDD",
+        "code_2": "XXXX DDDD",
+    },
+)
+
+add(
+    "wifi-card-50x80", 50, 80,
+    [
+        text_var("network", "Network name (SSID)", max_len=32, required=True),
+        {"key": "security", "kind": {"type": "choice", "options": ["wep", "wpa", "nopass"]},
+         "label": "Security", "required": False, "default": "wpa"},
+        secret_var("wifi_key", "Wi-Fi password"),
+    ],
+    [
+        text("kind-line", 2.5, 2.5, 45, 3.6, "Wi-Fi network", size=7, italic=True),
+        text("ssid-line", 2.5, 6.3, 45, 7, "{{network}}", size=14, weight=700, fit="shrink"),
+        rule("title-rule", 2.5, 14.6, 45),
+        text("password-label", 2.5, 16.6, 45, 3.6, "Password", size=7, italic=True),
+        text("password-line", 2.5, 20.2, 45, 6,
+             "{{wifi_key}}{{#unless wifi_key}}Open network{{/unless}}",
+             size=11, weight=700, font=MONO, fit="shrink"),
+        qr("wifi-qr", 6, 29, 38, {
+            "format": "wifi",
+            "ssid": "{{network}}",
+            "security": "{{security}}",
+            "password": "{{wifi_key}}",
+            "hidden": False,
+        }, min_module=0.4),
+        text("scan-line", 2.5, 69, 45, 4.5, "Scan to join", size=9, align="center"),
+    ],
+    {
+        "network": "Network name",
+        "security": "wpa",
+        "wifi_key": "Wi-Fi password",
+    },
+)
+
+add(
+    "router-admin-50x30", 50, 30,
+    [
+        text_var("device", "Device", max_len=40, required=True),
+        text_var("address", "Admin address", max_len=60),
+        text_var("username", "Admin user name", max_len=40),
+        secret_var("admin_key", "Admin password", required=True),
+        text_var("notes", "Notes", max_len=60),
+    ],
+    [
+        text("device-line", 2.5, 2.4, 45, 4.8, "{{device}}", size=9, weight=700, fit="shrink"),
+        rule("title-rule", 2.5, 7.9, 45),
+        text("address-line", 2.5, 9.2, 45, 3.8, "Address: {{address}}", size=7.5, fit="shrink"),
+        text("user-line", 2.5, 13.2, 45, 3.8, "User: {{username}}", size=7.5, fit="shrink"),
+        text("password-line", 2.5, 17.4, 45, 4.6, "Password: {{admin_key}}", size=8.5, weight=700,
+             font=MONO, fit="shrink"),
+        text("notes-line", 2.5, 22.6, 45, 3.6, "{{default notes \"\"}}", size=6.5, italic=True,
+             print_if="notes", fit="shrink"),
+    ],
+    {
+        "device": "Router or device name",
+        "address": "Admin address",
+        "username": "Admin user name",
+        "admin_key": "Admin password",
+    },
+)
+
+add(
+    "shared-account-40x30", 40, 30,
+    [
+        text_var("service", "Account or service", max_len=40, required=True),
+        text_var("username", "User name", max_len=40),
+        secret_var("shared_key", "Password", required=True),
+        text_var("owner", "Who looks after it", max_len=30),
+    ],
+    [
+        text("service-line", 2.5, 2.4, 35, 4.8, "{{service}}", size=9, weight=700, fit="shrink"),
+        rule("title-rule", 2.5, 7.9, 35),
+        text("user-line", 2.5, 9.2, 35, 3.6, "User: {{username}}", size=7, fit="shrink"),
+        text("password-label", 2.5, 13, 35, 3.2, "Password", size=6.5, italic=True),
+        text("password-line", 2.5, 16.2, 35, 4.8, "{{shared_key}}", size=9, weight=700,
+             font=MONO, fit="shrink"),
+        text("owner-line", 2.5, 22, 35, 3.4, "Kept by {{owner}}", size=6.5, italic=True,
+             print_if="owner", fit="shrink"),
+    ],
+    {
+        "service": "Account or service",
+        "username": "User name",
+        "shared_key": "Shared password",
+        "owner": "Name",
+    },
+)
+
+add(
+    "key-reference-40x30", 40, 30,
+    [
+        text_var("key_name", "Key name", max_len=40, required=True),
+        text_var("key_type", "Type (SSH, API token, ...)", max_len=30),
+        text_var("stored_in", "Where the key is kept", max_len=40),
+        text_var("fingerprint", "Fingerprint or key ID", max_len=60),
+    ],
+    [
+        text("heading-line", 2.5, 2.2, 35, 3.4, "KEY REFERENCE", size=6.5, weight=700),
+        text("name-line", 2.5, 5.8, 35, 4.6, "{{key_name}}", size=9, weight=700, fit="shrink"),
+        rule("title-rule", 2.5, 10.9, 35),
+        text("type-line", 2.5, 11.9, 35, 3.4, "Type: {{key_type}}", size=7, fit="shrink"),
+        text("stored-line", 2.5, 15.5, 35, 3.4, "Kept in: {{stored_in}}", size=7, fit="shrink"),
+        # Two lines of 6.5 pt mono hold a 50-character fingerprint (a test renders one).
+        text("fingerprint-line", 2.5, 19.3, 35, 6.9, "{{fingerprint}}", size=6.5, font=MONO,
+             fit="wrap"),
+    ],
+    {
+        "key_name": "Key name",
+        "key_type": "Type of key",
+        "stored_in": "Where it is kept",
+        "fingerprint": "Fingerprint or key ID",
     },
 )
 

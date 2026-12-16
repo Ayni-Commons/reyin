@@ -45,6 +45,15 @@ pub(crate) fn command() -> Command {
                 .global(true),
         )
         .arg(
+            Arg::new("pdf-input")
+                .long("pdf-input")
+                .help(
+                    "Accept PDF files (off by default: PDF is parsed with no sandbox, known issue AR-1)",
+                )
+                .action(ArgAction::SetTrue)
+                .global(true),
+        )
+        .arg(
             Arg::new("sim-fault")
                 .long("sim-fault")
                 .value_name("SPEC")

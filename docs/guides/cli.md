@@ -1,8 +1,9 @@
 # CLI guide: the reyin command
 
 The binary is named reyin (crate reyin-cli). It is a scriptable tool for discovery,
-printing, jobs, settings and a foreground IPP server. The commands below are the
-ones that exist today.
+printing, jobs, settings, label rendering, QR codes, profiles and a foreground IPP
+server. The commands below are the ones in `reyin --help` for `0.1.0-alpha.3`. To
+install it, see [getting-started](getting-started.md#install-the-command-line-tool).
 
 ## Global options
 
@@ -20,9 +21,38 @@ with no printers.
 
 ### discover
 
-    reyin discover [--timeout DURATION]
+    reyin discover [--transport KIND] [--timeout SECS]
 
-Lists discovered printers. --timeout accepts a duration such as 10s.
+Lists discovered printers. --transport limits the search to usb, bt, ble, tcp, sim
+or all. On macOS, a search that includes Bluetooth needs the Bluetooth permission of the
+app that started reyin (see [getting-started](getting-started.md#using-a-real-printer)).
+macOS ends a program that uses Bluetooth without that permission, so reyin first checks it in
+a short child process. If Bluetooth is off, not allowed or does not answer (up to 30 seconds),
+a search over all transports prints one line on stderr (`reyin: Bluetooth skipped: ...`) and
+goes on with USB and TCP; `--transport ble` or `--transport bt` alone exits 5 with the reason.
+The check runs once per command, only for commands that discover or open devices (`discover`,
+`status`, `print`, `jobs`, `job`, `settings`, `calibrate`, `identify`, `batch`, `serve`, `setup inspect`), and
+only when Bluetooth is among the transports asked for; it costs a short extra process start
+(a fraction of a second when Bluetooth answers, up to 30 seconds when the permission question is
+waiting for an answer). `add`, `forget` and `--transport usb|tcp|sim` skip it.
+
+### add and forget
+
+    reyin add --transport KIND --address ADDR --profile PROFILE
+    reyin forget PRINTER
+
+add registers a printer you already know, for example `--transport tcp --address
+10.0.0.5:9100 --profile zebra-zd421-203`. forget removes a printer and its queued jobs.
+
+### setup
+
+    reyin setup inspect [--transport KIND] [--timeout TIME]
+    reyin setup list
+    reyin setup apply --transport KIND --address ADDRESS --profile PROFILE_ID
+
+inspect finds printers and ranks the profiles that may fit each one, without printing.
+list shows the registered printers. apply registers one by the exact address that
+inspect printed.
 
 ### status
 
@@ -41,8 +71,9 @@ allow-list of print-content commands and refuses the whole file, with the error 
 refused: <kind> at byte <offset>", when anything is not on it (copies, stored formats and
 files, settings, network and status requests are not). --wait blocks until the job completes or pauses. When more
 than one printer matches and no --printer is given, the command exits 2 instead of
-choosing the first device. Options not available yet include label-mode, dither, scaling
-and CSV data merge.
+choosing the first device. Other options: --label-mode, --dither, --scaling, --hold
+(queue the job held; release it with `job release`) and --data CSV, which prints one label
+per row for a .rylabel document.
 
 ### jobs and job
 
@@ -57,10 +88,10 @@ jobs lists non-terminal jobs by default; --all includes completed/cancelled jobs
 
 ### settings
 
-    reyin settings PRINTER [--darkness PCT] [--speed IPS] [--tear-offset DOTS]
+    reyin settings PRINTER [--darkness PCT] [--speed IPS] [--tear-offset MM]
+                           [--tracking gap|mark|continuous] [--media MEDIA]
 
 With no setter flags it prints the current settings; with flags it applies them.
-Tracking mode (gap/mark/continuous) is not available yet.
 
 ### calibrate and identify
 
@@ -74,9 +105,79 @@ where the driver supports it.
 
     reyin serve [--bind ADDR]
 
-Runs a foreground IPP server using the current manager. --hub is not available yet.
+Runs a foreground IPP server using the current manager (default address
+127.0.0.1:8631). --hub also serves the sync hub; see [services](services.md).
+
+### render
+
+    reyin render FILE.rylabel --out OUT.png [--data CSV] [--printer ID]
+                 [--dpi N] [--width W] [--length L] [--now RFC3339]
+
+Draws a label document to a PNG. With --data, each row makes one picture; the later
+ones are named OUT-0002.png, OUT-0003.png and so on. --width and --length take values
+such as 4in or 100mm.
+
+A column that fills a number variable takes a dot decimal such as 1.50, a whole number
+such as -2, or an exponent such as 1e3, with no thousands separators and no leading zeros
+(007 is refused); a whole number must fit 64 bits (at most 9223372036854775807). An empty
+cell leaves the variable to its default; spaces around a value are ignored, and a cell of only
+spaces is refused. A comma decimal
+(1,50) is refused with the variable, the row, the value and this accepted form, because
+--data has no locale to say whether a comma is a decimal or a thousands mark. `reyin batch`
+takes a locale in its mapping file for such files. `reyin print --data` reads numbers the same way.
+
+### qr
+
+    reyin qr FORMAT [KEY=VALUE...] [--size 25mm] [--dpi N] [--ecc L|M|Q|H]
+                    [--out FILE.svg|FILE.png] [--check]
+
+Builds a QR code. FORMAT is one of url, text, wifi, vcard, mecard, email, phone, sms,
+whatsapp, geo, event, pix, epc, crypto, app-store, gs1-digital-link or raw. --check
+verifies that the symbol reads back, including a one-dot growth in printing. A format
+with a missing field refuses and names it (wifi needs `security`).
+
+### template
+
+    reyin template list
+    reyin template show builtin:ID
+    reyin template new --from builtin:ID|FILE.rylabel [--out FILE]
+
+list shows the built-in templates, show prints one as JSON and new writes a new label
+document (to stdout without --out).
+
+### profile
+
+    reyin profile list [--media]
+    reyin profile show PROFILE_ID [--media]
+    reyin profile validate PATH...
+    reyin profile import FILE
+    reyin profile export PROFILE_ID [--media] [--out FILE]
+
+Device profiles (and, with --media, media profiles): list, show as JSON, check a file or
+folder without loading it, copy a checked file into the data directory, and write one
+out in an importable form.
+
+### sim
+
+    reyin sim --emulator KIND --listen ADDR
+
+Runs a standalone simulated printer on a TCP address, for example `--emulator zpl
+--listen 127.0.0.1:9100`. KIND is zpl, tspl, escpos, brother-ql, brother-pt, dymo-lw4,
+niimbot, cpcl, catprinter or epl.
+
+### daemon (a running reyind)
+
+    reyin daemon status | printers
+    reyin daemon add --transport KIND --address ADDR --profile PROFILE
+    reyin daemon forget PRINTER
+    reyin daemon share PRINTER on|off
+
+Talks to `reyind` over its control socket (`--data-dir` picks the daemon). With no daemon
+running it exits 5 and says so. `daemon pair` is not supported yet.
 
 ### batch
+
+The [batch guide](batch.md) walks through a whole batch, in the editor and here.
 
 `reyin batch plan` lists every refused row with its code (for example `E-LOCALE-REQUIRED`) and, unless the template holds secret variables, the variable; `--json` has `data_code`, `variable` and `message` per row. Numbers such as `1.50` need a locale: add `"locale": "en"` (or `pt-BR`, `de`, `fr`, `es`) to the column's binding in the `--mapping` file, or under `source` to set it for every column. When a batch pauses, the text names each paused chunk job and why; `--json` lists them as `paused_jobs`. Fix the cause, run `reyin job resume JOB`, then `reyin batch resume ID`; the last label sent may print again, so look at the printer first.
 
@@ -130,10 +231,6 @@ run; `retry` can print a label twice) ask you to type the run id. None of these 
 pipe or script without a terminal on input, output and error they refuse (exit 1). `delete` asks for the flow id, or takes `--yes`. A flow you imported before approval was recorded is disabled by the upgrade: export it, raise its `revision` by one, import it and approve it. The daemon's token is still the boundary: a program that holds it can approve through a pseudo-terminal or a direct call.
 `run` is a dry run unless you add `--live`. `history` shows states and times, not what an order
 contained. See [flows](flows.md) for the first-run guide.
-
-## Commands not available yet
-
-render, qr, profile, template, daemon and sim are not implemented yet.
 
 ## JSON output
 

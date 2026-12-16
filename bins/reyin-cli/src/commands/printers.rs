@@ -27,10 +27,10 @@ pub(crate) async fn discover(global: &Global, sub: &ArgMatches) -> Result<ExitCo
             "printers": printers.iter().map(printer_json).collect::<Vec<_>>()
         }));
     } else if printers.is_empty() {
-        println!("no printers found");
+        outln!("no printers found");
     } else {
         for printer in &printers {
-            println!("{}\t{}\t{:?}", printer.id.0, printer.name, printer.state);
+            outln!("{}\t{}\t{:?}", printer.id.0, printer.name, printer.state);
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -62,7 +62,7 @@ pub(crate) async fn status(global: &Global, sub: &ArgMatches) -> Result<ExitCode
                 "capabilities": capabilities_json(&capabilities),
             }));
         } else {
-            println!("{} {} {:?}", info.id.0, info.name, status.state);
+            outln!("{} {} {:?}", info.id.0, info.name, status.state);
         }
     } else if global.json {
         output::json_document(&json!({
@@ -70,7 +70,7 @@ pub(crate) async fn status(global: &Global, sub: &ArgMatches) -> Result<ExitCode
         }));
     } else {
         for printer in &printers {
-            println!("{}\t{}\t{:?}", printer.id.0, printer.name, printer.state);
+            outln!("{}\t{}\t{:?}", printer.id.0, printer.name, printer.state);
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -78,6 +78,13 @@ pub(crate) async fn status(global: &Global, sub: &ArgMatches) -> Result<ExitCode
 
 /// `reyin print FILE...`.
 pub(crate) async fn print(global: &Global, sub: &ArgMatches) -> Result<ExitCode, reyin::Error> {
+    // Refuse a template that lacks its data before any device is touched.
+    if sub.get_one::<PathBuf>("data").is_none()
+        && !sub.get_flag("raw")
+        && let Some(message) = missing_template_data(sub)?
+    {
+        return Ok(output::usage(global.json, &message));
+    }
     let manager = device::manager(global, None).await?;
     let printers = device::ensure_printers(&manager).await?;
     let wanted = sub.get_one::<String>("printer").map(String::as_str);
@@ -175,7 +182,13 @@ pub(crate) async fn print(global: &Global, sub: &ArgMatches) -> Result<ExitCode,
     for path in &files {
         let label = read_label_document(path, records.is_some())?;
         any_label |= label.is_some();
-        documents.push((path.clone(), label));
+        // Read every label's number cells now, so a bad cell stops the command before
+        // any document is submitted.
+        let data = match (&label, &records) {
+            (Some(label), Some(records)) => parse::type_number_cells(records, &label.variables)?,
+            _ => Vec::new(),
+        };
+        documents.push((path.clone(), label, data));
     }
     if !media_set {
         if raw {
@@ -238,7 +251,7 @@ pub(crate) async fn print(global: &Global, sub: &ArgMatches) -> Result<ExitCode,
     };
     let mut results: Vec<Value> = Vec::new();
     let mut exit = ExitCode::SUCCESS;
-    for (path, label) in documents {
+    for (path, label, data) in documents {
         let document = if let Some(language) = raw_language.clone() {
             reyin::Document::File {
                 format: Some(reyin::DocumentFormat::Raw(language)),
@@ -247,7 +260,7 @@ pub(crate) async fn print(global: &Global, sub: &ArgMatches) -> Result<ExitCode,
         } else if let Some(label) = label {
             reyin::Document::Label {
                 doc: Box::new(label),
-                data: records.clone().unwrap_or_default(),
+                data,
             }
         } else {
             reyin::Document::File {
@@ -330,7 +343,13 @@ pub(crate) async fn print(global: &Global, sub: &ArgMatches) -> Result<ExitCode,
         output::json_document(&Value::Array(results));
     } else {
         for value in &results {
-            println!(
+            // A file whose job was refused has no id or state: say why instead.
+            if let Some(message) = value["error"]["message"].as_str() {
+                let file = value["file"].as_str().unwrap_or("document");
+                eprintln!("reyin: {file}: {message}");
+                continue;
+            }
+            outln!(
                 "{}\t{}",
                 value["id"].as_str().unwrap_or(""),
                 value["state"].as_str().unwrap_or("")
@@ -338,6 +357,35 @@ pub(crate) async fn print(global: &Global, sub: &ArgMatches) -> Result<ExitCode,
         }
     }
     Ok(exit)
+}
+
+/// A label file among the `print` files whose required variables have no value and no default.
+///
+/// Returns the message naming them, or `None` when every file can print without `--data`.
+fn missing_template_data(sub: &ArgMatches) -> Result<Option<String>, reyin::Error> {
+    for path in sub.get_many::<PathBuf>("files").into_iter().flatten() {
+        // A file that does not exist is reported by the checks after the manager is built.
+        if !path.exists() {
+            continue;
+        }
+        let Some(label) = read_label_document(path, false)? else {
+            continue;
+        };
+        let missing: Vec<&str> = label
+            .variables
+            .iter()
+            .filter(|variable| variable.required && variable.default.is_none())
+            .map(|variable| variable.key.as_str())
+            .collect();
+        if !missing.is_empty() {
+            return Ok(Some(format!(
+                "{} needs values for {}; give them with --data FILE.csv (one column per variable)",
+                path.display(),
+                missing.join(", ")
+            )));
+        }
+    }
+    Ok(None)
 }
 
 /// `reyin jobs`.
@@ -369,9 +417,12 @@ pub(crate) async fn jobs(global: &Global, sub: &ArgMatches) -> Result<ExitCode, 
         output::json_document(&Value::Array(jobs.iter().map(job_json).collect()));
     } else {
         for job in &jobs {
-            println!(
+            outln!(
                 "{}\t{}\t{:?}\t{}",
-                job.id.0, job.printer.0, job.state, job.title
+                job.id.0,
+                job.printer.0,
+                job.state,
+                job.title
             );
         }
     }
@@ -400,7 +451,7 @@ pub(crate) async fn job(global: &Global, sub: &ArgMatches) -> Result<ExitCode, r
             if global.json {
                 output::json_document(&job_json(&info));
             } else {
-                println!("{}\t{:?}\t{}", info.id.0, info.state, info.title);
+                outln!("{}\t{:?}\t{}", info.id.0, info.state, info.title);
             }
         }
         "cancel" => handle.cancel().await?,
@@ -415,7 +466,7 @@ pub(crate) async fn job(global: &Global, sub: &ArgMatches) -> Result<ExitCode, r
                 &json!({"id": info.id.0.to_string(), "action": action, "ok": true}),
             );
         } else {
-            println!("{} {}", action, info.id.0);
+            outln!("{} {}", action, info.id.0);
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -519,18 +570,18 @@ pub(crate) async fn settings(global: &Global, sub: &ArgMatches) -> Result<ExitCo
             },
         }));
     } else {
-        println!("{}", info.id.0);
+        outln!("{}", info.id.0);
         if let Some(darkness) = options.darkness_pct {
-            println!("darkness\t{darkness}");
+            outln!("darkness\t{darkness}");
         }
         if let Some(speed) = options.speed_ips_x10 {
-            println!("speed\t{:.1} ips", f32::from(speed) / 10.0);
+            outln!("speed\t{:.1} ips", f32::from(speed) / 10.0);
         }
         if let Some(offset) = options.tear_offset {
-            println!("tear-offset\t{} um", offset.0);
+            outln!("tear-offset\t{} um", offset.0);
         }
         if let Some(tracking) = options.media_tracking {
-            println!("tracking\t{tracking:?}");
+            outln!("tracking\t{tracking:?}");
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -552,7 +603,7 @@ pub(crate) async fn calibrate(global: &Global, sub: &ArgMatches) -> Result<ExitC
             "tear_offset_um": adjustment.map(|um| um.0),
         }));
     } else {
-        println!("calibrated {}", info.id.0);
+        outln!("calibrated {}", info.id.0);
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -610,7 +661,7 @@ pub(crate) async fn add(global: &Global, sub: &ArgMatches) -> Result<ExitCode, r
             "printer": crate::commands::setup::setup_printer_json(&info),
         }));
     } else {
-        println!("added {} ({})", info.id.0, info.name);
+        outln!("added {} ({})", info.id.0, info.name);
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -628,7 +679,7 @@ pub(crate) async fn forget(global: &Global, sub: &ArgMatches) -> Result<ExitCode
     if global.json {
         output::json_document(&json!({"forgotten": info.id.0}));
     } else {
-        println!("forgot {}", info.id.0);
+        outln!("forgot {}", info.id.0);
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -646,7 +697,7 @@ pub(crate) async fn identify(global: &Global, sub: &ArgMatches) -> Result<ExitCo
     if global.json {
         output::json_document(&json!({"printer": info.id.0, "identified": true}));
     } else {
-        println!("identified {}", info.id.0);
+        outln!("identified {}", info.id.0);
     }
     Ok(ExitCode::SUCCESS)
 }

@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "shared-account-40x30",
+  "media": {
+    "size": {
+      "width": 40000,
+      "length": 30000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "service",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Account or service",
+      "required": true
+    },
+    {
+      "key": "username",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "User name",
+      "required": false
+    },
+    {
+      "key": "shared_key",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Password",
+      "required": true
+    },
+    {
+      "key": "owner",
+      "kind": {
+        "type": "text",
+        "maxLen": 30
+      },
+      "label": "Who looks after it",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "service-line",
+      "frame": {
+        "x": 2500,
+        "y": 2400,
+        "w": 35000,
+        "h": 4800
+      },
+      "text": "{{service}}",
+      "sizePt": 9,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "line",
+      "id": "title-rule",
+      "frame": {
+        "x": 2500,
+        "y": 7900,
+        "w": 35000,
+        "h": 200
+      },
+      "x2": 35000,
+      "y2": 0,
+      "thicknessUm": 200
+    },
+    {
+      "type": "text",
+      "id": "user-line",
+      "frame": {
+        "x": 2500,
+        "y": 9200,
+        "w": 35000,
+        "h": 3600
+      },
+      "text": "User: {{username}}",
+      "sizePt": 7,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "text",
+      "id": "password-label",
+      "frame": {
+        "x": 2500,
+        "y": 13000,
+        "w": 35000,
+        "h": 3200
+      },
+      "text": "Password",
+      "sizePt": 6.5,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none",
+      "italic": true
+    },
+    {
+      "type": "text",
+      "id": "password-line",
+      "frame": {
+        "x": 2500,
+        "y": 16200,
+        "w": 35000,
+        "h": 4800
+      },
+      "text": "{{shared_key}}",
+      "sizePt": 9,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink",
+      "font": "Noto Sans Mono"
+    },
+    {
+      "type": "text",
+      "id": "owner-line",
+      "frame": {
+        "x": 2500,
+        "y": 22000,
+        "w": 35000,
+        "h": 3400
+      },
+      "printIf": "owner",
+      "text": "Kept by {{owner}}",
+      "sizePt": 6.5,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink",
+      "italic": true
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

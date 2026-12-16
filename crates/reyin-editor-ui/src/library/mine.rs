@@ -261,7 +261,7 @@ pub(crate) fn remove_template(
             // Set even when this was the last template: the surface shows the
             // note whether or not a card is left.
             note.set(format!("Removed {}.", preset.name));
-            let message = format!("Removed {}. Undo is available.", preset.name);
+            let message = format!("Removed {}.", preset.name);
             let undo_preset = preset;
             crate::ui::toast::push_with_action(
                 crate::ui::toast::ToastKind::Info,

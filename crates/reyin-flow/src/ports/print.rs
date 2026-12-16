@@ -299,6 +299,10 @@ pub enum PrintError {
     /// The port cannot answer now (a printer offline, a store locked). Transient.
     #[error("the print port is temporarily unavailable")]
     Unavailable,
+    /// The host runs without a batch service, so nothing can print. Permanent until the
+    /// configuration changes.
+    #[error("batch printing is off: set [batch] enabled = true in the daemon configuration")]
+    Disabled,
     /// The port does not implement this call (a default body).
     #[error("not supported by this print port")]
     Unsupported,

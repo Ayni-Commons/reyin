@@ -44,6 +44,15 @@ pub struct Preset {
 }
 
 impl Preset {
+    /// The sample values as a data file for the Batch job: a JSON list of one record, its keys
+    /// the document's variable names. `None` when the preset has no sample values (a blank label).
+    pub fn sample_data(&self) -> Option<Vec<u8>> {
+        if self.sample.is_empty() {
+            return None;
+        }
+        serde_json::to_vec(&[&self.sample]).ok()
+    }
+
     /// Label width in micrometres.
     pub fn width(&self) -> Um {
         self.document.media.size.width
@@ -552,7 +561,7 @@ fn key_presets() -> Vec<Preset> {
     // Key fingerprint, 62 x 40 mm: heading across, name and fingerprint at the left,
     // the code (of the fingerprint) at the right.
     {
-        let (w, l, m) = (62_000, 40_000, 2_500);
+        let (w, l, m) = (62_000, 40_000, 3_000);
         let tw = w - 2 * m;
         let qy = m + 5_500;
         let side = l - m - qy;
@@ -645,6 +654,14 @@ pub fn builtin_presets() -> Vec<Preset> {
         });
     }
     out
+}
+
+/// The built-in presets that have sample data, which "Try with sample data" offers, in catalogue
+/// order. The page names one by its index in this list.
+pub fn sample_presets() -> Vec<Preset> {
+    let mut presets = builtin_presets();
+    presets.retain(|preset| !preset.sample.is_empty());
+    presets
 }
 
 /// What a printer can print, for filtering presets.

@@ -12,7 +12,7 @@
 //! set that could go stale. The table never leaves the host.
 
 use super::exposure::{self, Guarded};
-use super::pick::PickedFiles;
+use super::pick::{PickedEntry, PickedFiles};
 use reyin::data::{
     Budget, CancelToken, DETECT_BYTES, DataError, Detection, Format, HeaderMode, Limits,
     ReadOptions, Source, detect, read,
@@ -112,7 +112,7 @@ pub fn map_data_error(error: &DataError) -> ApiError {
 }
 
 /// Read up to `buf.len()` bytes.
-fn read_head(file: &mut std::fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
+fn read_head(file: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
     let mut filled = 0;
     while filled < buf.len() {
         match file.read(&mut buf[filled..])? {
@@ -135,7 +135,16 @@ fn read_file(
     if !meta.is_file() {
         return Err(DataError::Io("not a regular file".to_owned()));
     }
-    let mut file = std::fs::File::open(path)?;
+    read_source(std::fs::File::open(path)?, name, choices, cancel)
+}
+
+/// Detect and read an opened file or bundled sample.
+fn read_source<R: Read + Seek + 'static>(
+    mut file: R,
+    name: &str,
+    choices: ReadChoices,
+    cancel: CancelToken,
+) -> Result<ReadOutcome, DataError> {
     let mut head = vec![0u8; DETECT_BYTES];
     let got = read_head(&mut file, &mut head)?;
     head.truncate(got);
@@ -210,17 +219,23 @@ impl DataHost {
         *self.cancel.borrow_mut() = Some(token.clone());
         // What the file is now is what a later check compares with.
         files.refresh(file).await;
-        let name = entry
-            .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let path = entry.path.clone();
+        let name = match &entry {
+            PickedEntry::File(file) => file
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            PickedEntry::Sample { name, .. } => name.clone(),
+        };
         let task_name = name.clone();
-        let done =
-            tokio::task::spawn_blocking(move || read_file(&path, &task_name, choices, token))
-                .await
-                .map_err(|_| ApiError::new(ApiErrorKind::Refused))?;
+        let done = tokio::task::spawn_blocking(move || match entry {
+            PickedEntry::File(file) => read_file(&file.path, &task_name, choices, token),
+            PickedEntry::Sample { bytes, .. } => {
+                read_source(std::io::Cursor::new(bytes), &task_name, choices, token)
+            }
+        })
+        .await
+        .map_err(|_| ApiError::new(ApiErrorKind::Refused))?;
         *self.cancel.borrow_mut() = None;
         let read = done.map_err(|e| map_data_error(&e))?;
         let id = self.next.get() + 1;
@@ -326,6 +341,10 @@ pub async fn check_unchanged(files: &PickedFiles, file: FileHandle) -> Result<()
     let entry = files
         .entry(file)
         .ok_or_else(|| ApiError::new(ApiErrorKind::NotFound))?;
+    let PickedEntry::File(entry) = entry else {
+        // A bundled sample lives in memory: nothing on disk can change it.
+        return Ok(());
+    };
     let Some((len, modified)) = super::pick::stat_blocking(&entry.path).await else {
         return Err(ApiError::new(ApiErrorKind::NotFound).with_code("E-IO"));
     };

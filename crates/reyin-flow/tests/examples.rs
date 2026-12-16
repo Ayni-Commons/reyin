@@ -101,7 +101,7 @@ fn example_shopify_paid_label() {
     // Called once, with the expected values and the batch key of the run and step.
     assert_eq!(t["print"].as_array().unwrap().len(), 1);
     assert_eq!(t["print"][0]["batch_key"], json!("flow:<run>:label"));
-    assert_eq!(t["print"][0]["rows"][0]["order_name"], json!("#SYN-9001"));
+    assert_eq!(t["print"][0]["rows"][0]["order_no"], json!("#SYN-9001"));
     assert_eq!(t["deliveries"], json!(["Accepted", "Duplicate", "Stale"]));
     bless_or_compare("flows/golden/shopify-paid-label.golden.json", &t);
 }

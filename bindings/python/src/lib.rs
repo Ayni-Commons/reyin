@@ -34,6 +34,19 @@ pyo3::create_exception!(
     "A Reyin engine error with code, message and retryable fields."
 );
 
+/// Build a Python exception with the stable error fields.
+fn coded_pyerr(py: Python<'_>, code: &str, message: String, retryable: bool) -> PyErr {
+    let error_type = py.get_type::<ReyinError>();
+    match error_type.call1((message,)) {
+        Ok(instance) => {
+            let _ = instance.setattr("code", code);
+            let _ = instance.setattr("retryable", retryable);
+            PyErr::from_value(instance)
+        }
+        Err(fallback) => fallback,
+    }
+}
+
 /// Build a Python exception carrying the stable engine error fields.
 fn reyin_pyerr(py: Python<'_>, error: CoreError) -> PyErr {
     let CoreError {
@@ -42,22 +55,13 @@ fn reyin_pyerr(py: Python<'_>, error: CoreError) -> PyErr {
         retryable,
         ..
     } = error;
-    let error_type = py.get_type::<ReyinError>();
-    match error_type.call1((message,)) {
-        Ok(instance) => {
-            let _ = instance.setattr("code", code.as_str());
-            let _ = instance.setattr("retryable", retryable);
-            PyErr::from_value(instance)
-        }
-        Err(fallback) => fallback,
-    }
+    coded_pyerr(py, code.as_str(), message, retryable)
 }
 
+/// A closed handle reports the binding-level code `E_CLOSED`, the same string
+/// the Node.js and Dart bindings use, so misuse is not mistaken for an engine fault.
 fn closed_error(py: Python<'_>) -> PyErr {
-    reyin_pyerr(
-        py,
-        CoreError::new(ErrorCode::EInternal, "manager is closed"),
-    )
+    coded_pyerr(py, "E_CLOSED", "manager is closed".to_string(), false)
 }
 
 fn duration_seconds(_py: Python<'_>, value: f64, what: &str) -> PyResult<Duration> {
@@ -327,8 +331,13 @@ impl PyManager {
 #[pymethods]
 impl PyManager {
     #[staticmethod]
-    #[pyo3(signature = (data_dir, simulator=false))]
-    fn create(py: Python<'_>, data_dir: String, simulator: bool) -> PyResult<Self> {
+    #[pyo3(signature = (data_dir, simulator=false, pdf_input=false))]
+    fn create(
+        py: Python<'_>,
+        data_dir: String,
+        simulator: bool,
+        pdf_input: bool,
+    ) -> PyResult<Self> {
         let path = PathBuf::from(data_dir);
         let result: Result<Inner, CoreError> = py.detach(move || {
             let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -352,6 +361,13 @@ impl PyManager {
                     .transport(Arc::new(provider))
             } else {
                 reyin::manager()
+            };
+            // PDF input is off unless the caller passes pdf_input=True, because the renderer
+            // has no sandbox; hayro then renders in this process.
+            let builder = if pdf_input {
+                builder.pdf_backend(Arc::new(reyin::pdf::hayro::HayroBackend))
+            } else {
+                builder
             };
             let manager = runtime.block_on(builder.data_dir(path.as_path()).build())?;
             Ok(Inner {

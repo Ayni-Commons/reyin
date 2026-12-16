@@ -721,7 +721,7 @@ void main() {
     exercisePayloads();
     exerciseSync();
     expect(Reyin.init, isNotNull);
-    expect(ErrorCode.values, hasLength(24));
+    expect(ErrorCode.values, hasLength(25));
     const codes = <ErrorCode>[
       ErrorCode.mediaEmpty,
       ErrorCode.coverOpen,
@@ -747,6 +747,7 @@ void main() {
       ErrorCode.auth,
       ErrorCode.internal,
       ErrorCode.insecureChannel,
+      ErrorCode.closed,
     ];
     expect(codes.toSet(), ErrorCode.values.toSet());
     for (final code in ErrorCode.values) {
@@ -764,5 +765,12 @@ void main() {
     );
     expect(ErrorCode.insecureChannel.code, 'E_INSECURE_CHANNEL');
     expect(ErrorCode.fromWire('E_NOT_A_CODE'), ErrorCode.internal);
+  });
+
+  test('a closed handle keeps its own error code', () {
+    // The glue returns E_CLOSED for any call after the manager closed; it must
+    // not collapse into E_INTERNAL.
+    expect(ErrorCode.fromWire('E_CLOSED'), ErrorCode.closed);
+    expect(ErrorCode.closed.code, 'E_CLOSED');
   });
 }

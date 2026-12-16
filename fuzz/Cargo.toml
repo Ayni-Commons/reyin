@@ -35,7 +35,7 @@ reyin-flow = { path = "../crates/reyin-flow" }
 ed25519-dalek = "3"
 serde_json = "1"
 reyin-qr = { path = "../crates/reyin-qr" }
-reyin-sync = { path = "../crates/reyin-sync" }
+reyin-sync = { path = "../crates/reyin-sync", features = ["fuzz"] }
 reyin-channel = { path = "../crates/reyin-channel" }
 reyin-raster = { path = "../crates/reyin-raster" }
 

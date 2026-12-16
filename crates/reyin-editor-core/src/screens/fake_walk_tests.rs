@@ -260,6 +260,7 @@ fn batch_walk(api: &FakeBatchApi) -> Dumps {
     let mut d = Dumps::new();
     dump(&mut d, "capabilities", ready(api.capabilities()));
     dump(&mut d, "pick_file", ready(api.pick_file(None)));
+    dump(&mut d, "use_sample", ready(api.use_sample(0)));
     dump(
         &mut d,
         "read_data",

@@ -129,7 +129,7 @@ impl Fixture {
             seq_base,
             issued_at: now,
         };
-        let signature = welcome.sign(&self.signing);
+        let signature = welcome.sign(&self.signing).unwrap();
         (welcome, signature)
     }
 
@@ -145,7 +145,7 @@ impl Fixture {
             body,
             signature: [0u8; 64],
         };
-        envelope.signature = envelope.signature(&self.signing);
+        envelope.signature = envelope.signature(&self.signing).unwrap();
         envelope
     }
 

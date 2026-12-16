@@ -78,7 +78,10 @@ enum ErrorCode {
   /// A channel was refused by the channel policy: plaintext to a host that is
   /// not a literal loopback address, a certificate pin with a plaintext URL, or
   /// an endpoint that is not accepted (user information, odd host spelling).
-  insecureChannel('E_INSECURE_CHANNEL');
+  insecureChannel('E_INSECURE_CHANNEL'),
+
+  /// The manager, printer or job handle was used after the manager closed.
+  closed('E_CLOSED');
 
   const ErrorCode(this.code);
 

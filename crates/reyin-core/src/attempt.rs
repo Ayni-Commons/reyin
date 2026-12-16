@@ -267,6 +267,10 @@ async fn drive(actor: &mut Actor, row: &JobRow, start_label: u32) -> Result<Outc
     };
     let runtime = actor.runtime();
     let mut events = pipeline::spawn_producer(&runtime, plan);
+    #[cfg(test)]
+    if let Some(fault) = actor.producer_fault() {
+        events = pipeline::with_producer_fault(&runtime, events, fault);
+    }
 
     // Counters are absolute across attempts: a resume re-encodes from
     // `start_label`, so seed with the labels already accounted for.
@@ -276,6 +280,7 @@ async fn drive(actor: &mut Actor, row: &JobRow, start_label: u32) -> Result<Outc
     let mut written: usize = 0;
     let mut page_ends: Vec<usize> = Vec::new();
     let mut open_page: Option<(PageSetup, geometry::PageSpec)> = None;
+    let mut begun = false;
     let mut last_flush = Instant::now();
 
     // The confirmation window only bounds pages-in-doubt when mid-job
@@ -300,11 +305,20 @@ async fn drive(actor: &mut Actor, row: &JobRow, start_label: u32) -> Result<Outc
 
         let event = match events.recv().await {
             Some(event) => event,
-            None => break, // producer finished
+            // A stream that closes without `End` did not finish the document (a
+            // producer that died without `Failed`, SE-3 M3): fail the job. Bytes of
+            // an open page are still in `out` and are never written.
+            None => return Err(End::Error(unfinished_document())),
         };
         match event {
             SourceEvent::Failed(e) => return Err(End::Error(e)),
+            // A finished document has opened and closed every page.
+            SourceEvent::End if !begun || open_page.is_some() => {
+                return Err(End::Error(unfinished_document()));
+            }
+            SourceEvent::End => break,
             SourceEvent::Begin { pages } => {
+                begun = true;
                 let total = pages.and_then(|p| geometry::labels_total(Some(p), copies));
                 let mut fresh = row.clone();
                 fresh.labels_total = total;
@@ -448,6 +462,10 @@ async fn drive(actor: &mut Actor, row: &JobRow, start_label: u32) -> Result<Outc
     }
     flush_progress(actor, row, &tracker, &mut last_flush, true).await;
     Ok(Outcome::Completed)
+}
+
+fn unfinished_document() -> Error {
+    crate::error::internal("the document stream ended before the document did")
 }
 
 enum Check {

@@ -36,7 +36,9 @@ pub struct ConnectorState {
     /// One persisted sequence floor per connector (the protocol rule).
     #[serde(default)]
     pub sequence_floor: u64,
-    /// Highest accepted sequence per signing key id (diagnostic).
+    /// Highest sequence each signing key id raised the floor to (by a message
+    /// or a welcome `seq_base`); a recovery reset keeps only unrevoked keys.
+    /// At most [`MAX_SEQUENCE_RECORDS`] entries.
     pub sequence: BTreeMap<String, u64>,
     /// Highest sequence per status key.
     pub status_sequence: BTreeMap<String, u64>,
@@ -45,6 +47,25 @@ pub struct ConnectorState {
     /// Highest wall time observed by a security check (clock rollback guard).
     #[serde(default)]
     pub clock_high_water: i64,
+}
+
+/// Largest step a server sequence may take above the stored floor.
+///
+/// Mirrors the relay's 2^32 bound on a reported `last_seq`: one signed value
+/// from a stolen or faulty signing key must not exhaust the sequence space.
+pub const MAX_SEQUENCE_STEP: u64 = 1 << 32;
+
+/// Most signing keys whose floor-raising sequence is recorded; past it the
+/// lowest record is evicted (a reset then drops less, never more).
+pub const MAX_SEQUENCE_RECORDS: usize = 256;
+
+/// Why a server sequence or `seq_base` was refused; the floor never moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SequenceRefusal {
+    /// At or below the stored floor (a `seq_base` equal to it is accepted).
+    Replay,
+    /// More than [`MAX_SEQUENCE_STEP`] above the stored floor.
+    Jump,
 }
 
 /// State-store failure.
@@ -249,21 +270,75 @@ impl ConnectorState {
         self.time_floor = reset.floor;
         self.revoked_key_ids = reset.revoked_key_ids.iter().cloned().collect();
         self.status_sequence = reset.highest_seq.iter().cloned().collect();
+        // The reset lowers the message sequence floor to the highest value an
+        // unrevoked key raised it to, so a floor pushed up by a key this reset
+        // revokes (a stolen relay signing key) no longer blocks the connector.
+        // Floor raised before keys were recorded is dropped with it.
+        self.sequence
+            .retain(|key_id, _| !self.revoked_key_ids.contains(key_id));
+        self.sequence_floor = self.sequence.values().copied().max().unwrap_or(0);
         true
     }
 
-    /// Record a server message sequence; rejects replay and stale values.
+    /// Record a server message sequence; rejects replays and large jumps.
     ///
     /// The protocol allocates one strictly increasing sequence per connector,
     /// so the floor is connector-wide rather than per signing key: a low
     /// sequence signed by a newly rotated key is still a replay.
-    pub fn accept_sequence(&mut self, key_id: &str, seq: u64) -> bool {
-        if seq <= self.sequence_floor {
-            return false;
+    pub fn accept_sequence(&mut self, key_id: &str, seq: u64) -> Result<(), SequenceRefusal> {
+        let floor = self.last_sequence();
+        if seq <= floor {
+            return Err(SequenceRefusal::Replay);
+        }
+        if seq - floor > MAX_SEQUENCE_STEP {
+            return Err(SequenceRefusal::Jump);
+        }
+        self.raise_floor(key_id, floor, seq);
+        Ok(())
+    }
+
+    /// Raise the floor to a welcome's `seq_base`, signed by `key_id`.
+    ///
+    /// `seq_base` is a floor the relay promises: below the stored floor it is
+    /// a replay, and equal to it is accepted without recording the key.
+    /// `after_reset` lifts the 2^32 bound for the welcome that applied a
+    /// recovery reset: the reset may have dropped the floor far below the
+    /// relay's counter, and that welcome is signed by a key the reset left
+    /// trusted and bound to this connector's nonce.
+    pub fn accept_seq_base(
+        &mut self,
+        key_id: &str,
+        seq_base: u64,
+        after_reset: bool,
+    ) -> Result<(), SequenceRefusal> {
+        let floor = self.last_sequence();
+        if seq_base < floor {
+            return Err(SequenceRefusal::Replay);
+        }
+        if !after_reset && seq_base - floor > MAX_SEQUENCE_STEP {
+            return Err(SequenceRefusal::Jump);
+        }
+        self.raise_floor(key_id, floor, seq_base);
+        Ok(())
+    }
+
+    /// Move the floor to `seq` and record `key_id` only if it raised it.
+    fn raise_floor(&mut self, key_id: &str, floor: u64, seq: u64) {
+        if seq <= floor {
+            return;
         }
         self.sequence_floor = seq;
         self.sequence.insert(key_id.to_string(), seq);
-        true
+        if self.sequence.len() > MAX_SEQUENCE_RECORDS {
+            let lowest = self
+                .sequence
+                .iter()
+                .min_by_key(|(_, value)| **value)
+                .map(|(key_id, _)| key_id.clone());
+            if let Some(lowest) = lowest {
+                self.sequence.remove(&lowest);
+            }
+        }
     }
 
     /// The highest accepted sequence for this connector.
@@ -377,6 +452,11 @@ mod tests {
                 .is_err()
         );
 
+        // Key "b" (revoked by the reset below) raised the floor past "a", and a
+        // legacy floor with no recorded key sits above both.
+        state.accept_sequence("a", 10).unwrap();
+        state.accept_sequence("b", 50).unwrap();
+        state.sequence_floor = u64::MAX;
         let reset = crate::cert::RecoveryReset {
             epoch: 3,
             issued_at: 1_500,
@@ -390,20 +470,61 @@ mod tests {
         assert_eq!(state.status_sequence.get("status"), Some(&9));
         assert!(state.is_revoked("b"));
         assert!(!state.is_revoked("a"));
+        assert_eq!(
+            state.last_sequence(),
+            10,
+            "the reset drops the revoked key's floor"
+        );
         assert!(!state.apply_reset(&reset));
     }
 
     #[test]
     fn sequences_and_seen_jobs() {
         let mut state = ConnectorState::default();
-        assert!(state.accept_sequence("k", 1));
-        assert!(!state.accept_sequence("k", 1));
-        assert!(state.accept_sequence("k", 2));
+        assert_eq!(state.accept_sequence("k", 1), Ok(()));
+        assert_eq!(state.accept_sequence("k", 1), Err(SequenceRefusal::Replay));
+        assert_eq!(state.accept_sequence("k", 2), Ok(()));
+        let edge = 2 + MAX_SEQUENCE_STEP;
+        assert_eq!(
+            state.accept_sequence("k", edge + 1),
+            Err(SequenceRefusal::Jump)
+        );
+        assert_eq!(
+            state.accept_seq_base("k", edge + 1, false),
+            Err(SequenceRefusal::Jump)
+        );
+        assert_eq!(state.sequence_floor, 2, "a refused jump leaves the floor");
+        assert_eq!(state.accept_seq_base("e", 2, false), Ok(()));
+        assert!(
+            !state.sequence.contains_key("e"),
+            "an equal seq_base raised nothing"
+        );
+        assert_eq!(
+            state.accept_seq_base("k", 1, false),
+            Err(SequenceRefusal::Replay)
+        );
+        assert_eq!(state.accept_sequence("k", edge), Ok(()));
+        assert_eq!(
+            state.accept_seq_base("r", edge + MAX_SEQUENCE_STEP + 1, true),
+            Ok(()),
+            "the welcome that applied a reset is not bounded"
+        );
         state.time_floor = 1_000;
         assert!(state.remember_job("j", 2_000, 10_000));
         assert!(!state.remember_job("j", 2_000, 1_000));
         state.time_floor = 10_000;
         assert!(state.remember_job("j", 2_000, 10_000));
+    }
+
+    #[test]
+    fn sequence_records_are_bounded_by_evicting_the_lowest() {
+        let mut state = ConnectorState::default();
+        for seq in 1..=MAX_SEQUENCE_RECORDS as u64 + 1 {
+            state.accept_sequence(&format!("k{seq}"), seq).unwrap();
+        }
+        assert_eq!(state.sequence.len(), MAX_SEQUENCE_RECORDS);
+        assert!(!state.sequence.contains_key("k1"));
+        assert_eq!(state.last_sequence(), MAX_SEQUENCE_RECORDS as u64 + 1);
     }
 
     #[tokio::test]
@@ -413,7 +534,7 @@ mod tests {
             time_floor: 42,
             ..ConnectorState::default()
         };
-        state.accept_sequence("k", 7);
+        state.accept_sequence("k", 7).unwrap();
         state.save(dir.path()).await.unwrap();
         let loaded = ConnectorState::load(dir.path()).await.unwrap();
         assert_eq!(loaded, state);

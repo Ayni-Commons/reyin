@@ -7,7 +7,7 @@
 
 use chacha20poly1305::aead::{Aead, Payload};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use rand_core::{OsRng, RngCore};
@@ -338,7 +338,7 @@ pub fn verify_change(
         .map_err(|_| SyncError::Auth("invalid device signing key".to_string()))?;
     let signature = Signature::from_bytes(signature);
     verifying
-        .verify(
+        .verify_strict(
             &change_sig_message(item, seq, epoch, ciphertext),
             &signature,
         )
@@ -440,7 +440,7 @@ pub fn verify_snapshot(
     let verifying = VerifyingKey::from_bytes(device)
         .map_err(|_| SyncError::Auth("invalid snapshot signing key".to_string()))?;
     verifying
-        .verify(
+        .verify_strict(
             &snapshot_message(item, upto_cursor, epoch, ciphertext),
             &Signature::from_bytes(signature),
         )
@@ -530,7 +530,7 @@ pub fn verify_hello(
     let verifying = VerifyingKey::from_bytes(device)
         .map_err(|_| SyncError::Auth("invalid device signing key".to_string()))?;
     verifying
-        .verify(&hello_message(nonce, ts), &Signature::from_bytes(signature))
+        .verify_strict(&hello_message(nonce, ts), &Signature::from_bytes(signature))
         .map_err(|_| SyncError::Auth("hello signature does not verify".to_string()))
 }
 
@@ -574,7 +574,7 @@ pub fn verify_create_proof(
     let verifying = VerifyingKey::from_bytes(device)
         .map_err(|_| SyncError::Auth("invalid creator signing key".to_string()))?;
     verifying
-        .verify(
+        .verify_strict(
             &create_proof_message(nonce, workspace, record)?,
             &Signature::from_bytes(signature),
         )
@@ -787,8 +787,35 @@ pub fn verify_device_record(
     message.extend_from_slice(DEVICE_SIG);
     message.extend_from_slice(record_bytes);
     verifying
-        .verify(&message, &Signature::from_bytes(signature))
+        .verify_strict(&message, &Signature::from_bytes(signature))
         .map_err(|_| SyncError::Auth("device record signature does not verify".to_string()))
+}
+
+/// Refuse a proposed device signing key that is not a valid, strong Ed25519 key.
+///
+/// A small-order (weak) key lets a signature verify for many messages under
+/// plain verification, so it is refused before it enters the roster (SE-15).
+pub fn check_device_key(key: &[u8; 32]) -> Result<(), SyncError> {
+    match VerifyingKey::from_bytes(key) {
+        Ok(key) if !key.is_weak() => Ok(()),
+        _ => Err(SyncError::Auth(
+            "weak or invalid device signing key".to_string(),
+        )),
+    }
+}
+
+/// Warn about a stored roster record whose signing key is weak, without refusing it.
+///
+/// Records accepted before SE-15 may hold one; refusing them would stop the
+/// roster from opening. Strict verification already stops such a key from
+/// signing anything; the device should be revoked and re-paired.
+pub fn warn_if_weak_device_key(record: &crate::codec::DeviceRecord) {
+    if check_device_key(&record.ed25519).is_err() {
+        tracing::warn!(
+            device = %record.device.as_str(),
+            "roster record has a weak or invalid signing key; revoke and re-pair this device"
+        );
+    }
 }
 
 /// Sign a pairing offer registration.
@@ -814,7 +841,7 @@ pub fn verify_offer(
     message.extend_from_slice(token_hash);
     message.extend_from_slice(&expires_at.to_be_bytes());
     verifying
-        .verify(&message, &Signature::from_bytes(signature))
+        .verify_strict(&message, &Signature::from_bytes(signature))
         .map_err(|_| SyncError::Auth("offer signature does not verify".to_string()))
 }
 
@@ -841,7 +868,7 @@ pub fn verify_revocation(
     message.extend_from_slice(device.as_str().as_bytes());
     message.extend_from_slice(&at.to_be_bytes());
     verifying
-        .verify(&message, &Signature::from_bytes(signature))
+        .verify_strict(&message, &Signature::from_bytes(signature))
         .map_err(|_| SyncError::Auth("revocation signature does not verify".to_string()))
 }
 
@@ -878,7 +905,7 @@ pub fn verify_rotation(
     let verifying = VerifyingKey::from_bytes(admin)
         .map_err(|_| SyncError::Auth("invalid rotation key".to_string()))?;
     verifying
-        .verify(
+        .verify_strict(
             &rotation_message(epoch, wraps),
             &Signature::from_bytes(signature),
         )
@@ -919,6 +946,14 @@ pub fn ephemeral_secret() -> StaticSecret {
     bytes.zeroize();
     secret
 }
+
+/// The Ed25519 identity point: a small-order (weak) key and `R`, for tests.
+#[cfg(test)]
+pub(crate) const IDENTITY: [u8; 32] = {
+    let mut point = [0u8; 32];
+    point[0] = 1;
+    point
+};
 
 #[cfg(test)]
 mod tests {
@@ -1223,5 +1258,26 @@ mod tests {
         let other = DeviceKeys::random();
         assert!(verify_device_record(&other.ed25519_public(), record, &signature).is_err());
         assert!(verify_device_record(&root.ed25519_public(), b"changed", &signature).is_err());
+    }
+
+    #[test]
+    fn small_order_signature_that_plain_verify_accepts_is_refused() {
+        use ed25519_dalek::Verifier;
+        // R = identity and s = 0 verify for any message under the identity key.
+        let mut signature = [0u8; 64];
+        signature[..32].copy_from_slice(&IDENTITY);
+        let message = hello_message(&[7; 32], 1_730_000_000);
+        let weak = VerifyingKey::from_bytes(&IDENTITY).unwrap();
+        assert!(
+            weak.verify(&message, &Signature::from_bytes(&signature))
+                .is_ok()
+        );
+        assert!(verify_hello(&IDENTITY, &[7; 32], 1_730_000_000, &signature).is_err());
+    }
+
+    #[test]
+    fn weak_device_keys_are_refused() {
+        assert!(check_device_key(&IDENTITY).is_err());
+        assert!(check_device_key(&DeviceKeys::random().ed25519_public()).is_ok());
     }
 }

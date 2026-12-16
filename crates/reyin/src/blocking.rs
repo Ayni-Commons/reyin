@@ -4,8 +4,8 @@
 //! or dropped by these methods. Use `Manager::from_builder` for simulator-only I/O.
 use crate::{
     Capabilities, DeviceAddress, Document, Error, ErrorCode, Event, JobFilter, JobId, JobInfo,
-    ManagerBuilder, MediaProfile, PrintOptions, PrinterId, PrinterInfo, PrinterStatus, ResumeFrom,
-    Roll, Um,
+    ManagerBuilder, MediaProfile, MediaTracking, PrintOptions, PrinterId, PrinterInfo,
+    PrinterStatus, ResumeFrom, Roll, Um,
 };
 use std::{
     future::Future,
@@ -713,6 +713,13 @@ impl Printer {
         let id = self.id.clone();
         self.worker.call(Lane::Ordinary, move |engine| async move {
             engine.printer(&id).await?.calibrate().await
+        })
+    }
+    /// Calibrate the sensor for `tracking` stock; see the async `Printer::calibrate_for`.
+    pub fn calibrate_for(&self, tracking: MediaTracking) -> Result<Option<Um>, Error> {
+        let id = self.id.clone();
+        self.worker.call(Lane::Ordinary, move |engine| async move {
+            engine.printer(&id).await?.calibrate_for(tracking).await
         })
     }
     /// Request the printer's identify action.

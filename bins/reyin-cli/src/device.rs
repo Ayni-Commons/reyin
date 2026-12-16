@@ -15,6 +15,10 @@ use crate::parse::{self, usage};
 /// `--sim` builds an in-process simulator with the ZPL emulator and applies any
 /// `--sim-fault` scripts; otherwise every compiled driver and transport is
 /// registered, optionally filtered by `--transport`.
+///
+/// On macOS it first checks, once per process, that Bluetooth can be used (see `reyin::bluetooth_check`),
+/// because any command may discover or open a device (`jobs` discovers when the journal is
+/// empty). Use [`journal_manager`] for work that registers no transport.
 pub(crate) async fn manager(
     global: &Global,
     transport: Option<&str>,
@@ -46,6 +50,7 @@ pub(crate) async fn manager(
             .driver(Arc::new(reyin_driver_zpl::ZplDriver))
             .transport(Arc::new(provider))
     } else {
+        let ble_usable = ble_usable(kinds.as_deref()).await?;
         let mut builder = Manager::builder();
         for driver in reyin::Drivers::all() {
             builder = builder.driver(driver);
@@ -54,7 +59,7 @@ pub(crate) async fn manager(
             let selected = kinds
                 .as_ref()
                 .is_none_or(|kinds| kinds.contains(&provider.kind()));
-            if selected {
+            if selected && (ble_usable || !is_bluetooth(provider.kind())) {
                 builder = builder.transport(provider);
             }
         }
@@ -74,17 +79,89 @@ pub(crate) async fn manager(
         command.args(["--pdf-worker", "--pdf-engine", "hayro"]);
         command
     };
+    // The worker is not a sandbox, so PDF
+    // input stays off unless the person passes `--pdf-input`; without a backend
+    // the manager refuses PDF jobs and says how to turn it on.
+    let builder = if global.pdf_input {
+        builder.pdf_backend(std::sync::Arc::new(reyin::pdf::worker::WorkerBackend::new(
+            spawn,
+        )))
+    } else {
+        builder
+    };
     // Use the active catalog (built-in plus `<data-dir>/profiles` overrides) for
     // every profile lookup, including `add_manual`, so setup sees the same
     // profiles as `profile list`.
     builder
         .catalog(catalog(global).0)
-        .pdf_backend(std::sync::Arc::new(reyin::pdf::worker::WorkerBackend::new(
-            spawn,
-        )))
         .data_dir(&global.data_dir)
         .build()
         .await
+}
+
+/// Both Bluetooth transports (classic and low energy) need the system's Bluetooth permission.
+fn is_bluetooth(kind: reyin::TransportKind) -> bool {
+    reyin::Transports::is_bluetooth(kind)
+}
+
+/// What to do with the Bluetooth providers once the check has answered.
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+enum BluetoothPlan {
+    /// Register them.
+    Use,
+    /// Leave them out and say why on stderr.
+    Skip(String),
+    /// Bluetooth is all that was asked for: fail with this reason.
+    Refuse(String),
+}
+
+/// Whether the request involves a Bluetooth transport (no `--transport` means all of them).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn wants_bluetooth(kinds: Option<&[reyin::TransportKind]>) -> bool {
+    kinds.is_none_or(|kinds| kinds.iter().any(|kind| is_bluetooth(*kind)))
+}
+
+/// Decide from the requested kinds and the check's answer (`None` means available).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn bluetooth_plan(kinds: Option<&[reyin::TransportKind]>, reason: Option<String>) -> BluetoothPlan {
+    let Some(reason) = reason.filter(|_| wants_bluetooth(kinds)) else {
+        return BluetoothPlan::Use;
+    };
+    if kinds.is_some_and(|kinds| kinds.iter().all(|kind| is_bluetooth(*kind))) {
+        BluetoothPlan::Refuse(reason)
+    } else {
+        BluetoothPlan::Skip(reason)
+    }
+}
+
+/// Whether the Bluetooth providers can be used in this invocation.
+///
+/// Always true off macOS. On macOS the first Bluetooth use can end the whole process (see
+/// `reyin::bluetooth_check`), so it is checked in a child first. When Bluetooth is not available, a search
+/// over all transports skips it with one line on stderr; a Bluetooth-only request fails with
+/// the reason (exit 5).
+#[cfg(target_os = "macos")]
+async fn ble_usable(kinds: Option<&[reyin::TransportKind]>) -> Result<bool, reyin::Error> {
+    if !wants_bluetooth(kinds) {
+        return Ok(true);
+    }
+    match bluetooth_plan(kinds, reyin::bluetooth_check::unavailable_reason().await) {
+        BluetoothPlan::Use => Ok(true),
+        BluetoothPlan::Skip(reason) => {
+            eprintln!("reyin: Bluetooth skipped: {reason}");
+            Ok(false)
+        }
+        BluetoothPlan::Refuse(reason) => Err(parse::transport(format!(
+            "Bluetooth is not available: {reason}"
+        ))),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[allow(clippy::unused_async)]
+async fn ble_usable(_kinds: Option<&[reyin::TransportKind]>) -> Result<bool, reyin::Error> {
+    Ok(true)
 }
 
 /// A manager for journal and catalog work only: it registers no transport
@@ -227,5 +304,57 @@ mod tests {
         ] {
             assert_eq!(language_for_driver(driver), lang, "{driver}");
         }
+    }
+
+    fn reason() -> Option<String> {
+        Some("off".to_owned())
+    }
+
+    #[test]
+    fn all_transports_skip_bluetooth_and_go_on() {
+        assert_eq!(
+            bluetooth_plan(None, reason()),
+            BluetoothPlan::Skip("off".into())
+        );
+        assert_eq!(
+            bluetooth_plan(
+                Some(&[reyin::TransportKind::Ble, reyin::TransportKind::Usb]),
+                reason()
+            ),
+            BluetoothPlan::Skip("off".into())
+        );
+    }
+
+    #[test]
+    fn bluetooth_only_is_refused_with_the_reason() {
+        assert_eq!(
+            bluetooth_plan(Some(&[reyin::TransportKind::Ble]), reason()),
+            BluetoothPlan::Refuse("off".into())
+        );
+        assert_eq!(
+            bluetooth_plan(
+                Some(&[reyin::TransportKind::BtClassic, reyin::TransportKind::Ble]),
+                reason()
+            ),
+            BluetoothPlan::Refuse("off".into())
+        );
+    }
+
+    #[test]
+    fn other_transports_and_an_available_adapter_are_used() {
+        assert_eq!(
+            bluetooth_plan(
+                Some(&[reyin::TransportKind::Usb, reyin::TransportKind::Tcp]),
+                reason()
+            ),
+            BluetoothPlan::Use
+        );
+        assert_eq!(bluetooth_plan(None, None), BluetoothPlan::Use);
+        assert_eq!(
+            bluetooth_plan(Some(&[reyin::TransportKind::Ble]), None),
+            BluetoothPlan::Use
+        );
+        assert!(!wants_bluetooth(Some(&[reyin::TransportKind::Usb])));
+        assert!(wants_bluetooth(None));
     }
 }

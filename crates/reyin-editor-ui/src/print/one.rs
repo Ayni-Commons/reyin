@@ -120,8 +120,11 @@ pub(crate) fn printer_state(facts: PrinterFacts) -> PrinterState {
 /// The result of the printable-area check.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum AreaCheck {
-    /// Every printed element is inside the label.
+    /// Every printed element is inside the label and inside the safe margin.
     Inside,
+    /// This many elements are inside the label (so they print) but past the safe margin
+    /// of this size (`"3 mm"`, or `"safe"` when the sides differ).
+    PastMargin(usize, String),
     /// These elements reach past the label edge and would be cut off.
     Outside(Vec<String>),
 }
@@ -129,6 +132,11 @@ pub(crate) enum AreaCheck {
 impl AreaCheck {
     /// Whether the check passed.
     pub(crate) fn ok(&self) -> bool {
+        !matches!(self, Self::Outside(_))
+    }
+
+    /// Whether nothing is wrong at all: inside the label and inside the safe margin.
+    pub(crate) fn clean(&self) -> bool {
         matches!(self, Self::Inside)
     }
 
@@ -136,6 +144,12 @@ impl AreaCheck {
     pub(crate) fn sentence(&self) -> String {
         match self {
             Self::Inside => "Everything is inside the printable area.".to_string(),
+            Self::PastMargin(1, margin) => format!(
+                "1 item reaches past the {margin} safe margin. It is inside the printable area, so it will print, but some printers may trim it."
+            ),
+            Self::PastMargin(n, margin) => format!(
+                "{n} items reach past the {margin} safe margin. They are inside the printable area, so they will print, but some printers may trim them."
+            ),
             Self::Outside(names) => {
                 let shown: Vec<&str> = names.iter().take(3).map(String::as_str).collect();
                 let more = names.len().saturating_sub(shown.len());
@@ -182,7 +196,14 @@ pub(crate) fn area_check(doc: &LabelDocument) -> AreaCheck {
         }
     }
     if outside.is_empty() {
-        AreaCheck::Inside
+        // The same rule the designer keeps: what reaches past the safe margin still prints.
+        let past = crate::safe_area::outside(doc).len();
+        let guard = crate::print::realsize::guard_of(doc);
+        if past == 0 {
+            AreaCheck::Inside
+        } else {
+            AreaCheck::PastMargin(past, crate::print::realsize::margin_text(guard))
+        }
     } else {
         AreaCheck::Outside(outside)
     }
@@ -313,6 +334,21 @@ pub(crate) struct CopyRun {
     pub(crate) outcome: CopyOutcome,
 }
 
+/// The bookkeeping of one press of Print once its copies are over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RunEnd {
+    /// The copies this press sent: the Counter moves on by this many.
+    pub(crate) advance: u32,
+    /// The copies a retry of the rest continues after (0 when nothing is left to retry).
+    pub(crate) resume_sent: u32,
+}
+
+/// How many pictures a run draws: one for a label without a Counter, whatever the copies;
+/// one per copy still to send for a Counter.
+pub(crate) fn pictures_to_draw(has_counter: bool, copies_left: u32) -> u32 {
+    if has_counter { copies_left.max(1) } else { 1 }
+}
+
 impl CopyRun {
     /// A run of `total` copies of which `already_sent` left the app before (a
     /// retry). When that many or more were already sent (the copies were
@@ -353,6 +389,20 @@ impl CopyRun {
     pub(crate) fn stop(&mut self) {
         if self.wants_more() {
             self.outcome = CopyOutcome::Stopped;
+        }
+    }
+
+    /// Which of the run's pictures the next copy sends. A label without a Counter has one
+    /// picture, sent again for every copy; a Counter's copies each have their own, in order.
+    pub(crate) fn picture_index(&self, already_sent: u32, pictures: usize) -> usize {
+        ((self.sent - already_sent) as usize).min(pictures.saturating_sub(1))
+    }
+
+    /// What a finished (or stopped, or failed) run leaves behind.
+    pub(crate) fn end(&self, already_sent: u32) -> RunEnd {
+        RunEnd {
+            advance: self.sent - already_sent,
+            resume_sent: self.resume_from(),
         }
     }
 
@@ -414,6 +464,64 @@ mod tests {
         format!(
             r#"{{"type":"rect","id":"{id}","frame":{{"x":{x},"y":{y},"w":{w},"h":{h}}},"strokeUm":200}}"#
         )
+    }
+
+    #[test]
+    fn a_plain_label_is_drawn_once_and_a_counter_once_per_copy() {
+        assert_eq!(pictures_to_draw(false, 99), 1);
+        assert_eq!(pictures_to_draw(true, 5), 5);
+        assert_eq!(pictures_to_draw(true, 0), 1);
+        // One picture serves every copy of a plain label.
+        let run = CopyRun::new(5, 0);
+        assert_eq!(run.picture_index(0, 1), 0);
+    }
+
+    #[test]
+    fn a_failure_after_two_of_five_advances_two_and_the_retry_continues_at_copy_three() {
+        let mut run = CopyRun::new(5, 0);
+        for expect in 0..2 {
+            assert_eq!(run.picture_index(0, 5), expect);
+            run.copy_sent();
+        }
+        assert_eq!(run.picture_index(0, 5), 2);
+        run.copy_failed();
+        assert_eq!(
+            run.end(0),
+            RunEnd {
+                advance: 2,
+                resume_sent: 2
+            }
+        );
+        // The retry draws the 3 copies left, from the Counter as advanced.
+        let mut retry = CopyRun::new(5, 2);
+        assert_eq!(retry.picture_index(2, 3), 0);
+        retry.copy_sent();
+        retry.copy_sent();
+        assert_eq!(retry.picture_index(2, 3), 2);
+        retry.copy_sent();
+        assert!(!retry.wants_more());
+        assert_eq!(
+            retry.end(2),
+            RunEnd {
+                advance: 3,
+                resume_sent: 0
+            }
+        );
+    }
+
+    #[test]
+    fn a_stop_after_two_advances_two_and_leaves_nothing_to_retry() {
+        let mut run = CopyRun::new(5, 0);
+        run.copy_sent();
+        run.copy_sent();
+        run.stop();
+        assert_eq!(
+            run.end(0),
+            RunEnd {
+                advance: 2,
+                resume_sent: 0
+            }
+        );
     }
 
     #[test]
@@ -481,20 +589,45 @@ mod tests {
     }
 
     #[test]
-    fn elements_inside_the_label_pass_the_area_check() {
-        let doc = label(&rect("box", 1000, 1000, 48_000, 28_000));
+    fn elements_inside_the_safe_margin_pass_the_area_check() {
+        let doc = label(&rect("box", 3000, 3000, 44_000, 24_000));
         assert_eq!(area_check(&doc), AreaCheck::Inside);
-        assert!(area_check(&doc).sentence().contains("inside"));
-        // Touching the edge exactly, or by less than a dot, is still inside.
+        assert_eq!(
+            area_check(&doc).sentence(),
+            "Everything is inside the printable area."
+        );
+    }
+
+    #[test]
+    fn content_past_the_safe_margin_is_said_plainly_never_called_inside() {
+        // Touching the label edge exactly, or by less than a dot, still prints.
         let edge = label(&rect("box", 0, 0, 50_100, 30_000));
-        assert_eq!(area_check(&edge), AreaCheck::Inside);
+        let check = area_check(&edge);
+        assert_eq!(check, AreaCheck::PastMargin(1, "3 mm".to_string()));
+        assert!(
+            check.ok() && !check.clean(),
+            "it prints, but it is not clean"
+        );
+        assert_eq!(
+            check.sentence(),
+            "1 item reaches past the 3 mm safe margin. It is inside the printable area, so it will print, but some printers may trim it."
+        );
+        let two = label(&format!(
+            "{},{}",
+            rect("a", 1000, 3000, 10_000, 5000),
+            rect("b", 20_000, 1000, 10_000, 5000)
+        ));
+        assert_eq!(
+            area_check(&two).sentence(),
+            "2 items reach past the 3 mm safe margin. They are inside the printable area, so they will print, but some printers may trim them."
+        );
     }
 
     #[test]
     fn an_element_past_the_edge_fails_the_area_check_by_name() {
         let doc = label(&format!(
             "{},{}",
-            rect("inside", 1000, 1000, 10_000, 10_000),
+            rect("inside", 3000, 3000, 10_000, 10_000),
             rect("wide", 45_000, 1000, 10_000, 10_000)
         ));
         let check = area_check(&doc);

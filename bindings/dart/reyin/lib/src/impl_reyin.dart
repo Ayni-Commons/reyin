@@ -50,6 +50,7 @@ class Reyin {
       jsonEncode({
         'dataDir': dataDir,
         'mode': wireMode,
+        'pdfInput': config?.pdfInput ?? false,
       }),
       keyStore: keyStore,
     );
@@ -80,7 +81,7 @@ class Reyin {
   void _check() {
     if (_closed) {
       throw const ReyinException(
-          code: ErrorCode.internal, message: 'The API is closed.');
+          code: ErrorCode.closed, message: 'manager is closed');
     }
   }
 

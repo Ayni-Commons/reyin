@@ -16,8 +16,8 @@ Python layer, asyncio and blocking facades, and a `reyin` console script.
 
 ## Install
 
-The package is not published on PyPI yet. Build and install the wheel from a checkout (requires Rust and
-maturin):
+This is a pre-release (`0.1.0a3`); publishing it to PyPI is a maintainer step, so until it appears there, build
+and install the wheel from a checkout (requires Rust and maturin):
 
 ```console
 cd bindings/python
@@ -51,7 +51,8 @@ asyncio.run(main())
 ```python
 import reyin
 
-manager = reyin.sync.Manager(data_dir="~/.reyin")
+# pdf_input=True: PDF input is off by default (see Documents below).
+manager = reyin.sync.Manager(data_dir="~/.reyin", pdf_input=True)
 try:
     printer = manager.printer("zebra-zd421-xxxx")
     info = printer.print(reyin.Document.pdf("label.pdf"))
@@ -68,12 +69,16 @@ finally:
 `media_size` uses 50 x 40 mm so the examples work as written.
 
 ```console
-python examples/full_api.py     # exercises the documented API on the simulator
+python examples/full_api.py       # exercises the documented API on the simulator
+python examples/print_template.py # a template with two data-merge records
 ```
 
 ## Documents
 
-PDF is rendered in-process by this binding; there is no worker option yet. For
+PDF input is off by default: a PDF job raises `ReyinError` (`E_UNSUPPORTED_FORMAT`)
+unless the manager is created with `pdf_input=True` (also `--pdf-input` on the
+`reyin` console script), because PDF is parsed with no sandbox (a known limitation).
+With it on, PDF is rendered in-process by this binding; there is no worker option yet. For
 untrusted PDFs use the daemon or the worker-enabled CLI/C ABI (follow-up package
 `embedders-bindings`).
 
@@ -182,7 +187,7 @@ self-contained and are what a future `pip install reyin` would serve.
   already terminal job yields one synthetic terminal event and stops; the
   snapshot is re-read after subscribing (the bus has no replay), and after an
   overflow a finished job is still reported from the journal.
-- PDF rendering follows the workspace PDFium configuration; no PDFium binary
-  is bundled in the wheel.
+- PDF input is off unless `pdf_input=True`; PDF rendering then uses the built-in Rust
+  renderer (`hayro`, the `reyin-pdf` default); no PDFium binary is needed or bundled in the wheel.
 - No PyPI publication or real-hardware verification is part of this package's
   local verification.

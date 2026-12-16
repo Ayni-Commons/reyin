@@ -177,7 +177,7 @@ impl ConnectError {
             Self::Offer(OfferError::Payload(PayloadError::Replay)) => "E_REPLAY",
             Self::Session(SessionError::StaleStatus) => "E_STALE_STATUS",
             Self::Session(SessionError::Expired) => "E_EXPIRED",
-            Self::Session(SessionError::Replay) => "E_REPLAY",
+            Self::Session(SessionError::Replay | SessionError::SequenceJump) => "E_REPLAY",
             Self::Session(SessionError::Identity | SessionError::Signature) => "E_SIG",
             Self::Device { code, .. } => code,
             _ => "E_INTERNAL",

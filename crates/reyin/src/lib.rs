@@ -38,6 +38,8 @@ pub mod automation;
 pub mod batch;
 #[cfg(feature = "blocking")]
 pub mod blocking;
+#[cfg(all(feature = "bluetooth-check", target_os = "macos"))]
+pub mod bluetooth_check;
 #[cfg(feature = "control-client")]
 pub mod control;
 #[cfg(feature = "ipp-server")]
@@ -47,12 +49,20 @@ pub mod ipp;
 /// Building it starts provider supervision; use an injected `Manager::builder()`
 /// with only simulator transports in tests and demos.
 pub fn manager() -> ManagerBuilder {
+    manager_with(true)
+}
+
+/// Like [`manager`], and with `bluetooth` false it leaves out both Bluetooth transports (for a
+/// host that found Bluetooth unusable; see `bluetooth_check` on macOS).
+pub fn manager_with(bluetooth: bool) -> ManagerBuilder {
     let mut builder = Manager::builder();
     for driver in Drivers::all() {
         builder = builder.driver(driver);
     }
     for provider in Transports::all() {
-        builder = builder.transport(provider);
+        if bluetooth || !Transports::is_bluetooth(provider.kind()) {
+            builder = builder.transport(provider);
+        }
     }
     builder
 }
@@ -93,6 +103,12 @@ impl Drivers {
 /// Enabled concrete providers. Construction does not enumerate devices.
 pub struct Transports;
 impl Transports {
+    /// Whether `kind` is one of the two Bluetooth transports, which need the system's Bluetooth
+    /// permission (classic and low energy).
+    pub fn is_bluetooth(kind: TransportKind) -> bool {
+        matches!(kind, TransportKind::BtClassic | TransportKind::Ble)
+    }
+
     /// Construct providers available on this platform. Mobile BLE hosts inject
     /// their host backend into a core builder instead of using a desktop backend.
     #[allow(unused_mut, clippy::vec_init_then_push)]

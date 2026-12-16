@@ -155,33 +155,35 @@ return (() => {
         ].filter(Boolean).join(' ') || 'none';
         palette.style.transform = 'scale(' + bounded(box.dataset.inverseZoom, 0.1, 4) + ')';
     }
+    // The rulers stick over the workspace: the palette belongs in the area they leave
+    // free, so it flips below the element when there is no room above.
+    function freeArea() {
+        const edge = (selector, side) => {
+            const ruler = workspace.querySelector(selector);
+            return ruler ? ruler.getBoundingClientRect()[side] : null;
+        };
+        return freeAreaOf(workspace.getBoundingClientRect(), edge('.canvas-ruler-h', 'bottom'), edge('.canvas-ruler-v', 'right'));
+    }
     function place() {
         if (!editor.isConnected || !palette.isConnected) return;
         applyFormatting();
         follow();
         const edit = editor.getBoundingClientRect();
-        const host = workspace.getBoundingClientRect();
+        const host = freeArea();
         const scale = editor.offsetWidth ? edit.width / editor.offsetWidth : 1;
         const inverseZoom = bounded(box.dataset.inverseZoom, 0.1, 4);
         const uiScale = scale * inverseZoom;
         palette.style.maxWidth = Math.min(290, Math.max(120, (host.width - 2 * margin) / uiScale)) + 'px';
         const { width, height } = palette.getBoundingClientRect();
-        const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
-        const left = clamp(edit.left, host.left + margin, host.right - width - margin);
-        const top = clamp(edit.top, host.top + margin, host.bottom - height - margin);
-        const candidates = [
-            { x: left, y: edit.top - height - gap },
-            { x: left, y: edit.bottom + gap },
-            { x: edit.right + gap, y: top },
-            { x: edit.left - width - gap, y: top },
-        ];
-        const fits = ({x, y}) => x >= host.left && y >= host.top
-            && x + width <= host.right && y + height <= host.bottom;
-        const rect = candidates.find(fits) ?? candidates[1];
+        const spots = spotsAround(edit, host, width, height, gap, margin,
+            ['above', 'below', 'right', 'left']);
+        const rect = pickSpot(spots, host, width, height, 1);
+        const fitsHost = rect.x >= host.left && rect.y >= host.top
+            && rect.x + width <= host.right && rect.y + height <= host.bottom;
         palette.style.left = ((rect.x - edit.left) / scale) + 'px';
         palette.style.top = ((rect.y - edit.top) / scale) + 'px';
         palette.style.visibility = 'visible';
-        if (first && !fits(rect)) {
+        if (first && !fitsHost) {
             first = false;
             palette.scrollIntoView(options);
         }

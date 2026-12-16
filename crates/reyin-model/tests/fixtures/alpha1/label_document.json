@@ -1,0 +1,251 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "Shipping label",
+  "media": {
+    "size": { "width": 101600, "length": 152400 },
+    "kind": "die-cut",
+    "dpi": { "fixed": { "x": 203, "y": 203 } }
+  },
+  "orientation": 90,
+  "margins": { "top": 2540, "right": 2540, "bottom": 2540, "left": 2540 },
+  "variables": [
+    {
+      "key": "recipient",
+      "label": "Recipient",
+      "required": true,
+      "kind": { "type": "text", "maxLen": 80 }
+    },
+    {
+      "key": "note",
+      "label": "Note",
+      "kind": { "type": "multiline" },
+      "default": "Handle with care"
+    },
+    {
+      "key": "price",
+      "label": "Price",
+      "kind": { "type": "number", "pattern": "#,##0.00" }
+    },
+    {
+      "key": "ship_date",
+      "label": "Ship date",
+      "kind": { "type": "date", "rule": "today+3d" }
+    },
+    {
+      "key": "serial",
+      "label": "Serial",
+      "kind": { "type": "counter", "start": 1000, "step": 1, "pad": 6 }
+    },
+    {
+      "key": "size",
+      "label": "Size",
+      "kind": { "type": "choice", "options": ["S", "M", "L"] }
+    },
+    {
+      "key": "fragile",
+      "label": "Fragile",
+      "kind": { "type": "boolean" }
+    },
+    {
+      "key": "photo",
+      "label": "Photo",
+      "kind": { "type": "image" }
+    },
+    {
+      "key": "wifi_key",
+      "label": "Wi-Fi key",
+      "kind": { "type": "secret" }
+    },
+    {
+      "key": "private_key",
+      "label": "Private key",
+      "kind": { "type": "secret", "multiline": true }
+    },
+    {
+      "key": "qr_data",
+      "label": "QR data",
+      "kind": { "type": "qr" }
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "title",
+      "frame": { "x": 5080, "y": 2540, "w": 60000, "h": 8000 },
+      "rotation": 0,
+      "locked": true,
+      "text": "Ship to: {{recipient}}",
+      "font": "Inter",
+      "sizePt": 12.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.2,
+      "fit": "shrink",
+      "invert": false,
+      "printIf": "fragile"
+    },
+    {
+      "type": "barcode",
+      "id": "ean",
+      "frame": { "x": 5080, "y": 20000, "w": 40000, "h": 12000 },
+      "symbology": "gs1-128",
+      "data": "(01)09501101530003",
+      "moduleUm": 330,
+      "heightUm": 12000,
+      "humanReadable": "below",
+      "checkDigit": true,
+      "gs1": true
+    },
+    {
+      "type": "qr",
+      "id": "qr",
+      "frame": { "x": 70000, "y": 20000, "w": 20000, "h": 20000 },
+      "rotation": 90,
+      "payload": { "v": "wifi", "ssid": "{{qr_data}}" },
+      "ecc": "H",
+      "minModuleUm": 400,
+      "version": 4,
+      "logo": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    },
+    {
+      "type": "matrix2d",
+      "id": "dm",
+      "frame": { "x": 5080, "y": 40000, "w": 15000, "h": 15000 },
+      "symbology": "datamatrix",
+      "data": "ABC123",
+      "moduleUm": 500,
+      "options": { "shape": "square" }
+    },
+    {
+      "type": "image",
+      "id": "logo-img",
+      "frame": { "x": 5080, "y": 60000, "w": 20000, "h": 10000 },
+      "source": "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "fit": "contain",
+      "dither": { "threshold": { "level": 128 } },
+      "threshold": 200
+    },
+    {
+      "type": "line",
+      "id": "rule",
+      "frame": { "x": 5080, "y": 75000, "w": 90000, "h": 0 },
+      "x2": 90000,
+      "y2": 0,
+      "thicknessUm": 200
+    },
+    {
+      "type": "rect",
+      "id": "box",
+      "frame": { "x": 5080, "y": 80000, "w": 40000, "h": 20000 },
+      "strokeUm": 150,
+      "fill": "hatch",
+      "cornerRadiusUm": 2000
+    },
+    {
+      "type": "ellipse",
+      "id": "oval",
+      "frame": { "x": 60000, "y": 80000, "w": 20000, "h": 10000 },
+      "hidden": true,
+      "strokeUm": 100,
+      "fill": "black"
+    },
+    {
+      "type": "date",
+      "id": "printed",
+      "frame": { "x": 5080, "y": 105000, "w": 30000, "h": 5000 },
+      "format": "dd/MM/yyyy",
+      "offset": "+3d",
+      "timezone": "Europe/Lisbon",
+      "style": { "font": "Inter", "sizePt": 8.0, "weight": 400, "align": "left" }
+    },
+    {
+      "type": "counter",
+      "id": "serial-no",
+      "frame": { "x": 40000, "y": 105000, "w": 30000, "h": 5000 },
+      "name": "serials",
+      "start": 1,
+      "step": 1,
+      "pad": 5,
+      "prefix": "SN-",
+      "suffix": "",
+      "style": { "sizePt": 9.0, "weight": 600, "align": "right" }
+    },
+    {
+      "type": "table",
+      "id": "items",
+      "frame": { "x": 5080, "y": 115000, "w": 90000, "h": 30000 },
+      "columns": [60000, 30000],
+      "rows": [
+        [
+          { "text": "Widget", "style": { "weight": 700 }, "valign": "top", "fit": "wrap", "invert": false },
+          { "text": "{{price}}", "valign": "middle", "fit": "shrink", "invert": true }
+        ]
+      ],
+      "borders": true
+    },
+    {
+      "type": "group",
+      "id": "footer",
+      "frame": { "x": 0, "y": 140000, "w": 101600, "h": 12400 },
+      "children": [
+        {
+          "type": "text",
+          "id": "footer-text",
+          "frame": { "x": 5080, "y": 0, "w": 90000, "h": 5000 },
+          "text": "Thank you!",
+          "sizePt": 8.0,
+          "weight": 400,
+          "italic": true,
+          "align": "center",
+          "valign": "bottom",
+          "lineSpacing": 1.0,
+          "fit": "none",
+          "invert": false
+        }
+      ]
+    },
+    {
+      "type": "raw-passthrough",
+      "id": "zpl-extra",
+      "frame": { "x": 0, "y": 0, "w": 0, "h": 0 },
+      "language": "zpl",
+      "data": "^FO50,50^FDX^FS"
+    },
+    {
+      "type": "raw-passthrough",
+      "id": "other-extra",
+      "frame": { "x": 0, "y": 0, "w": 0, "h": 0 },
+      "language": { "other": "star-prnt" },
+      "data": "raw bytes"
+    }
+  ],
+  "printDefaults": {
+    "labelMode": "cutter",
+    "tearOffset": 0,
+    "mediaTracking": "gap",
+    "mediaTopOffset": 0,
+    "mediaLeftOffset": 0,
+    "darknessPct": 65,
+    "resolution": { "x": 203, "y": 203 },
+    "roll": { "index": 1 },
+    "speedIpsX10": 20,
+    "mediaSize": { "width": 101600, "length": 152400 },
+    "printMethod": "direct-thermal",
+    "copies": 1,
+    "cutEvery": 2,
+    "dither": "ordered",
+    "scaling": "auto",
+    "orientation": 0
+  },
+  "lengthMode": { "mode": "auto", "endMargin": 5000, "min": 50000, "max": 200000 },
+  "repeat": { "across": 2, "columnGap": 3000 },
+  "meta": {
+    "created": "2026-10-31T09:15:00Z",
+    "modified": "2026-10-31T10:22:00Z",
+    "tags": ["shipping", "demo"],
+    "template": true
+  }
+}

@@ -1645,3 +1645,58 @@ fn a_dense_rsa_sized_qr_does_not_warn_at_m_and_gets_larger_modules_at_l() {
             .any(|w| matches!(w, LayoutWarning::QrLowErrorCorrection { .. }))
     );
 }
+
+/// An asset source that panics, standing in for a decoder bug reached by one hostile image.
+struct PanickingAssets;
+
+impl reyin_render::AssetSource for PanickingAssets {
+    fn asset(&self, _hash: &str) -> Option<&[u8]> {
+        panic!("decoder bug reached by a hostile image")
+    }
+}
+
+#[test]
+fn a_panicking_image_does_not_poison_the_shared_renderer() {
+    let m = label_media(50, 40);
+    let image = Element::Image(ImageElement {
+        common: common("img", 3000, 3000, 20_000, 20_000),
+        source: "sha256:png".into(),
+        fit: ImageFit::Contain,
+        dither: None,
+        threshold: None,
+    });
+    let hostile = doc("hostile", &m, vec![image.clone()]);
+    let valid_image = doc("image", &m, vec![image]);
+    let valid_text = doc(
+        "text",
+        &m,
+        vec![text_el("t", 2000, 2000, 30_000, 8000, "Next")],
+    );
+    let mut assets = MemAssets::default();
+    assets.0.insert("sha256:png".into(), tiny_png());
+    let device = device(media(50, 40, 203), 203);
+    let renderer = Renderer::new(FontSet::bundled());
+
+    // The panicking label is refused with an internal error, never unwound to the caller.
+    let err = renderer
+        .layout(&hostile, &PanickingAssets, &device, NOW)
+        .unwrap_err();
+    assert_eq!(err.code(), reyin_model::ErrorCode::EInternal, "{err}");
+    let err = renderer
+        .layout_merge(
+            std::slice::from_ref(&hostile),
+            &PanickingAssets,
+            &device,
+            NOW,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), reyin_model::ErrorCode::EInternal, "{err}");
+
+    // The next valid labels lay out with the same renderer: neither lock is poisoned.
+    renderer
+        .layout(&valid_text, &NoAssets, &device, NOW)
+        .unwrap();
+    renderer
+        .layout_merge(std::slice::from_ref(&valid_image), &assets, &device, NOW)
+        .unwrap();
+}

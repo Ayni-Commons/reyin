@@ -509,7 +509,11 @@ impl WebHost {
     }
 
     fn is_sending(&self) -> bool {
-        *SCREEN_SENDING.peek()
+        // A tracked read, not `peek`: the Print screen draws "The print queue is running" from
+        // this, and must draw again when the flag clears. Its own send sets the flag from an
+        // effect after the render that ends the send, so an untracked read kept the message
+        // until something else redrew the screen (MO-3b).
+        SCREEN_SENDING()
             || self
                 .queue
                 .list()
@@ -569,7 +573,7 @@ async fn send_copy(
     let length = copy.media.length.map_or(0, |um| um.0);
     crate::print::send::send(
         copy.printer.0.clone(),
-        copy.png.clone(),
+        std::sync::Arc::from(&copy.png[..]),
         copy.media.width.0,
         length,
         adjust,
@@ -1017,6 +1021,7 @@ impl WebQueueApi {
         continuing: bool,
     ) -> Result<QueueRelease, ApiError> {
         require_queue_lock()?;
+        // A tracked read (see `WebHost::is_sending`); from an action it only reads the flag.
         if self.host.is_sending() {
             return Err(ApiError::new(ApiErrorKind::Busy).with_code("printer_busy"));
         }
@@ -1131,6 +1136,7 @@ impl reyin_editor_core::screens::queue::QueueApi for WebQueueApi {
     }
 
     async fn queue_sending(&self) -> Result<bool, ApiError> {
+        // A tracked read (see `WebHost::is_sending`); a caller in a render redraws when it clears.
         Ok(self.host.is_sending())
     }
 
@@ -1410,29 +1416,22 @@ fn failure_sentence(error: &ApiError) -> &'static str {
     }
 }
 
-/// The editor's own Add to queue on the web: keep the label for later, never send it. Returns
-/// the sentence the Print screen shows.
+/// The editor's own Add to queue on the web: keep the label for later, never send it. A
+/// Counter's copies are several requests, kept all or none. Returns the sentence the Print
+/// screen shows.
 pub(crate) async fn add_to_queue(
-    request: PictureRequest,
+    requests: Vec<PictureRequest>,
     contains_secrets: bool,
+    added: &crate::print_tab::Added,
 ) -> Result<String, String> {
-    let title = if request.title.trim().is_empty() {
-        "Label".to_string()
-    } else {
-        request.title.trim().to_string()
-    };
-    let copies = request.copies;
-    if contains_secrets || request.secret_present {
+    if contains_secrets || requests.iter().any(|r| r.secret_present) {
         return Err(SECRET_LABEL_REFUSED.to_string());
     }
     let api = WebQueueApi::new();
-    match reyin_editor_core::screens::queue::QueueApi::queue_add_picture(&api, request).await {
-        Ok(_) => Ok(format!(
-            "Added to the queue: {title}, {}. Nothing is sent until you press Print all.",
-            reyin_editor_core::queue::copies_text(copies)
-        )),
-        Err(error) if error.code == Some("secret_label") => Err(SECRET_LABEL_REFUSED.to_string()),
-        Err(error) => Err(add_error_sentence(&error)),
+    match crate::print_tab::add_all_or_none(&api, requests).await {
+        Ok(_) => Ok(added.sentence()),
+        Err(e) if e.error.code == Some("secret_label") => Err(SECRET_LABEL_REFUSED.to_string()),
+        Err(e) => Err(format!("{} {}", add_error_sentence(&e.error), e.outcome())),
     }
 }
 
@@ -1465,6 +1464,58 @@ mod tests {
         assert_eq!(summary_text(1, 1), "1 item, 1 label");
         assert_eq!(summary_text(0, 0), "0 items, 0 labels");
         assert_eq!(summary_text(2, 5), "2 items, 5 labels");
+    }
+
+    thread_local! {
+        static SCREEN_BUSY: std::cell::Cell<Option<Signal<bool>>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// The Print screen's part, as `print_tab` has it: its own send sets the shared flag from an
+    /// effect, and the screen draws the queue state from `is_sending`.
+    #[component]
+    fn PrintScreenModel() -> Element {
+        let busy = use_signal(|| false);
+        SCREEN_BUSY.with(|cell| cell.set(Some(busy)));
+        use_effect(move || {
+            let busy = busy();
+            if *SCREEN_SENDING.peek() != busy {
+                *SCREEN_SENDING.write() = busy;
+            }
+        });
+        let shown = if is_sending() {
+            "queue running"
+        } else {
+            "queue idle"
+        };
+        rsx! { p { "{shown}" } }
+    }
+
+    fn settle(dom: &mut VirtualDom) {
+        for _ in 0..8 {
+            dom.process_events();
+            let _ = dom.render_immediate_to_vec();
+        }
+    }
+
+    #[test]
+    fn the_print_screen_stops_saying_the_queue_runs_when_its_send_ends() {
+        let mut dom = VirtualDom::new(PrintScreenModel);
+        dom.rebuild_in_place();
+        dom.in_runtime(reset_for_tests);
+        settle(&mut dom);
+        assert!(dioxus_ssr::render(&dom).contains("queue idle"));
+        let busy = SCREEN_BUSY.with(std::cell::Cell::get).expect("rendered");
+        let mut set = |value: bool| {
+            let mut busy = busy;
+            dom.in_runtime(|| busy.set(value));
+            settle(&mut dom);
+            dioxus_ssr::render(&dom)
+        };
+        assert!(set(true).contains("queue running"), "a send in progress");
+        assert!(
+            set(false).contains("queue idle"),
+            "the message clears when the send ends, without another redraw"
+        );
     }
 
     /// The signals of the queue need a Dioxus runtime; a host test gives each test its own.
@@ -1528,6 +1579,41 @@ mod tests {
         }
         let read = api.read().unwrap();
         api.view_of(&read, PageRequest::new(QUEUE_PAGE, QUEUE_PAGE))
+    }
+
+    #[test]
+    fn a_counter_that_does_not_fit_is_not_queued_half_way() {
+        in_runtime(|| {
+            reset_storage();
+            let api = WebQueueApi::new();
+            let tiny = |title: &str| PictureRequest {
+                png: b"\x89PNG\r\n\x1a\n".to_vec(),
+                width_um: 50_000,
+                length_um: 30_000,
+                dpi: 203,
+                copies: 1,
+                title: title.to_string(),
+                printer: "http://127.0.0.1:8632".to_string(),
+                adjust: PrintAdjust::default(),
+                secret_present: false,
+            };
+            for n in 0..(reyin_editor_core::queue::MAX_JOBS - 2) {
+                block_on(api.queue_add_picture(tiny(&format!("fill {n}")))).unwrap();
+            }
+            let items = |api: &WebQueueApi| api.read().unwrap().items.len();
+            let before = items(&api);
+            let three = (1..=3).map(|n| tiny(&format!("t ({n} of 3)"))).collect();
+            let refused = block_on(crate::print_tab::add_all_or_none(&api, three));
+            assert!(refused.is_err(), "three do not fit in two places");
+            assert_eq!(items(&api), before, "the first two were taken out again");
+            let two = (1..=2).map(|n| tiny(&format!("t ({n} of 2)"))).collect();
+            assert_eq!(
+                block_on(crate::print_tab::add_all_or_none(&api, two)).unwrap(),
+                2
+            );
+            assert_eq!(items(&api), before + 2);
+            crate::storage::write_print_queue("").unwrap();
+        });
     }
 
     #[test]

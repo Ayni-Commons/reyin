@@ -17,6 +17,11 @@ actual raster, verifies its physical simulator output and shuts down. Async
 applications use `Manager::builder()` with their own injected providers, or
 `reyin::manager()` to preload all enabled real providers.
 
+Two more examples end on the simulator the same way: `template-print` merges two records
+into a built-in template (`--features blocking,sim,drivers-zpl,templates`), and `batch-print`
+plans, starts and waits for a three-row batch (`--features blocking,sim,drivers-zpl,batch`).
+`tests/examples.rs` runs all three.
+
 The blocking facade owns a continuously driven worker runtime and can be called
 inside existing Tokio runtimes. An injected builder's runtime is overridden.
 Printer handles survive dropping the original Manager. Explicit `shutdown()`

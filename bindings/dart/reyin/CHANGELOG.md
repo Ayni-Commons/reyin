@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `ErrorCode.closed` (`E_CLOSED`) is new: a call on a manager, printer or job after the
+  manager closed fails with it instead of `ErrorCode.internal`, as in the Node.js and Python
+  bindings.
+
 - Breaking, security: `ErrorCode.insecureChannel` (`E_INSECURE_CHANNEL`) is new. `ws://` to a
   hub on a LAN or any host that is not a literal loopback address no longer connects, a hub
   with a private or self-signed certificate needs a pairing fingerprint (the operating-system

@@ -12865,58 +12865,58 @@ limitations under the License.
 ================================================================================
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - reyin-dart-glue 0.1.0-alpha.2
-  - reyin-node 0.1.0-alpha.2
-  - reyin-python 0.1.0-alpha.2
-  - reyin-cli 0.1.0-alpha.2
-  - reyin-server 0.1.0-alpha.2
-  - reyind 0.1.0-alpha.2
-  - reyin 0.1.0-alpha.2
-  - reyin-alloc-probe 0.1.0-alpha.2
-  - reyin-batch 0.1.0-alpha.2
-  - reyin-channel 0.1.0-alpha.2
-  - reyin-connect 0.1.0-alpha.2
-  - reyin-core 0.1.0-alpha.2
-  - reyin-data 0.1.0-alpha.2
-  - reyin-driver-brother-pt 0.1.0-alpha.2
-  - reyin-driver-brother-ql 0.1.0-alpha.2
-  - reyin-driver-catprinter 0.1.0-alpha.2
-  - reyin-driver-cpcl 0.1.0-alpha.2
-  - reyin-driver-dymo 0.1.0-alpha.2
-  - reyin-driver-epl 0.1.0-alpha.2
-  - reyin-driver-escpos 0.1.0-alpha.2
-  - reyin-driver-niimbot 0.1.0-alpha.2
-  - reyin-driver-tspl 0.1.0-alpha.2
-  - reyin-driver-zpl 0.1.0-alpha.2
-  - reyin-editor-core 0.1.0-alpha.2
-  - reyin-editor-ui 0.1.0-alpha.2
-  - reyin-fake 0.1.0-alpha.2
-  - reyin-ffi 0.1.0-alpha.2
-  - reyin-fixtures 0.1.0-alpha.2
-  - reyin-flow 0.1.0-alpha.2
-  - reyin-formats 0.1.0-alpha.2
-  - reyin-hooks 0.1.0-alpha.2
-  - reyin-ipp 0.1.0-alpha.2
-  - reyin-local-origin 0.1.0-alpha.2
-  - reyin-mobile-host 0.1.0-alpha.2
-  - reyin-model 0.1.0-alpha.2
-  - reyin-pdf 0.1.0-alpha.2
-  - reyin-profiles 0.1.0-alpha.2
-  - reyin-qr 0.1.0-alpha.2
-  - reyin-queue-conformance 0.1.0-alpha.2
-  - reyin-raster 0.1.0-alpha.2
-  - reyin-render 0.1.0-alpha.2
-  - reyin-sim 0.1.0-alpha.2
-  - reyin-sync 0.1.0-alpha.2
-  - reyin-target 0.1.0-alpha.2
-  - reyin-templates 0.1.0-alpha.2
-  - reyin-transport-ble 0.1.0-alpha.2
-  - reyin-transport-bt-classic 0.1.0-alpha.2
-  - reyin-transport-tcp 0.1.0-alpha.2
-  - reyin-transport-usb 0.1.0-alpha.2
-  - reyin-e2e-batch-automation 0.1.0-alpha.2
+  - reyin-dart-glue 0.1.0-alpha.3
+  - reyin-node 0.1.0-alpha.3
+  - reyin-python 0.1.0-alpha.3
+  - reyin-cli 0.1.0-alpha.3
+  - reyin-server 0.1.0-alpha.3
+  - reyind 0.1.0-alpha.3
+  - reyin 0.1.0-alpha.3
+  - reyin-alloc-probe 0.1.0-alpha.3
+  - reyin-batch 0.1.0-alpha.3
+  - reyin-channel 0.1.0-alpha.3
+  - reyin-connect 0.1.0-alpha.3
+  - reyin-core 0.1.0-alpha.3
+  - reyin-data 0.1.0-alpha.3
+  - reyin-driver-brother-pt 0.1.0-alpha.3
+  - reyin-driver-brother-ql 0.1.0-alpha.3
+  - reyin-driver-catprinter 0.1.0-alpha.3
+  - reyin-driver-cpcl 0.1.0-alpha.3
+  - reyin-driver-dymo 0.1.0-alpha.3
+  - reyin-driver-epl 0.1.0-alpha.3
+  - reyin-driver-escpos 0.1.0-alpha.3
+  - reyin-driver-niimbot 0.1.0-alpha.3
+  - reyin-driver-tspl 0.1.0-alpha.3
+  - reyin-driver-zpl 0.1.0-alpha.3
+  - reyin-editor-core 0.1.0-alpha.3
+  - reyin-editor-ui 0.1.0-alpha.3
+  - reyin-fake 0.1.0-alpha.3
+  - reyin-ffi 0.1.0-alpha.3
+  - reyin-fixtures 0.1.0-alpha.3
+  - reyin-flow 0.1.0-alpha.3
+  - reyin-formats 0.1.0-alpha.3
+  - reyin-hooks 0.1.0-alpha.3
+  - reyin-ipp 0.1.0-alpha.3
+  - reyin-local-origin 0.1.0-alpha.3
+  - reyin-mobile-host 0.1.0-alpha.3
+  - reyin-model 0.1.0-alpha.3
+  - reyin-pdf 0.1.0-alpha.3
+  - reyin-profiles 0.1.0-alpha.3
+  - reyin-qr 0.1.0-alpha.3
+  - reyin-queue-conformance 0.1.0-alpha.3
+  - reyin-raster 0.1.0-alpha.3
+  - reyin-render 0.1.0-alpha.3
+  - reyin-sim 0.1.0-alpha.3
+  - reyin-sync 0.1.0-alpha.3
+  - reyin-target 0.1.0-alpha.3
+  - reyin-templates 0.1.0-alpha.3
+  - reyin-transport-ble 0.1.0-alpha.3
+  - reyin-transport-bt-classic 0.1.0-alpha.3
+  - reyin-transport-tcp 0.1.0-alpha.3
+  - reyin-transport-usb 0.1.0-alpha.3
+  - reyin-e2e-batch-automation 0.1.0-alpha.3
   - dioxus-desktop 0.7.10
-  - xtask 0.1.0-alpha.2
+  - xtask 0.1.0-alpha.3
   - ab_glyph_rasterizer 0.1.10
   - allocator-api2 0.2.21
   - anes 0.1.6
@@ -13055,10 +13055,10 @@ Used by:
   - rustversion 1.0.23
   - ryu 1.0.23
   - semver 1.0.28
-  - serde 1.0.229
-  - serde_core 1.0.229
-  - serde_derive 1.0.229
-  - serde_json 1.0.154
+  - serde 1.0.230
+  - serde_core 1.0.230
+  - serde_derive 1.0.230
+  - serde_json 1.0.157
   - serde_repr 0.1.21
   - shlex 1.3.0
   - shlex 2.0.1
@@ -19613,7 +19613,7 @@ pinned to the bblanchon/pdfium-binaries release `chromium/8125`)
 
 Bundled fonts (vendored in `crates/reyin-render/fonts/`, license texts as
 `OFL-*.txt` beside each file; hashes and sources in `fonts/README.md`)
-  - Inter (variable), by The Inter Project Authors
+  - Inter (variable, upright and italic), by The Inter Project Authors
     (https://github.com/rsms/inter) — SIL Open Font License 1.1
   - Noto Sans Arabic (variable), by The Noto Project Authors
     (https://github.com/notofonts/arabic) — SIL Open Font License 1.1

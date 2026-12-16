@@ -155,7 +155,7 @@ pub(crate) fn InspectorBody(
     // Dynamic strings so the state's explanation is a live text node (tests and
     // screen readers get the same words).
     let lock_text = if state.all_locked {
-        "Locked. This layer is locked and read-only (D-06). Unlock it to change it, or keep editing in Layers.".to_string()
+        "Locked. This layer is locked and read-only. Unlock it to change it, or keep editing in Layers.".to_string()
     } else {
         format!(
             "{} of {} selected layers are locked; editing is disabled until they are unlocked.",

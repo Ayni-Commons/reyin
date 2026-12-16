@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "description": "The label format, version 1. It is frozen: label-document.schema.json describes it, the test crates/reyin-model/tests/compat_alpha1.rs opens every alpha.1 document and every revision listed here, and the promise of what may change in 1.x is in docs/standards/reyin-file-formats.md, section Compatibility promise.",
+  "schema": "label-document.schema.json",
+  "firstRelease": "0.1.0-alpha.1",
+  "readsUpTo": 4,
+  "revisions": {
+    "1": "the base format",
+    "2": "embedded images (meta.images)",
+    "3": "text decorations (underline, strikethrough)",
+    "4": "styled text runs (runs)"
+  }
+}

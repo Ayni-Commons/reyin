@@ -222,6 +222,9 @@ pub const fn problem_sentence(problem: RunProblem) -> &'static str {
         RunProblem::DecisionExpired => {
             "This run was interrupted and nobody decided in time, so Reyin ended it."
         }
+        RunProblem::PrintDisabled => {
+            "This run was stopped: printing from flows is off. Turn on [batch] enabled in the daemon configuration."
+        }
         RunProblem::Other => "This run failed for a reason this version of Reyin does not know.",
     }
 }

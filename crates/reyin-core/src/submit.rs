@@ -14,7 +14,7 @@ use reyin_model::units::Um;
 use reyin_model::{Error, ErrorCode};
 
 use reyin_model::document::Document;
-use reyin_model::options::PrintOptions;
+use reyin_model::options::{MediaTracking, PrintOptions};
 
 use crate::actor;
 use crate::manager::Inner;
@@ -369,7 +369,8 @@ impl Printer {
         .await
     }
 
-    /// Resolve options, write the driver's settings commands, persist them.
+    /// Resolve options, write the driver's settings commands, persist them. Refused with a
+    /// retryable `E_TRANSPORT_BUSY` while a job prints, never run between its pages.
     pub async fn apply_settings(&self, opts: &PrintOptions) -> Result<(), Error> {
         actor::command(&self.inner, &self.id, |reply| {
             actor::Command::ApplySettings {
@@ -381,15 +382,30 @@ impl Printer {
     }
 
     /// Calibrate media sensors; returns the measured label length when the
-    /// language can report one.
+    /// language can report one. Refused with a retryable `E_TRANSPORT_BUSY` while a job
+    /// prints, never run between its pages.
     pub async fn calibrate(&self) -> Result<Option<Um>, Error> {
         actor::command(&self.inner, &self.id, |reply| actor::Command::Calibrate {
+            tracking: None,
             reply,
         })
         .await
     }
 
-    /// Print an identify/self-test label or flash a light.
+    /// Calibrate the sensor for `tracking` stock (TSPL: `GAPDETECT` or `BLINEDETECT`).
+    /// Refused as unsupported when the profile has no sensor for it or the driver no
+    /// command ([`reyin_model::driver::calibration_commands`]), and with a retryable
+    /// `E_TRANSPORT_BUSY` while a job prints (never between its pages). Feeds labels; returns the measured label length when the language reports it.
+    pub async fn calibrate_for(&self, tracking: MediaTracking) -> Result<Option<Um>, Error> {
+        actor::command(&self.inner, &self.id, |reply| actor::Command::Calibrate {
+            tracking: Some(tracking),
+            reply,
+        })
+        .await
+    }
+
+    /// Print an identify/self-test label or flash a light. Refused with a retryable
+    /// `E_TRANSPORT_BUSY` while a job prints, never run between its pages.
     pub async fn identify(&self) -> Result<(), Error> {
         actor::command(&self.inner, &self.id, |reply| actor::Command::Identify {
             reply,

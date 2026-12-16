@@ -54,7 +54,7 @@
         "type": "text",
         "maxLen": 120
       },
-      "label": "Allergens (Reg. 1169/2011 Annex II)",
+      "label": "Allergens",
       "required": false,
       "default": null
     },

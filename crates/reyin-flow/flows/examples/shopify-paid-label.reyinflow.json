@@ -50,12 +50,9 @@
         "printer": "label-printer",
         "copies": 1,
         "data": {
-          "order_name": "{{ trigger.payload.name }}",
-          "recipient": "{{ trigger.payload.shipping_address.name }}",
-          "address1": "{{ trigger.payload.shipping_address.address1 }}",
-          "city": "{{ trigger.payload.shipping_address.city }}",
-          "postal_code": "{{ trigger.payload.shipping_address.zip }}",
-          "country": "{{ trigger.payload.shipping_address.country_code ?? \"\" }}"
+          "sender": "Example Shop",
+          "order_no": "{{ trigger.payload.name }}",
+          "recipient": "{{ trigger.payload.shipping_address.name }}, {{ trigger.payload.shipping_address.address1 }}, {{ trigger.payload.shipping_address.zip }} {{ trigger.payload.shipping_address.city }} {{ trigger.payload.shipping_address.country_code ?? \"\" }}"
         }
       },
       "retry": {

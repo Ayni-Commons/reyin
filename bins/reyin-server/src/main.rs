@@ -13,21 +13,52 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use reyin_channel::EndpointPolicy;
+use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 
 /// Largest accepted label PNG body.
 const MAX_BODY: usize = 8 * 1024 * 1024;
 
 /// Largest request body read for `GET /printers`, which needs none.
 const MAX_LIST_BODY: usize = 1024;
+
+/// Connections served at once; one more is refused with 503 at once, so a flood of connections cannot exhaust the server.
+const MAX_CONNECTIONS: usize = 64;
+
+/// How long a client may take to send a request's headers, and so how long an idle
+/// keep-alive connection may stay open.
+const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a client may take to send a request body in full (a slow-body client gets 408).
+const BODY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The limits that keep one local process from tying the demo server up.
+#[derive(Clone, Copy, Debug)]
+struct Limits {
+    max_connections: usize,
+    header_timeout: Duration,
+    body_timeout: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_connections: MAX_CONNECTIONS,
+            header_timeout: HEADER_TIMEOUT,
+            body_timeout: BODY_TIMEOUT,
+        }
+    }
+}
 
 /// The JSON body of `GET /printers`: `{"printers":[{"name":"..."}]}`, the fixed
 /// names of the simulated printers (`reyin_fake`), no host data and no paths.
@@ -143,6 +174,7 @@ struct ServeOptions {
     allowed: Option<Arc<str>>,
     /// Where printed pages are written (`--dump`), shared by every connection of the run.
     dump: Option<Arc<DumpTarget>>,
+    limits: Limits,
 }
 
 /// Check an `--allow-origin` value: `*` or `scheme://host[:port]` with no path.
@@ -221,7 +253,7 @@ async fn handle(
     if origin.is_some() && cors.is_none() {
         return Ok(reply(StatusCode::FORBIDDEN, "origin not allowed\n"));
     }
-    let mut resp = route(req, options.dump.as_deref()).await;
+    let mut resp = route(req, options.dump.as_deref(), options.limits.body_timeout).await;
     if let Some(value) = cors {
         let headers = resp.headers_mut();
         if let Ok(v) = value.parse() {
@@ -258,16 +290,46 @@ fn declared_length(req: &Request<Incoming>) -> Option<usize> {
         .and_then(|v| v.parse::<usize>().ok())
 }
 
-async fn route(req: Request<Incoming>, dump: Option<&DumpTarget>) -> Response<Full<Bytes>> {
+/// Read a request body of at most `max` bytes within `deadline`, or the reply that refuses it.
+async fn read_body(
+    req: Request<Incoming>,
+    max: usize,
+    deadline: Duration,
+) -> Result<Bytes, Box<Response<Full<Bytes>>>> {
+    if declared_length(&req).is_some_and(|n| n > max) {
+        return Err(Box::new(reply(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "body too large\n",
+        )));
+    }
+    let read = Limited::new(req.into_body(), max).collect();
+    match tokio::time::timeout(deadline, read).await {
+        Ok(Ok(collected)) => Ok(collected.to_bytes()),
+        Ok(Err(error)) if error.downcast_ref::<LengthLimitError>().is_some() => Err(Box::new(
+            reply(StatusCode::PAYLOAD_TOO_LARGE, "body too large\n"),
+        )),
+        Ok(Err(error)) => Err(Box::new(reply(
+            StatusCode::BAD_REQUEST,
+            format!("read body: {error}"),
+        ))),
+        Err(_) => Err(Box::new(reply(
+            StatusCode::REQUEST_TIMEOUT,
+            "body too slow\n",
+        ))),
+    }
+}
+
+async fn route(
+    req: Request<Incoming>,
+    dump: Option<&DumpTarget>,
+    body_timeout: Duration,
+) -> Response<Full<Bytes>> {
     if req.method() == Method::OPTIONS {
         return reply(StatusCode::NO_CONTENT, Bytes::new());
     }
     if req.method() == Method::GET && req.uri().path() == "/printers" {
         // The request needs no body; cap what is read from it all the same.
-        if declared_length(&req).is_some_and(|n| n > MAX_LIST_BODY) {
-            return reply(StatusCode::PAYLOAD_TOO_LARGE, "body too large\n");
-        }
-        return match Limited::new(req.into_body(), MAX_LIST_BODY).collect().await {
+        return match read_body(req, MAX_LIST_BODY, body_timeout).await {
             Ok(_) => {
                 let mut resp = reply(StatusCode::OK, printers_json());
                 let headers = resp.headers_mut();
@@ -285,28 +347,68 @@ async fn route(req: Request<Incoming>, dump: Option<&DumpTarget>) -> Response<Fu
                 );
                 resp
             }
-            Err(error) if error.downcast_ref::<LengthLimitError>().is_some() => {
-                reply(StatusCode::PAYLOAD_TOO_LARGE, "body too large\n")
-            }
-            Err(error) => reply(StatusCode::BAD_REQUEST, format!("read body: {error}")),
+            Err(refusal) => *refusal,
         };
     }
     if req.method() == Method::POST && req.uri().path() == "/print" {
-        if declared_length(&req).is_some_and(|n| n > MAX_BODY) {
-            return reply(StatusCode::PAYLOAD_TOO_LARGE, "body too large\n");
-        }
-        return match Limited::new(req.into_body(), MAX_BODY).collect().await {
-            Ok(collected) => match print_label(&collected.to_bytes(), dump) {
+        return match read_body(req, MAX_BODY, body_timeout).await {
+            Ok(png) => match print_label(&png, dump) {
                 Ok(state) => reply(StatusCode::OK, state),
                 Err(error) => reply(StatusCode::UNPROCESSABLE_ENTITY, error),
             },
-            Err(error) if error.downcast_ref::<LengthLimitError>().is_some() => {
-                reply(StatusCode::PAYLOAD_TOO_LARGE, "body too large\n")
-            }
-            Err(error) => reply(StatusCode::BAD_REQUEST, format!("read body: {error}")),
+            Err(refusal) => *refusal,
         };
     }
     reply(StatusCode::NOT_FOUND, "POST /print, GET /printers\n")
+}
+
+/// Serve connections on `listener` for ever. At most `max_connections` run at once: when
+/// they are all taken a new one gets a 503 at once and is closed, so idle sockets cannot
+/// starve the demo, and each connection must send its headers within `header_timeout`.
+async fn serve(listener: TcpListener, options: ServeOptions) {
+    let slots = Arc::new(Semaphore::new(options.limits.max_connections));
+    loop {
+        let stream = match listener.accept().await {
+            Ok((stream, _)) => stream,
+            Err(error) => {
+                eprintln!("reyin-server: accept error: {error}");
+                // Out of descriptors (EMFILE) would otherwise spin.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            }
+        };
+        let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
+            // Off the accept loop and bounded: a stuck client cannot hold the refusal up.
+            tokio::spawn(async move {
+                let mut stream = stream;
+                let refuse = async {
+                    stream
+                        .write_all(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                        .await?;
+                    // A clean close, so the client reads the 503 instead of a reset.
+                    stream.shutdown().await
+                };
+                let _ = tokio::time::timeout(Duration::from_secs(1), refuse).await;
+            });
+            continue;
+        };
+        let options = options.clone();
+        tokio::spawn(async move {
+            let header_timeout = options.limits.header_timeout;
+            let served = http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(header_timeout)
+                .serve_connection(
+                    TokioIo::new(stream),
+                    service_fn(move |req| handle(req, options.clone())),
+                )
+                .await;
+            if let Err(error) = served {
+                eprintln!("reyin-server: connection error: {error}");
+            }
+            drop(permit);
+        });
+    }
 }
 
 #[tokio::main]
@@ -360,26 +462,8 @@ async fn main() -> ExitCode {
             }
         };
         eprintln!("reyin-server: serving /print and /printers on {addr}");
-        loop {
-            match listener.accept().await {
-                Ok((stream, _)) => {
-                    let options = options.clone();
-                    tokio::spawn(async move {
-                        let io = TokioIo::new(stream);
-                        if let Err(error) = http1::Builder::new()
-                            .serve_connection(
-                                io,
-                                service_fn(move |req| handle(req, options.clone())),
-                            )
-                            .await
-                        {
-                            eprintln!("reyin-server: connection error: {error}");
-                        }
-                    });
-                }
-                Err(error) => eprintln!("reyin-server: accept error: {error}"),
-            }
-        }
+        serve(listener, options).await;
+        return ExitCode::SUCCESS;
     }
 
     let Some(path) = args.get(1) else {
@@ -779,6 +863,7 @@ mod tests {
         let options = super::ServeOptions {
             allowed: allowed.map(std::sync::Arc::from),
             dump,
+            ..Default::default()
         };
         tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
@@ -800,6 +885,109 @@ mod tests {
             out.extend_from_slice(&buf[..n]);
         }
         String::from_utf8_lossy(&out).into_owned()
+    }
+
+    /// Start `serve` on a loopback port with these limits and return its address.
+    async fn serve_with(limits: super::Limits) -> std::net::SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let options = super::ServeOptions {
+            limits,
+            ..Default::default()
+        };
+        tokio::spawn(super::serve(listener, options));
+        addr
+    }
+
+    /// Everything the server sends before it closes the connection or `wait` passes.
+    async fn read_reply(client: &mut tokio::net::TcpStream, wait: std::time::Duration) -> String {
+        use tokio::io::AsyncReadExt;
+        let mut out = Vec::new();
+        let _ = tokio::time::timeout(wait, client.read_to_end(&mut out)).await;
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    fn short_limits(max_connections: usize) -> super::Limits {
+        super::Limits {
+            max_connections,
+            header_timeout: std::time::Duration::from_millis(300),
+            body_timeout: std::time::Duration::from_millis(300),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_full_server_refuses_the_next_connection_at_once_and_recovers() {
+        use tokio::io::AsyncWriteExt;
+        let cap = 4;
+        // Deadlines far beyond the test, so nothing times out while the cap is held.
+        let secs = std::time::Duration::from_secs(60);
+        let addr = serve_with(super::Limits {
+            max_connections: cap,
+            header_timeout: secs,
+            body_timeout: secs,
+        })
+        .await;
+        let request = format!("GET /printers HTTP/1.1\r\n{BASE}\r\n");
+        let mut idle = Vec::new();
+        let mut refusal = String::new();
+        // Connect until the server answers 503: the idle ones are accepted first.
+        for _ in 0..cap * 3 {
+            let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let wait = std::time::Duration::from_millis(300);
+            let got = read_reply(&mut client, wait).await;
+            if got.starts_with("HTTP/1.1 503") {
+                refusal = got;
+                break;
+            }
+            // Accepted: it sent nothing and nothing came back, so it holds its slot.
+            idle.push(client);
+        }
+        assert!(refusal.starts_with("HTTP/1.1 503"), "no refusal: {refusal}");
+        assert!(
+            idle.len() <= cap,
+            "{} connections were accepted",
+            idle.len()
+        );
+        drop(idle);
+        // The slots free as the server sees the closes: poll, bounded.
+        for _ in 0..50 {
+            let mut again = tokio::net::TcpStream::connect(addr).await.unwrap();
+            again.write_all(request.as_bytes()).await.unwrap();
+            let got = read_reply(&mut again, std::time::Duration::from_millis(300)).await;
+            if got.starts_with("HTTP/1.1 200") {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the server never recovered");
+    }
+
+    #[tokio::test]
+    async fn a_client_that_never_finishes_its_headers_is_cut_off() {
+        use tokio::io::AsyncWriteExt;
+        let addr = serve_with(short_limits(4)).await;
+        let mut slow = tokio::net::TcpStream::connect(addr).await.unwrap();
+        slow.write_all(b"GET /printers HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Slow: ")
+            .await
+            .unwrap();
+        let started = std::time::Instant::now();
+        // The server closes (read_to_end returns) well inside the 5 s the test would allow.
+        let _ = read_reply(&mut slow, std::time::Duration::from_secs(5)).await;
+        assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    }
+
+    #[tokio::test]
+    async fn a_body_that_stops_arriving_gets_408() {
+        use tokio::io::AsyncWriteExt;
+        let addr = serve_with(short_limits(4)).await;
+        let mut slow = tokio::net::TcpStream::connect(addr).await.unwrap();
+        slow.write_all(
+            format!("POST /print HTTP/1.1\r\n{BASE}Content-Length: 1000\r\n\r\nabc").as_bytes(),
+        )
+        .await
+        .unwrap();
+        let reply = read_reply(&mut slow, std::time::Duration::from_secs(5)).await;
+        assert!(reply.starts_with("HTTP/1.1 408"), "{reply}");
     }
 
     #[test]

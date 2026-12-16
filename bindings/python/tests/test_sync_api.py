@@ -87,8 +87,10 @@ def test_close_is_idempotent_and_blocks_further_use(
     manager = reyin.sync.Manager(data_dir, simulator=True)
     manager.close()
     manager.close()
-    with pytest.raises(reyin.ReyinError):
+    with pytest.raises(reyin.ReyinError) as raised:
         manager.discover(timeout=0.1)
+    assert raised.value.code == "E_CLOSED"
+    assert str(raised.value) == "manager is closed"
 
 
 def test_context_manager_closes(data_dir: pathlib.Path) -> None:

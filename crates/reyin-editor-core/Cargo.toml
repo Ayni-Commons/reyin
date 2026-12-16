@@ -10,13 +10,13 @@ readme = "../../README.md"
 
 [dependencies]
 reyin-model = { workspace = true }
-reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.2", default-features = false }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.3", default-features = false }
 # "Today" for Date elements: the person's local date, read when the editor resolves.
 time = "0.3"
 # The IANA zone type of `DateClock::Fixed`; the zone lookup itself lives in reyin-templates.
 time-tz = { version = "2", default-features = false, features = ["db"] }
-reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.2" }
-reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.2" }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.3" }
+reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.3" }
 # The print queue keeps each job's picture as base64 text (already in the lockfile).
 base64 = "0.22"
 # The queue's event stream (`PrintQueueContract::events`); `reyin-model` already names it.

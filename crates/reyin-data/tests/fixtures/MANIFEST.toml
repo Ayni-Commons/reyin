@@ -279,8 +279,8 @@ generator = "tests/data/gen_fixtures.py"
 encoding = "utf-8"
 
 [[case]]
-id = "nul"
-file = "csv/nul.csv"
+id = "nul-byte"
+file = "csv/nul-byte.csv"
 format = "csv"
 sha256 = "f110a82a370399aef32fd44ab3e16b6a81455fa7b35d6d710c8a001a8f3619a8"
 expect = "E-NUL"

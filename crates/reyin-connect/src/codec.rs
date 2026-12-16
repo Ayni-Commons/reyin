@@ -23,10 +23,16 @@ pub enum CodecError {
 }
 
 /// Encode a value with deterministic map ordering.
+///
+/// Duplicate map keys are refused at any depth, keys included.
 pub fn encode(value: &Value) -> Result<Vec<u8>, CodecError> {
-    let normalized = normalize(value);
+    write(&normalize(value)?)
+}
+
+/// Plain CBOR serialization, no reordering.
+fn write(value: &Value) -> Result<Vec<u8>, CodecError> {
     let mut bytes = Vec::new();
-    ciborium::ser::into_writer(&normalized, &mut bytes)
+    ciborium::ser::into_writer(value, &mut bytes)
         .map_err(|error| CodecError::Encode(error.to_string()))?;
     Ok(bytes)
 }
@@ -35,7 +41,6 @@ pub fn encode(value: &Value) -> Result<Vec<u8>, CodecError> {
 pub fn decode_strict(bytes: &[u8]) -> Result<Value, CodecError> {
     let value: Value =
         ciborium::de::from_reader(bytes).map_err(|error| CodecError::Decode(error.to_string()))?;
-    check_duplicates(&value)?;
     if encode(&value)?.as_slice() != bytes {
         return Err(CodecError::NonCanonical);
     }
@@ -173,48 +178,38 @@ pub fn as_array(value: &Value) -> Option<&Vec<Value>> {
     }
 }
 
-fn normalize(value: &Value) -> Value {
-    match value {
+/// Copy of `value` with every map sorted by the encoded bytes of its keys.
+///
+/// Each key is normalized and encoded once, before the sort (fuzz F-1: encoding
+/// inside the comparator re-encoded nested key maps on every comparison, which
+/// grew exponentially with nesting). The work is now the size of the value
+/// times its nesting depth, and the decoder's recursion limit bounds the depth.
+/// Equal encoded keys are adjacent after the sort, so duplicates are refused here.
+fn normalize(value: &Value) -> Result<Value, CodecError> {
+    Ok(match value {
         Value::Map(entries) => {
-            let mut normalized: Vec<(Value, Value)> = entries
+            let mut keyed = entries
                 .iter()
-                .map(|(key, value)| (normalize(key), normalize(value)))
-                .collect();
-            normalized.sort_by(|left, right| {
-                let a = encode(&left.0).unwrap_or_default();
-                let b = encode(&right.0).unwrap_or_default();
-                a.cmp(&b)
-            });
-            Value::Map(normalized)
+                .map(|(key, value)| {
+                    let key = normalize(key)?;
+                    Ok((write(&key)?, key, normalize(value)?))
+                })
+                .collect::<Result<Vec<_>, CodecError>>()?;
+            keyed.sort_by(|left, right| left.0.cmp(&right.0));
+            if keyed.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+                return Err(CodecError::DuplicateKey);
+            }
+            Value::Map(
+                keyed
+                    .into_iter()
+                    .map(|(_, key, value)| (key, value))
+                    .collect(),
+            )
         }
-        Value::Array(items) => Value::Array(items.iter().map(normalize).collect()),
-        Value::Tag(tag, inner) => Value::Tag(*tag, Box::new(normalize(inner))),
+        Value::Array(items) => Value::Array(items.iter().map(normalize).collect::<Result<_, _>>()?),
+        Value::Tag(tag, inner) => Value::Tag(*tag, Box::new(normalize(inner)?)),
         other => other.clone(),
-    }
-}
-
-fn check_duplicates(value: &Value) -> Result<(), CodecError> {
-    match value {
-        Value::Map(entries) => {
-            let mut keys = std::collections::BTreeSet::new();
-            for (key, value) in entries {
-                let encoded = encode(key)?;
-                if !keys.insert(encoded) {
-                    return Err(CodecError::DuplicateKey);
-                }
-                check_duplicates(value)?;
-            }
-            Ok(())
-        }
-        Value::Array(items) => {
-            for item in items {
-                check_duplicates(item)?;
-            }
-            Ok(())
-        }
-        Value::Tag(_, inner) => check_duplicates(inner),
-        _ => Ok(()),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -258,6 +253,33 @@ mod tests {
         let mut raw = Vec::new();
         ciborium::ser::into_writer(&duplicate, &mut raw).unwrap();
         assert_eq!(decode_strict(&raw), Err(CodecError::DuplicateKey));
+    }
+
+    #[test]
+    fn nested_map_keys_encode_without_exponential_work() {
+        // Each level is a map keyed by the previous level and by an integer:
+        // re-encoding keys inside the sort comparator doubled the work per level.
+        let mut value = Value::Integer(0.into());
+        for level in 1..=100 {
+            value = Value::Map(vec![
+                (value, Value::Null),
+                (Value::Integer(level.into()), Value::Null),
+            ]);
+        }
+        let started = std::time::Instant::now();
+        let encoded = encode(&value).unwrap();
+        assert_eq!(encode(&decode_strict(&encoded).unwrap()).unwrap(), encoded);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[test]
+    fn encode_refuses_duplicate_keys_inside_a_key() {
+        let inner = Value::Map(vec![
+            (Value::Text("a".into()), Value::Null),
+            (Value::Text("a".into()), Value::Null),
+        ]);
+        let outer = Value::Map(vec![(inner, Value::Null)]);
+        assert_eq!(encode(&outer), Err(CodecError::DuplicateKey));
     }
 
     #[test]

@@ -4,6 +4,8 @@
 //! in the core (8 MB cap and structural validation), never a second parser.
 
 use crate::Tab;
+#[cfg(feature = "desktop")]
+use crate::close_guard::CLOSE_PENDING;
 use dioxus::prelude::*;
 use reyin_editor_core::Editor;
 use reyin_editor_core::store::{file_name_for, label_from_json, label_to_json};
@@ -32,6 +34,17 @@ pub(crate) static LAST_SAVED: GlobalSignal<String> = Signal::global(load_last_sa
 /// The web build's current save as (file name, data: href, saved snapshot).
 static WEB_DOWNLOAD: GlobalSignal<Option<(String, String, u64)>> = Signal::global(|| None);
 
+/// Counts the times the whole label was swapped for another (New, Open, a template),
+/// so screens can drop what belonged to the old one.
+pub(crate) static LABEL_EPOCH: GlobalSignal<u64> = Signal::global(|| 0);
+
+/// A different label is now being edited: the zoom is fitted again and screens that
+/// keep notes about the old label (the Print screen) start fresh.
+pub(crate) fn label_replaced() {
+    *crate::menu_bar::ZOOM_CHOICE.write() = 0;
+    *LABEL_EPOCH.write() += 1;
+}
+
 const LAST_SAVED_SETTING: &str = "last-label-path";
 /// The folder last used in the Save dialog, so the next Save opens there.
 #[cfg(feature = "desktop")]
@@ -46,10 +59,25 @@ fn load_last_saved() -> String {
     crate::storage::read_setting(LAST_SAVED_SETTING).unwrap_or_default()
 }
 
+/// Forget where a label was last saved or opened, and the folder of the last Save
+/// (Settings > Data). The files themselves stay where they are.
+pub(crate) fn forget_last_paths() {
+    crate::storage::write_setting(LAST_SAVED_SETTING, "");
+    #[cfg(feature = "desktop")]
+    crate::storage::write_setting(LAST_DIR_SETTING, "");
+    *LAST_SAVED.write() = String::new();
+}
+
 /// Read a label file's text into the pending-open state (or say why not).
 #[cfg(test)]
 pub(crate) fn offer_label(file_name: String, read: Result<String, String>) {
     offer_label_at(file_name, None, read);
+}
+
+/// Drop an offered Open: only one question is on the screen at a time.
+#[cfg(feature = "desktop")]
+pub(crate) fn cancel_pending_open() {
+    invalidate_open_request();
 }
 
 fn invalidate_open_request() -> u64 {
@@ -96,14 +124,19 @@ pub(crate) fn apply_pending_open(
     *WEB_DOWNLOAD.write() = None;
     editor.set(Editor::new(doc));
     selected.set(None);
+    label_replaced();
     // An opened file is its own label, not a copy of a template.
     crate::library::mine::forget_started_from();
     mark_saved(&editor.read());
+    // Content past the margins is moved in (one undo step, the file counts as changed), and the
+    // note says so.
+    let pulled = crate::safe_area::move_inside(&mut editor.write());
     if let Some(path) = path {
         *LAST_SAVED.write() = path.clone();
         crate::storage::write_setting(LAST_SAVED_SETTING, &path);
     }
-    *FILE_NOTE.write() = (format!("Opened {file_name}."), false);
+    let moved = pulled.message().map_or(String::new(), |m| format!(" {m}"));
+    *FILE_NOTE.write() = (format!("Opened {file_name}.{moved}"), false);
     Some(file_name)
 }
 
@@ -154,6 +187,7 @@ pub(crate) fn start_new_label(mut editor: Signal<Editor>, mut selected: Signal<O
     let previous = LAST_SAVED.peek().clone();
     editor.set(Editor::new(new_label_document()));
     selected.set(None);
+    label_replaced();
     crate::library::mine::forget_started_from();
     *NEW_PENDING.write() = false;
     invalidate_open_request();
@@ -218,15 +252,20 @@ fn save_then_replace(editor: Signal<Editor>, replace: impl FnOnce()) {
     }
 }
 
-/// A stable fingerprint of everything the label file records: the document and
-/// the current template variable values. Two equal fingerprints mean no
-/// unsaved edits.
+/// A stable fingerprint of the document and the current template variable values.
+/// Two equal fingerprints mean no unsaved edits. Secret values are left out: Save
+/// never writes them, so typing one is no unsaved edit, and no hash of it is kept.
 pub(crate) fn fingerprint(editor: &Editor) -> u64 {
+    let secret = |key: &str| {
+        (editor.document().variables.iter()).any(|v| {
+            v.key == key && matches!(v.kind, reyin_model::label::VariableKind::Secret { .. })
+        })
+    };
     let mut hasher = DefaultHasher::new();
     label_to_json(editor.document()).hash(&mut hasher);
-    serde_json::to_string(editor.variables())
-        .unwrap_or_default()
-        .hash(&mut hasher);
+    for (key, value) in editor.variables().iter().filter(|(k, _)| !secret(k)) {
+        (key, value.to_string()).hash(&mut hasher);
+    }
     hasher.finish()
 }
 
@@ -444,8 +483,11 @@ pub fn FileBar(
         crate::print::status::focus_mode_button();
     };
 
-    let visible =
-        OPEN_PENDING().is_some() || NEW_PENDING() || WEB_DOWNLOAD().is_some() || file_note_shown();
+    let visible = OPEN_PENDING().is_some()
+        || NEW_PENDING()
+        || close_pending()
+        || WEB_DOWNLOAD().is_some()
+        || file_note_shown();
     rsx! {
         div { class: if visible { "file-bar file-strip" } else { "file-bar" },
             // Reached by the browser menus, keyboard shortcut and Welcome card. The phone app
@@ -541,6 +583,7 @@ pub fn FileBar(
                     }
                 }
             }
+            {close_question(editor)}
             if let Some((file_name, href, snapshot)) = WEB_DOWNLOAD() {
                 a {
                     id: "web-download",
@@ -636,6 +679,31 @@ pub(crate) async fn open_with_native_picker() {
     }
 }
 
+/// Whether the close question is showing (desktop only).
+fn close_pending() -> bool {
+    #[cfg(feature = "desktop")]
+    {
+        CLOSE_PENDING()
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        false
+    }
+}
+
+/// The close question of the desktop window (nothing in the other builds).
+fn close_question(editor: Signal<Editor>) -> Element {
+    #[cfg(feature = "desktop")]
+    {
+        rsx! { crate::close_guard::CloseQuestion { editor } }
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = editor;
+        VNode::empty()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -695,7 +763,8 @@ mod tests {
         fn app() -> Element {
             let editor = use_signal(editor);
             let selected = use_signal(|| None::<usize>);
-            let doc = crate::test_label_document(50_000, 30_000);
+            let mut doc = crate::test_label_document(50_000, 30_000);
+            doc.elements.clear();
             offer_label_at(
                 "opened.reyin.json".to_string(),
                 Some("/tmp/opened.reyin.json".to_string()),
@@ -709,6 +778,32 @@ mod tests {
             );
             assert_eq!(LAST_SAVED(), "/tmp/opened.reyin.json");
             assert!(FILE_NOTE().0.contains("Opened"), "{}", FILE_NOTE().0);
+            rsx! { span { "ok" } }
+        }
+        run(app);
+    }
+
+    #[test]
+    fn opening_a_file_with_content_past_the_margins_moves_it_in_as_one_undo_step() {
+        fn app() -> Element {
+            let mut editor = use_signal(editor);
+            let selected = use_signal(|| None::<usize>);
+            // The test label's two text lines start 1 mm from the edge: inside the label, past
+            // the 3 mm default margin.
+            let doc = crate::test_label_document(50_000, 30_000);
+            let count = doc.elements.len();
+            offer_label_at("old.reyin.json".to_string(), None, Ok(label_to_json(&doc)));
+            apply_pending_open(editor, selected).expect("pending open");
+            assert!(crate::safe_area::outside(editor.read().document()).is_empty());
+            assert!(is_unsaved(&editor.read()), "the move is a change to save");
+            let note = FILE_NOTE().0;
+            assert!(
+                note.contains(&format!("Moved {count} items inside the margins")),
+                "{note}"
+            );
+            // One undo step brings the file back as it was opened.
+            editor.write().undo();
+            assert_eq!(editor.read().document().elements, doc.elements);
             rsx! { span { "ok" } }
         }
         run(app);

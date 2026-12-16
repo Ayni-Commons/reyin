@@ -517,9 +517,23 @@ impl Driver for TsplDriver {
     }
 
     fn calibrate_commands(&self, out: &mut Vec<u8>) -> Option<()> {
-        // Gap calibration is the common case; mark stock (BLINEDETECT) and
-        // AUTODETECT need profile access this trait method does not get.
-        out.extend_from_slice(b"GAPDETECT\r\n");
+        // Gap calibration is the common case; `calibrate_tracking_commands` picks
+        // BLINEDETECT for mark stock.
+        self.calibrate_tracking_commands(MediaTracking::Gap, out)
+    }
+
+    fn calibrate_tracking_commands(
+        &self,
+        tracking: MediaTracking,
+        out: &mut Vec<u8>,
+    ) -> Option<()> {
+        // With no arguments the printer feeds labels and measures the paper and the gap
+        // (or black line) itself.
+        match tracking {
+            MediaTracking::Gap => out.extend_from_slice(b"GAPDETECT\r\n"),
+            MediaTracking::Mark => out.extend_from_slice(b"BLINEDETECT\r\n"),
+            MediaTracking::Continuous => return None,
+        }
         Some(())
     }
 
@@ -791,6 +805,36 @@ mod tests {
         assert!(!text.contains("SIZE"), "{text}");
         assert!(!text.contains("GAP"), "{text}");
         assert!(text.contains("SET TEAR ON"), "{text}");
+    }
+
+    /// GAPDETECT for gap stock, BLINEDETECT for mark stock, each only with its sensor
+    /// (TSPL manual, `GAPDETECT` and `BLINEDETECT`).
+    #[test]
+    fn calibration_matches_the_stock_and_the_sensor() {
+        use reyin_model::driver::calibration_commands;
+        let mut profile = test_profile();
+        profile.driver = "tspl".into();
+        profile.features = Features::GAP_SENSOR | Features::MARK_SENSOR;
+        let bytes = |profile: &DeviceProfile, tracking| {
+            calibration_commands(&TsplDriver, profile, tracking)
+        };
+        assert_eq!(
+            bytes(&profile, MediaTracking::Gap).as_deref(),
+            Some(&b"GAPDETECT\r\n"[..])
+        );
+        assert_eq!(
+            bytes(&profile, MediaTracking::Mark).as_deref(),
+            Some(&b"BLINEDETECT\r\n"[..])
+        );
+        assert!(bytes(&profile, MediaTracking::Continuous).is_none());
+        profile.features = Features::GAP_SENSOR;
+        assert!(bytes(&profile, MediaTracking::Mark).is_none());
+        profile.features = Features::empty();
+        assert!(bytes(&profile, MediaTracking::Gap).is_none());
+        // The profile-free call stays gap calibration.
+        let mut out = Vec::new();
+        assert!(TsplDriver.calibrate_commands(&mut out).is_some());
+        assert_eq!(out, b"GAPDETECT\r\n");
     }
 
     #[test]

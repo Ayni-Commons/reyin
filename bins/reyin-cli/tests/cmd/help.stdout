@@ -33,6 +33,7 @@ Options:
       --data-dir <DIR>      Data directory for the journal, spool and profiles
       --control-dir <DIR>   Service-user mode (Linux): the control directory of a daemon that runs as the account `reyin`, usually /run/reyin. Also read from REYIN_CONTROL_DIR; this flag wins. Never detected and never a fall back. The commands that talk to the daemon use it, and so does `inbox put`, which only uses it to check the service account and group and sends no request
       --sim                 Use the in-process simulator instead of hardware
+      --pdf-input           Accept PDF files (off by default: PDF is parsed with no sandbox, known issue AR-1)
       --sim-fault <SPEC>    Simulator fault, repeatable: paper-out-after-labels=N, stall-at-bytes=N, unplug-at-bytes=N[,replug-after-ms=N][,new-port], cover-open-at-bytes=N,duration-ms=N, power-cycle-at-bytes=N,off-for-ms=N, ribbon-out-after-labels=N, slow-link=BYTES_PER_SEC, drop-replies=0.0..=1.0
       --log-level <FILTER>  Logging filter on stderr (default: warn, or RUST_LOG)
       --no-color            Disable ANSI colors in logs (also honors NO_COLOR)

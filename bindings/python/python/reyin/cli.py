@@ -46,6 +46,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="use the in-process ZPL simulator instead of real transports",
     )
+    parser.add_argument(
+        "--pdf-input",
+        action="store_true",
+        help="accept PDF files (off by default: PDF is parsed with no sandbox, a documented known issue)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("version", help="print the binding version")
@@ -74,7 +79,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     try:
-        manager = sync.Manager(args.data_dir, simulator=args.simulator)
+        manager = sync.Manager(
+            args.data_dir, simulator=args.simulator, pdf_input=args.pdf_input
+        )
         try:
             if args.command == "discover":
                 found = manager.discover(timeout=args.timeout)

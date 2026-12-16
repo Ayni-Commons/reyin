@@ -562,6 +562,10 @@ fn fail_code(e: &ActionError) -> FailureCode {
     } else if e.code == ActionErrorCode::Policy && e.message == super::builtin::RAW_ELEMENT_MESSAGE
     {
         FailureCode::RawElementRefused
+    } else if e.code == ActionErrorCode::Printer
+        && e.message == super::builtin::PRINT_DISABLED_MESSAGE
+    {
+        FailureCode::PrintDisabled
     } else {
         FailureCode::StepFailed
     }

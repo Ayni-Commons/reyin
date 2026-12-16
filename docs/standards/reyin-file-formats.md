@@ -25,7 +25,7 @@ The `vnd.reyin.*` types are not IANA-registered; register them if third parties 
 ## Common rules
 
 - UTF-8 JSON, no BOM, `camelCase` keys in files (Rust uses `serde(rename_all = "camelCase")` for these types).
-- `schemaVersion` (integer) at the root; readers migrate older versions forward and refuse newer major versions with a clear message.
+- `schemaVersion` (integer) at the root; readers migrate older versions forward and refuse a newer `schemaVersion` with a clear message.
 - Geometry in integer micrometres; origin top-left in reading orientation; rotations in degrees (0, 90, 180, 270).
 - IDs are ULIDs (26 chars, Crockford base32).
 - Assets are referenced by `sha256:{hex}`; zips must contain every referenced asset; unreferenced assets are ignored.
@@ -105,6 +105,44 @@ canvas:
   one; a reader that finds a boundary inside a tag formats the whole tag in the
   style of the first run that touches it, and the template check reports that
   element as a warning.
+
+## Compatibility promise: label format 1
+
+The label document (`.rylabel`, `.rytemplate`, `label.json`, `.reyin.json`) is **label format 1**. It
+is frozen from the first beta. Format 1 is every revision a reader of `v0.1.0-alpha.1` or later
+opens: `schemaVersion` 1 to 4, listed in [`schemas/label-format.json`](../../schemas/label-format.json)
+and described by [`schemas/label-document.schema.json`](../../schemas/label-document.schema.json).
+The guide is [the label format](../guides/label-format.md).
+
+Throughout 1.x:
+
+- **Every label that opens today keeps opening, with the same meaning.** The test
+  `crates/reyin-model/tests/compat_alpha1.rs` opens every document of the alpha.1 source tree,
+  unchanged, and one document for each of revisions 2 to 4. A change that fails it is a
+  format 2 change.
+- **Only additions may change.** A release may add an optional key with a default, a new
+  element type, a new value of an existing choice, a new variable kind or a new media kind. A
+  file that does not use the addition reads and writes exactly as before.
+- **Every new key raises `schemaVersion`, unless an older reader can ignore it with no loss**,
+  that is, it is only a hint. The same holds for any other addition an older reader would
+  drop. The new number, what needs it and a fixture go into `schemas/label-format.json` and the test in the same
+  change. A reader refuses a number it does not know; a writer uses the lowest number its
+  file needs, so a label that does not use the addition stays readable by older editors.
+- **Never changed in 1.x:** the name, type, unit (integer micrometres) or meaning of a key; a
+  default; a limit made stricter (the existing limits may be raised); a key made required;
+  a key or value removed; the way an existing file is drawn or printed (bug fixes to drawing
+  are not changes of meaning, but are recorded in the changelog). Such a change is format 2,
+  with a migration that opens format 1 files, and needs a maintainer decision.
+- **Known limits, not format changes.** The Rust reader ignores an unknown key, so it is
+  dropped when the label is saved (the JSON Schema forbids unknown keys). `validate()`
+  accepts a frame of zero width or height, which `reyin render` refuses. Both are reader
+  behaviour; neither changes the format.
+- **A reader keeps its migrations.** The one migration that exists, raising a QR module below the
+  400 micrometre floor to the floor, stays; a later migration only adds.
+
+The promise covers the label document. It does not cover the editor's own files (the user
+library has its own version), the flow file (flow-file-format), the
+profile files, or any Rust API outside the types of `reyin-model::label`.
 
 ## Template expression grammar (EBNF)
 

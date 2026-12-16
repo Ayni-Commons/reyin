@@ -1176,6 +1176,35 @@ mod service {
         );
     }
 
+    /// T142: the packaged Linux service is the service-user mode by default. The unit
+    /// runs as the account `reyin` with the policy `reyin-service install` puts at
+    /// `/etc/reyin/reyind.toml`, and that policy is the service mode with the file token store
+    /// (the binary's own default stays the user mode, for a person who runs it themselves).
+    #[test]
+    fn the_packaged_service_runs_as_the_service_user_by_default() {
+        let unit = std::fs::read_to_string(repo_file("bins/reyind/contrib/systemd/reyind.service"))
+            .unwrap();
+        for line in [
+            "User=reyin",
+            "Group=reyin",
+            "ExecStart=/usr/local/bin/reyind --config /etc/reyin/reyind.toml",
+        ] {
+            assert!(unit.lines().any(|l| l == line), "the unit lacks {line}");
+        }
+        let script = std::fs::read_to_string(repo_file("packaging/linux/reyin-service")).unwrap();
+        assert!(script.contains("SRC_CONF=\"$SRC/packaging/linux/reyind-service.toml\""));
+        assert!(script.contains("CONF=\"$CONF_DIR/reyind.toml\""));
+        let policy: reyind::config::Config = toml::from_str(
+            &std::fs::read_to_string(repo_file("packaging/linux/reyind-service.toml")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(policy.control.mode, ControlMode::Service);
+        assert!(
+            policy.control.token_store.is_none(),
+            "service mode keeps the file"
+        );
+    }
+
     #[test]
     fn shipped_policy_template_is_accepted_when_a_user_is_added() {
         if !unprivileged() {

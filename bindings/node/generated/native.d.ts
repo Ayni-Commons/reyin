@@ -16,6 +16,11 @@ export interface ManagerOptions {
   transportKinds?: Array<string>
   /** Test/CI convenience: an in-process ZPL simulator instead of real transports. */
   simulator?: boolean
+  /**
+   * Accept PDF documents (default false: PDF is parsed in this process with
+   * no sandbox: a known limitation).
+   */
+  pdfInput?: boolean
 }
 /** A discovered or journaled printer. */
 export interface PrinterInfo {
@@ -166,7 +171,8 @@ export interface QrSuggestion {
 }
 /**
  * Fit a QR payload to an area. Throws `E_INVALID_DOCUMENT` for an invalid
- * payload and `E_DOCUMENT_TOO_LARGE` when it cannot be encoded at any ECC level.
+ * payload and `E_UNSUPPORTED_OPTION` for an invalid request; a payload that does
+ * not fit is a result with `reason: 'too-large'`, not an error.
  */
 export declare function qrFit(payload: any, request: any): QrFitResult
 /**
@@ -247,11 +253,11 @@ export declare class QrSymbol {
 export declare class QrFitResult {
   /** Whether the payload fits. */
   get fits(): boolean
-  /** `fits-only-at-l` or `too-large` when it does not fit. */
+  /** `too-large` when it does not fit (a fit at level L is a fit, #75). */
   get reason(): string | null
   /** Symbol version, when it fits. */
   get version(): number | null
-  /** ECC level (`m`, `q` or `h`), when it fits. */
+  /** ECC level (`l`, `m`, `q` or `h`), when it fits. */
   get ecc(): string | null
   /** Module size in dots, when it fits. */
   get moduleDots(): number | null

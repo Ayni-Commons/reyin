@@ -16,7 +16,7 @@ use crate::budget::Budget;
 use crate::error::{DataError, codes};
 use crate::locale::{LocaleTag, all_locale_words};
 use crate::number::{self, PLAIN, Shape};
-use crate::table::{Severity, SourceKind, Table, clip_text};
+use crate::table::{Cell, Severity, SourceKind, Table, clip_text};
 use crate::temporal::{self, Ctx, Fail, Temporal};
 
 /// What a column is typed as.
@@ -338,6 +338,29 @@ pub fn parse_cell(
                 warning: None,
             })
             .ok_or(TypingError::Cell(codes::BOOL_FORMAT)),
+    }
+}
+
+/// The cell for a JSON string fed to a variable, as a flow does.
+///
+/// A string that is a plain dot decimal (`9.90`, `-1.5`, `10`; the rule JSON numbers and
+/// `reyin --data` use, no grouping, no locale) is a `number` cell when the variable is a number,
+/// so a shop API that sends prices as text can fill one. Any other text stays a text cell, which
+/// a number variable refuses (`9,90` and `1,234.50` need a locale a flow cannot give).
+#[must_use]
+pub fn json_text_cell(text: &str, number_variable: bool) -> Cell {
+    let plain = number_variable
+        && parse_cell(
+            text,
+            SourceKind::Number,
+            TypeTarget::Number,
+            &TypingOptions::default(),
+        )
+        .is_ok();
+    if plain {
+        Cell::typed(text, SourceKind::Number)
+    } else {
+        Cell::text(text)
     }
 }
 

@@ -207,8 +207,30 @@ describe('submitting documents', () => {
     expect((await job.wait()).state).toBe('completed');
   });
 
-  it('prints a PDF through the platform PDF backend', async () => {
+  it('refuses a PDF unless pdfInput is set', async () => {
     const manager = await createManager();
+    const printers = await manager.discover({ timeoutMs: 2000 });
+    const printer = await manager.printer(printers[0].id);
+    const fixture = path.join(
+      repoRoot,
+      'tests',
+      'fixtures',
+      'inputs',
+      'vector_2x1in.pdf',
+    );
+    await expect(
+      printer.submit(
+        { path: fixture },
+        { mediaSize: { width: 50800, length: 25400 } },
+      ),
+    ).rejects.toMatchObject({
+      code: 'E_UNSUPPORTED_FORMAT',
+      message: expect.stringContaining('PDF input is off'),
+    });
+  });
+
+  it('prints a PDF through the platform PDF backend', async () => {
+    const manager = await createManager({ simulator: true, pdfInput: true });
     const printers = await manager.discover({ timeoutMs: 2000 });
     const printer = await manager.printer(printers[0].id);
     const fixture = path.join(

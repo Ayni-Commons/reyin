@@ -137,7 +137,12 @@ pub(crate) fn connection_words(printer: &KnownPrinter) -> Option<String> {
     #[cfg(not(feature = "desktop"))]
     {
         if crate::raster_job::profile_of_choice(choice).is_some() {
-            return Some(printer_picker::transport_label(TransportKind::Usb).to_string());
+            let kind = if crate::raster_job::ble_id_of_choice(choice).is_some() {
+                TransportKind::Ble
+            } else {
+                TransportKind::Usb
+            };
+            return Some(printer_picker::transport_label(kind).to_string());
         }
         if crate::web_print::print_endpoint(choice).is_some() {
             return Some(format!(
@@ -155,6 +160,7 @@ fn browser_usb(printer: &KnownPrinter) -> bool {
     #[cfg(not(feature = "desktop"))]
     {
         crate::raster_job::profile_of_choice(&printer.choice).is_some()
+            && crate::raster_job::ble_id_of_choice(&printer.choice).is_none()
     }
     #[cfg(feature = "desktop")]
     {

@@ -9,12 +9,12 @@ use reyin_editor_core::Editor;
 /// What an unnamed label is called in the title.
 const UNNAMED: &str = "Untitled label";
 
-/// "Name - Reyin", with a leading dot while the label has unsaved edits.
+/// "Name - reyin", with a leading dot while the label has unsaved edits.
 pub(crate) fn window_title(name: &str, unsaved: bool) -> String {
     let name = name.trim();
     let shown = if name.is_empty() { UNNAMED } else { name };
     let dot = if unsaved { "\u{2022} " } else { "" };
-    format!("{dot}{shown} - Reyin")
+    format!("{dot}{shown} - reyin")
 }
 
 /// Keep the browser tab and the desktop window titled with the open label.
@@ -43,18 +43,18 @@ mod tests {
 
     #[test]
     fn a_named_saved_label_shows_its_name() {
-        assert_eq!(window_title("Shelf 4", false), "Shelf 4 - Reyin");
+        assert_eq!(window_title("Shelf 4", false), "Shelf 4 - reyin");
     }
 
     #[test]
     fn unsaved_edits_add_a_dot() {
-        assert_eq!(window_title("Shelf 4", true), "\u{2022} Shelf 4 - Reyin");
+        assert_eq!(window_title("Shelf 4", true), "\u{2022} Shelf 4 - reyin");
     }
 
     #[test]
     fn an_unnamed_label_has_a_readable_title() {
-        assert_eq!(window_title("", false), "Untitled label - Reyin");
-        assert_eq!(window_title("   ", true), "\u{2022} Untitled label - Reyin");
+        assert_eq!(window_title("", false), "Untitled label - reyin");
+        assert_eq!(window_title("   ", true), "\u{2022} Untitled label - reyin");
     }
 
     /// What the build tool (dx 0.7) does with the page: its configured title
@@ -73,7 +73,7 @@ mod tests {
         }
     }
 
-    /// Until the app has loaded, the tab reads "Reyin" whatever title the build
+    /// Until the app has loaded, the tab reads "reyin" whatever title the build
     /// tool is configured with: the page keeps the tool's placeholder, but in a
     /// comment, so the tool has nothing to add to the title element.
     #[test]
@@ -86,15 +86,15 @@ mod tests {
             before.rfind("<!--") > before.rfind("-->") && after.trim_start().starts_with("-->"),
             "the placeholder is not at the end of a comment"
         );
-        for configured in ["dioxus | \u{26fa}", "Reyin", ""] {
+        for configured in ["dioxus | \u{26fa}", "reyin", ""] {
             let built = built_page(html, configured);
-            assert_eq!(built.matches("<title>Reyin</title>").count(), 1);
+            assert_eq!(built.matches("<title>reyin</title>").count(), 1);
             assert_eq!(built.matches("<title>").count(), 1);
         }
         // Without the placeholder the default title lands in the title element.
-        let bare = "<head><title>Reyin</title></head>";
-        assert!(built_page(bare, "dioxus").contains("<title>Reyindioxus</title>"));
+        let bare = "<head><title>reyin</title></head>";
+        assert!(built_page(bare, "dioxus").contains("<title>reyindioxus</title>"));
         // The loaded app's title ends with the same name.
-        assert!(window_title("Shelf 4", false).ends_with(" - Reyin"));
+        assert!(window_title("Shelf 4", false).ends_with(" - reyin"));
     }
 }

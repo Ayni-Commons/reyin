@@ -54,7 +54,7 @@ use reyin_flow::{
 };
 use reyin_model::ErrorCode;
 use reyin_model::ids::PrinterId;
-use reyin_model::label::LabelDocument;
+use reyin_model::label::{LabelDocument, VariableKind};
 use serde_json::Value;
 
 use crate::Manager;
@@ -356,8 +356,11 @@ fn records_of(
     b.headers(keys.iter().copied()).map_err(invalid)?;
     for (i, row) in rows.iter().enumerate() {
         let mut cells = Vec::with_capacity(keys.len());
-        for k in &keys {
-            cells.push(cell_of(row.get(*k))?);
+        for (k, d) in keys.iter().zip(&fed) {
+            cells.push(cell_of(
+                row.get(*k),
+                matches!(d.kind, VariableKind::Number { .. }),
+            )?);
         }
         b.push_row(i as u64 + 2, cells).map_err(invalid)?;
     }
@@ -371,13 +374,14 @@ fn records_of(
     map(&b.finish(), &mapping, &doc.variables, &o).map_err(invalid)
 }
 
-fn cell_of(v: Option<&Value>) -> Result<reyin_data::Cell, PrintError> {
-    use reyin_data::Cell;
+fn cell_of(v: Option<&Value>, number_variable: bool) -> Result<reyin_data::Cell, PrintError> {
+    use reyin_data::{Cell, SourceKind, json_text_cell};
     Ok(match v {
         None | Some(Value::Null) => Cell::empty(),
-        Some(Value::String(s)) => Cell::text(s.clone()),
+        Some(Value::String(s)) => json_text_cell(s, number_variable),
         Some(Value::Bool(b)) => Cell::text(b.to_string()),
-        Some(Value::Number(n)) => Cell::text(n.to_string()),
+        // A JSON number is a number cell, the same kind a text decimal gets.
+        Some(Value::Number(n)) => Cell::typed(n.to_string(), SourceKind::Number),
         Some(Value::Array(_) | Value::Object(_)) => return Err(PrintError::Invalid),
     })
 }

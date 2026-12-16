@@ -159,6 +159,10 @@ pub fn call_sync(
             let handle = syncapi::handle(state)?;
             Ok(handle.pending_joins())
         }
+        "syncSkippedItems" => {
+            let handle = syncapi::handle(state)?;
+            Ok(handle.skipped_items())
+        }
         "syncHistory" => {
             let handle = syncapi::handle(state)?;
             handle.history(text(args, "id")?)
@@ -1430,19 +1434,28 @@ async fn qr_verify(state: &Arc<ManagerState>, args: &Map<String, Value>) -> Glue
             .rasterize(&layout, length.max(1), &mut |band| {
                 band.validate()?;
                 let row_bytes = band.stride;
+                let out_of_range = || {
+                    reyin::Error::new(reyin::ErrorCode::EInternal, "raster band is out of range")
+                };
                 for row in 0..band.rows {
-                    let source = (row as usize) * row_bytes;
-                    let destination = ((band.y + row) as usize) * row_bytes;
-                    if source + row_bytes > band.data.len()
-                        || destination + row_bytes > raster.len()
-                    {
-                        return Err(reyin::Error::new(
-                            reyin::ErrorCode::EInternal,
-                            "raster band is out of range",
-                        ));
-                    }
-                    raster[destination..destination + row_bytes]
-                        .copy_from_slice(&band.data[source..source + row_bytes]);
+                    // Checked arithmetic, as in the preview sink: a band past the
+                    // page is refused, never wrapped or sliced out of bounds.
+                    let source = (row as usize)
+                        .checked_mul(row_bytes)
+                        .ok_or_else(out_of_range)?;
+                    let destination = (band.y as usize)
+                        .checked_add(row as usize)
+                        .and_then(|r| r.checked_mul(row_bytes))
+                        .ok_or_else(out_of_range)?;
+                    let from = source
+                        .checked_add(row_bytes)
+                        .and_then(|end| band.data.get(source..end))
+                        .ok_or_else(out_of_range)?;
+                    let to = destination
+                        .checked_add(row_bytes)
+                        .and_then(|end| raster.get_mut(destination..end))
+                        .ok_or_else(out_of_range)?;
+                    to.copy_from_slice(from);
                 }
                 Ok(())
             })

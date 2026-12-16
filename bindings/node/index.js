@@ -44,7 +44,12 @@ const PREVIEW_OPTION_KEYS = new Set([
 
 const DOCUMENT_KEYS = new Set(['path', 'bytes', 'format', 'label', 'data']);
 
-const MANAGER_OPTION_KEYS = new Set(['dataDir', 'transports', 'simulator']);
+const MANAGER_OPTION_KEYS = new Set([
+  'dataDir',
+  'transports',
+  'simulator',
+  'pdfInput',
+]);
 
 const TRANSPORT_KINDS = new Set(['usb', 'bt-classic', 'ble', 'tcp', 'sim']);
 
@@ -96,6 +101,13 @@ function validateManagerOptions(options) {
     typeof options.simulator !== 'boolean'
   ) {
     throw optionError('simulator must be a boolean');
+  }
+  if (
+    options.pdfInput !== undefined &&
+    options.pdfInput !== null &&
+    typeof options.pdfInput !== 'boolean'
+  ) {
+    throw optionError('pdfInput must be a boolean');
   }
 }
 
@@ -353,7 +365,7 @@ class Manager {
   /**
    * Create a manager. Use transports on a machine with printers, or the
    * simulator: true test convenience.
-   * @param {{ dataDir: string, transports?: string[], simulator?: boolean }} options
+   * @param {{ dataDir: string, transports?: string[], simulator?: boolean, pdfInput?: boolean }} options
    * @returns {Promise<Manager>}
    */
   static async create(options) {
@@ -363,6 +375,7 @@ class Manager {
         dataDir: options.dataDir,
         transportKinds: options.transports ?? undefined,
         simulator: options.simulator ?? undefined,
+        pdfInput: options.pdfInput ?? undefined,
       }),
     );
     return new Manager(handle);

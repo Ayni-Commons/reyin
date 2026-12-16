@@ -9,20 +9,23 @@
 //! never combines with a plaintext URL. The deterministic client and hub cores
 //! live in `client` and `hub`; this module only moves frames.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::future::Future;
 use std::io;
+use std::pin::Pin as PinBox;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use http::{HeaderValue, StatusCode};
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio_rustls::TlsAcceptor;
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use reyin_channel::tls::{Trust, client_config};
 use reyin_channel::{EndpointPolicy, Pin};
 use rustls::pki_types::CertificateDer;
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -399,6 +402,7 @@ pub struct HubServer {
     pending_links: PendingMap,
     next_link: std::sync::atomic::AtomicU64,
     slots: Arc<Semaphore>,
+    preauth: Arc<Mutex<PreauthPool>>,
 }
 
 impl std::fmt::Debug for HubServer {
@@ -407,12 +411,27 @@ impl std::fmt::Debug for HubServer {
     }
 }
 
+/// Authenticated sessions per hub.
 const MAX_CONNECTIONS: usize = 256;
+/// Connections that have not authenticated yet: a separate, smaller pool, so
+/// idle unauthenticated sockets never hold a session slot (SE-4 M1).
+const PREAUTH_CONNECTIONS: usize = 64;
+/// Seats of the pre-auth pool that pairing waits may hold (up to 10 minutes,
+/// never evicted). Kept below the pool size so that the rest stays evictable
+/// and a paired device can always get a seat.
+const PAIRING_SEATS: usize = 32;
+/// Bytes a connection may send before it authenticates: the upgrade request
+/// and every frame up to the ticket. `join` and `hello` take a few hundred
+/// bytes; the session bound ([`MAX_MESSAGE_BYTES`]) applies only after.
+const PREAUTH_BYTES: usize = 64 * 1024;
+/// Time from the TCP accept to the first frame (TLS, upgrade and first frame).
+const PREAUTH_WINDOW: Duration = Duration::from_secs(10);
 const MAX_FRAMES_PER_SECOND: u32 = 50;
 const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 const PING_INTERVAL: Duration = Duration::from_secs(30);
-/// How long a connection may take to finish its TLS and WebSocket upgrade, and
-/// to send its first frame after the upgrade.
+/// How long [`accept_sync_socket`] allows for the WebSocket upgrade.
+/// [`HubServer`] applies its own shorter window, from the TCP accept to the
+/// first frame.
 pub const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
 const PAIRING_WAIT: Duration = Duration::from_secs(600);
 /// Path every sync WebSocket must use.
@@ -429,6 +448,30 @@ impl HubServer {
             pending_links: Mutex::new(BTreeMap::new()),
             next_link: std::sync::atomic::AtomicU64::new(1),
             slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            preauth: Arc::new(Mutex::new(PreauthPool::default())),
+        })
+    }
+
+    /// Admit a new connection to the pre-authentication pool. When it is full,
+    /// the oldest connection that has sent no frame yet is evicted, so idle
+    /// sockets cannot lock new devices out; None when every seat is in a
+    /// handshake (a pairing wait or a ticket).
+    fn admit(&self) -> Option<PreauthSeat> {
+        let mut pool = self.preauth.lock().expect("pre-auth lock");
+        if pool.idle.len() + pool.busy >= PREAUTH_CONNECTIONS {
+            // Dropping the sender wakes the evicted connection.
+            pool.idle.pop_front()?;
+        }
+        let id = pool.next_id;
+        pool.next_id += 1;
+        let (sender, evicted) = oneshot::channel();
+        pool.idle.push_back((id, sender));
+        Some(PreauthSeat {
+            pool: Arc::clone(&self.preauth),
+            id,
+            evicted,
+            busy: false,
+            pairing: false,
         })
     }
 
@@ -530,15 +573,14 @@ impl HubServer {
                 Some(_) = tasks.join_next(), if !tasks.is_empty() => continue,
             };
             let (stream, _peer) = accepted?;
-            let Ok(permit) = Arc::clone(&self.slots).acquire_owned().await else {
-                break;
+            let Some(seat) = self.admit() else {
+                continue;
             };
             let server = Arc::clone(&self);
             tasks.spawn(async move {
-                let _ = server.connection(stream, permit).await;
+                let _ = server.connection(async { Ok(stream) }, seat).await;
             });
         }
-        Ok(())
     }
 
     /// Serve TLS connections with the given rustls server configuration.
@@ -555,46 +597,66 @@ impl HubServer {
                 Some(_) = tasks.join_next(), if !tasks.is_empty() => continue,
             };
             let (stream, _peer) = accepted?;
-            let Ok(permit) = Arc::clone(&self.slots).acquire_owned().await else {
-                break;
+            let Some(seat) = self.admit() else {
+                continue;
             };
             let server = Arc::clone(&self);
-            let acceptor = acceptor.clone();
+            let tls = acceptor.accept(stream);
             tasks.spawn(async move {
-                let upgraded =
-                    tokio::time::timeout(FIRST_FRAME_TIMEOUT, acceptor.accept(stream)).await;
-                if let Ok(Ok(stream)) = upgraded {
-                    let _ = server.connection(stream, permit).await;
-                }
+                let _ = server.connection(tls, seat).await;
             });
         }
-        Ok(())
     }
 
+    /// The opening of a connection, from the accepted stream (TLS when
+    /// served with TLS) to its first frame, all under the pre-auth byte budget.
     #[allow(clippy::result_large_err)]
-    async fn connection<S>(
-        self: Arc<Self>,
-        stream: S,
-        _permit: tokio::sync::OwnedSemaphorePermit,
-    ) -> Result<(), SyncError>
+    async fn open<S>(
+        &self,
+        accepted: impl Future<Output = io::Result<S>>,
+    ) -> Result<(WebSocketTransport<PreauthBudget<S>>, [u8; 32], Frame), SyncError>
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
-        let mut transport = accept_sync_socket(stream).await?;
-        let (sender, mut receiver) = mpsc::unbounded_channel::<Option<Frame>>();
-        let mut pending_ids: Vec<DeviceId> = Vec::new();
+        let stream = accepted
+            .await
+            .map_err(|error| SyncError::connection(error.to_string()))?;
+        let mut transport = accept_sync_socket(PreauthBudget::new(stream)).await?;
         let challenge = self.hub.challenge();
         let nonce = match &challenge {
             Frame::Challenge { nonce } => *nonce,
             _ => return Err(SyncError::Auth("hub challenge is malformed".to_string())),
         };
         transport.send(&challenge).await?;
-        let first = tokio::time::timeout(FIRST_FRAME_TIMEOUT, transport.recv())
-            .await
-            .map_err(|_| SyncError::connection("first frame timed out"))??;
-        let Some(first) = first else {
+        let Some(first) = transport.recv().await? else {
             return Err(SyncError::connection("peer closed before the first frame"));
         };
+        Ok((transport, nonce, first))
+    }
+
+    #[allow(clippy::result_large_err)]
+    async fn connection<S>(
+        self: Arc<Self>,
+        accepted: impl Future<Output = io::Result<S>>,
+        mut seat: PreauthSeat,
+    ) -> Result<(), SyncError>
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
+        let opened = tokio::select! {
+            opened = tokio::time::timeout(PREAUTH_WINDOW, self.open(accepted)) => opened,
+            _ = &mut seat.evicted => return Err(SyncError::connection("evicted before the first frame")),
+        };
+        let (mut transport, nonce, first) =
+            opened.map_err(|_| SyncError::connection("first frame timed out"))??;
+        let pairing = matches!(first, Frame::Join { .. });
+        if !seat.start_handshake(pairing) {
+            return Err(SyncError::connection(
+                "evicted before the first frame, or no free pairing seat",
+            ));
+        }
+        let (sender, mut receiver) = mpsc::unbounded_channel::<Option<Frame>>();
+        let mut pending_ids: Vec<DeviceId> = Vec::new();
         let handshake = tokio::time::timeout(
             PAIRING_WAIT,
             self.handshake_phase(
@@ -639,6 +701,19 @@ impl HubServer {
                 .hub
                 .verify_ticket(&jwt, device, self.hub.current_time())?;
         }
+        // Authenticated: move from the pre-auth pool to a session slot, and
+        // from the pre-auth byte budget to the session frame bound.
+        let Ok(_slot) = Arc::clone(&self.slots).try_acquire_owned() else {
+            let _ = transport
+                .send(&Frame::Error {
+                    code: "E_CONNECTION".to_string(),
+                    message: "the hub has no free session slot".to_string(),
+                })
+                .await;
+            return Err(SyncError::connection("the hub has no free session slot"));
+        };
+        drop(seat);
+        transport.socket.get_mut().authenticated();
         self.unlink_pending(device);
         // A reconnect takes over the device: the stale link is evicted so the
         // new connection is not locked out until idle timeout.
@@ -862,8 +937,10 @@ impl HubServer {
 
 /// Accept one sync WebSocket with the required path and subprotocol.
 ///
-/// The request path must be [`SYNC_PATH`] (otherwise HTTP 404) and the client
-/// must offer the [`SYNC_PROTOCOL`] subprotocol (otherwise HTTP 400). Messages
+/// The request path must be [`SYNC_PATH`] (otherwise HTTP 404), the request
+/// must carry no `Origin` header (otherwise HTTP 403: a browser page may not
+/// open a sync socket) and the client must offer the [`SYNC_PROTOCOL`]
+/// subprotocol (otherwise HTTP 400). Messages
 /// are capped at [`MAX_MESSAGE_BYTES`], and the upgrade must finish within
 /// [`FIRST_FRAME_TIMEOUT`].
 ///
@@ -877,6 +954,14 @@ where
     let callback = |request: &Request, mut response: Response| -> Result<Response, ErrorResponse> {
         if request.uri().path() != SYNC_PATH {
             return Err(http_error(StatusCode::NOT_FOUND, "unknown sync path"));
+        }
+        // Sync clients are native and send no `Origin`; a browser always does,
+        // and applies no CORS to WebSockets (SE-4 M1).
+        if request.headers().contains_key(http::header::ORIGIN) {
+            return Err(http_error(
+                StatusCode::FORBIDDEN,
+                "browser origins are refused",
+            ));
         }
         let offered = request
             .headers()
@@ -904,6 +989,129 @@ where
     .map_err(|_| SyncError::connection("WebSocket upgrade timed out"))?
     .map_err(|error| SyncError::connection(error.to_string()))?;
     Ok(WebSocketTransport { socket })
+}
+
+/// The pre-authentication pool, owned by [`HubServer`]: connections that have
+/// sent no frame yet (`idle`, oldest first, evictable) and connections in a
+/// handshake (`busy`: a pairing wait or a ticket; `pairing` of them pairing).
+#[derive(Default)]
+struct PreauthPool {
+    next_id: u64,
+    idle: VecDeque<(u64, oneshot::Sender<()>)>,
+    busy: usize,
+    pairing: usize,
+}
+
+/// One connection's seat in the pre-auth pool, released on drop.
+struct PreauthSeat {
+    pool: Arc<Mutex<PreauthPool>>,
+    id: u64,
+    /// Resolves when the pool evicts this connection.
+    evicted: oneshot::Receiver<()>,
+    busy: bool,
+    pairing: bool,
+}
+
+impl PreauthSeat {
+    /// The first frame arrived: the seat is no longer evictable. False when it
+    /// was evicted meanwhile, or when a pairing (`join`) finds every pairing
+    /// seat taken.
+    fn start_handshake(&mut self, pairing: bool) -> bool {
+        let mut pool = self.pool.lock().expect("pre-auth lock");
+        if pairing && pool.pairing >= PAIRING_SEATS {
+            return false;
+        }
+        let before = pool.idle.len();
+        pool.idle.retain(|(id, _)| *id != self.id);
+        if pool.idle.len() == before {
+            return false;
+        }
+        pool.busy += 1;
+        pool.pairing += usize::from(pairing);
+        self.busy = true;
+        self.pairing = pairing;
+        true
+    }
+}
+
+impl Drop for PreauthSeat {
+    fn drop(&mut self) {
+        let mut pool = self.pool.lock().expect("pre-auth lock");
+        if self.busy {
+            pool.busy -= 1;
+            pool.pairing -= usize::from(self.pairing);
+        } else {
+            pool.idle.retain(|(id, _)| *id != self.id);
+        }
+    }
+}
+
+/// A stream that refuses to read more than [`PREAUTH_BYTES`] until the
+/// connection authenticates, so an unauthenticated peer cannot make the hub
+/// buffer a session-sized frame. Reads never take more than the budget left.
+struct PreauthBudget<S> {
+    inner: S,
+    /// Bytes left before authentication; None once authenticated.
+    left: Option<usize>,
+}
+
+impl<S> PreauthBudget<S> {
+    fn new(inner: S) -> Self {
+        Self {
+            inner,
+            left: Some(PREAUTH_BYTES),
+        }
+    }
+
+    fn authenticated(&mut self) {
+        self.left = None;
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for PreauthBudget<S> {
+    fn poll_read(
+        self: PinBox<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let Some(left) = this.left else {
+            return PinBox::new(&mut this.inner).poll_read(cx, buf);
+        };
+        if left == 0 {
+            return Poll::Ready(Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "pre-authentication byte budget exceeded",
+            )));
+        }
+        let mut chunk = [0u8; 4096];
+        let size = left.min(buf.remaining()).min(chunk.len());
+        let mut limited = ReadBuf::new(&mut chunk[..size]);
+        let polled = PinBox::new(&mut this.inner).poll_read(cx, &mut limited);
+        if let Poll::Ready(Ok(())) = polled {
+            buf.put_slice(limited.filled());
+            this.left = Some(left - limited.filled().len());
+        }
+        polled
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for PreauthBudget<S> {
+    fn poll_write(
+        self: PinBox<&mut Self>,
+        cx: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        PinBox::new(&mut self.get_mut().inner).poll_write(cx, data)
+    }
+
+    fn poll_flush(self: PinBox<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        PinBox::new(&mut self.get_mut().inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: PinBox<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        PinBox::new(&mut self.get_mut().inner).poll_shutdown(cx)
+    }
 }
 
 fn http_error(status: StatusCode, message: &str) -> ErrorResponse {
@@ -1006,4 +1214,66 @@ fn channel_io_error(error: reyin_channel::ChannelError) -> io::Error {
 /// Serve hub connections until the future is dropped.
 pub async fn serve_hub(listener: TcpListener, hub: Arc<Hub>) -> io::Result<()> {
     HubServer::new(hub).serve(listener).await
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio_tungstenite::client_async;
+
+    // Without `PreauthBudget` (main before SE-11) both reads below succeed:
+    // nothing bounded the bytes read before authentication but the 8 MiB
+    // message limit.
+    #[tokio::test]
+    async fn the_budget_stops_reads_at_64_kib_until_authenticated() {
+        let (mut peer, stream) = tokio::io::duplex(4 * PREAUTH_BYTES);
+        let mut budget = PreauthBudget::new(stream);
+        peer.write_all(&vec![7u8; 2 * PREAUTH_BYTES]).await.unwrap();
+        let mut read = vec![0u8; PREAUTH_BYTES];
+        budget.read_exact(&mut read).await.unwrap();
+        let error = budget.read_u8().await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        budget.authenticated();
+        budget.read_exact(&mut read).await.unwrap();
+    }
+
+    /// Several messages, each well under the session bound, add up past the
+    /// budget: the third 30 KiB message is refused before authentication and
+    /// accepted after it.
+    #[tokio::test]
+    async fn the_budget_is_cumulative_over_frames() {
+        for authenticate in [false, true] {
+            let (client, server) = tokio::io::duplex(4 * PREAUTH_BYTES);
+            let accept = tokio::spawn(accept_sync_socket(PreauthBudget::new(server)));
+            let mut request = "ws://hub.test/sync".into_client_request().unwrap();
+            request.headers_mut().insert(
+                "Sec-WebSocket-Protocol",
+                HeaderValue::from_static(SYNC_PROTOCOL),
+            );
+            let (mut socket, _) = client_async(request, client).await.unwrap();
+            let mut transport = accept.await.unwrap().unwrap();
+            for _ in 0..3 {
+                socket
+                    .send(Message::Binary(vec![1u8; 30 * 1024]))
+                    .await
+                    .unwrap();
+            }
+            for _ in 0..2 {
+                let message = transport.socket.next().await;
+                assert!(matches!(message, Some(Ok(Message::Binary(_)))));
+            }
+            if authenticate {
+                transport.socket.get_mut().authenticated();
+                assert!(matches!(
+                    transport.socket.next().await,
+                    Some(Ok(Message::Binary(_)))
+                ));
+            } else {
+                assert!(matches!(transport.socket.next().await, Some(Err(_))));
+            }
+        }
+    }
 }

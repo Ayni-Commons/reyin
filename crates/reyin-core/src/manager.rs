@@ -51,12 +51,16 @@ pub(crate) struct Inner {
     pub(crate) poll_usb: Duration,
     pub(crate) poll_ble: Duration,
     pub(crate) resume_policy: ResumePolicyDefaults,
+    /// `None` means PDF input is off (the default, SE-AR1).
     #[cfg(feature = "pdf")]
-    pub(crate) pdf_backend: Arc<dyn reyin_pdf::PdfBackend>,
+    pub(crate) pdf_backend: Option<Arc<dyn reyin_pdf::PdfBackend>>,
     pub(crate) actors: Mutex<HashMap<PrinterId, mpsc::Sender<Command>>>,
     lifecycle: Mutex<HashMap<PrinterId, Weak<tokio::sync::Mutex<()>>>>,
     #[cfg(test)]
     pub(crate) teardown_gate: Mutex<Option<actor::TeardownGate>>,
+    /// Makes every attempt's producer stop at this point (SE-3 M3 tests).
+    #[cfg(test)]
+    pub(crate) producer_fault: Mutex<Option<crate::pipeline::ProducerFault>>,
     /// Documents of `contains_secrets` jobs, kept in memory only.
     pub(crate) secrets: Mutex<HashMap<JobId, Bytes>>,
 }
@@ -155,6 +159,16 @@ impl Manager {
     /// Start configuring a manager.
     pub fn builder() -> ManagerBuilder {
         ManagerBuilder::default()
+    }
+
+    /// Whether this manager accepts PDF documents: only when the host turned PDF
+    /// input on by installing a backend ([`ManagerBuilder::pdf_backend`]).
+    #[must_use]
+    pub fn pdf_input(&self) -> bool {
+        #[cfg(feature = "pdf")]
+        return self.inner.pdf_backend.is_some();
+        #[cfg(not(feature = "pdf"))]
+        false
     }
 
     /// Discover printers: one pass over every transport provider, identifying
@@ -713,8 +727,10 @@ impl ManagerBuilder {
         self
     }
 
-    /// The PDF backend for `Document::Pdf` jobs (default: hayro; tests can
-    /// inject a fake).
+    /// Turn PDF input on with this backend. Without one, PDF input is off and a
+    /// PDF job is refused with [`PDF_INPUT_OFF`]: every PDF
+    /// engine parses untrusted bytes with no sandbox, so each host turns it on only on an explicit setting. Prefer
+    /// `reyin_pdf::worker::WorkerBackend` over an in-process engine.
     #[cfg(feature = "pdf")]
     pub fn pdf_backend(mut self, b: Arc<dyn reyin_pdf::PdfBackend>) -> Self {
         self.pdf_backend = Some(b);
@@ -754,11 +770,13 @@ impl ManagerBuilder {
             },
             resume_policy: self.resume_policy,
             #[cfg(feature = "pdf")]
-            pdf_backend: self.pdf_backend.unwrap_or_else(default_pdf_backend),
+            pdf_backend: self.pdf_backend,
             actors: Mutex::new(HashMap::new()),
             lifecycle: Mutex::new(HashMap::new()),
             #[cfg(test)]
             teardown_gate: Mutex::new(None),
+            #[cfg(test)]
+            producer_fault: Mutex::new(None),
             secrets: Mutex::new(HashMap::new()),
         });
 
@@ -919,13 +937,13 @@ impl<T> LogErr<T> for Result<T, Error> {
     }
 }
 
-/// The engine used when an embedder sets no PDF backend. A maintainer decision of
-/// 2026-11-07 makes hayro the default; an embedder that needs PDFium
-/// coverage installs a backend explicitly.
-#[cfg(feature = "pdf")]
-fn default_pdf_backend() -> Arc<dyn reyin_pdf::PdfBackend> {
-    Arc::new(reyin_pdf::hayro::HayroBackend)
-}
+/// The refusal for a PDF job when the host left PDF input off: why it is off
+/// and how to turn it on. Each host names its switch "PDF input".
+pub const PDF_INPUT_OFF: &str = "PDF input is off: PDF files are parsed by a renderer that \
+     has no sandbox, so PDF is off by default. Print the label as \
+     PNG, JPEG, PWG or URF, or turn PDF input on in this host (reyind: `[pdf] input = true` \
+     or REYIN_PDF_INPUT=1; CLI: `--pdf-input`; bindings: the `pdf_input` / `pdfInput` \
+     manager option) if you trust the files";
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
@@ -989,6 +1007,213 @@ mod lifecycle_tests {
             .unwrap()
             .unwrap();
         (dir, manager, device, printer.id)
+    }
+
+    /// A manager without a PDF backend refuses a PDF at submit
+    /// and says how to turn PDF input on; installing a backend renders it.
+    #[cfg(feature = "pdf")]
+    #[tokio::test]
+    async fn pdf_input_is_off_until_the_host_installs_a_backend() {
+        let pdf = || crate::Document::Bytes {
+            format: crate::DocumentFormat::Pdf,
+            data: reyin_fixtures::input("vector_2x1in.pdf").into(),
+        };
+        let options = || crate::PrintOptions {
+            media_size: Some(crate::MediaSize {
+                width: crate::Um::from_mm(51),
+                length: Some(crate::Um::from_mm(25)),
+            }),
+            ..Default::default()
+        };
+        let (_dir, manager, _device, id) = fixture().await;
+        assert!(!manager.pdf_input());
+        let printer = manager.printer(&id).await.unwrap();
+        let refused = printer.submit(pdf(), options()).await.err().unwrap();
+        assert_eq!(refused.code, crate::ErrorCode::EUnsupportedFormat);
+        assert!(refused.message.contains("PDF input is off"), "{refused}");
+        assert!(refused.message.contains("--pdf-input"), "{refused}");
+        manager.shutdown().await.unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let provider = SimProvider::new();
+        let device = SimDevice::new(Emulator::Zpl, "zebra-zd421-203", "pdf-on");
+        provider.add(device.clone());
+        let manager = Manager::builder()
+            .data_dir(dir.path())
+            .driver(Arc::new(ZplDriver))
+            .transport(Arc::new(provider))
+            .pdf_backend(Arc::new(reyin_pdf::hayro::HayroBackend))
+            .build()
+            .await
+            .unwrap();
+        assert!(manager.pdf_input());
+        let id = manager
+            .record_device(&device.discovered())
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        let job = manager
+            .printer(&id)
+            .await
+            .unwrap()
+            .submit(pdf(), options())
+            .await
+            .unwrap();
+        let info = tokio::time::timeout(Duration::from_secs(30), job.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(info.state, JobState::Completed, "{info:?}");
+        assert!(!device.printed().is_empty());
+        manager.shutdown().await.unwrap();
+    }
+
+    /// SE-AR1: a PDF journaled while PDF input was on is refused, never
+    /// rendered, after the manager is rebuilt over the same data dir without a
+    /// backend.
+    #[cfg(feature = "pdf")]
+    #[tokio::test]
+    async fn a_journaled_pdf_fails_when_pdf_input_is_off_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let provider = SimProvider::new();
+        let device = SimDevice::new(Emulator::Zpl, "zebra-zd421-203", "pdf-restart");
+        provider.add(device.clone());
+        let build = |pdf: bool| {
+            let builder = Manager::builder()
+                .data_dir(dir.path())
+                .driver(Arc::new(ZplDriver))
+                .transport(Arc::new(provider.clone()));
+            let builder = if pdf {
+                builder.pdf_backend(Arc::new(reyin_pdf::hayro::HayroBackend))
+            } else {
+                builder
+            };
+            builder.build()
+        };
+        let manager = build(true).await.unwrap();
+        let info = manager
+            .add_manual(device.discovered().address, "zebra-zd421-203")
+            .await
+            .unwrap();
+        let job = manager
+            .printer(&info.id)
+            .await
+            .unwrap()
+            .submit_with(crate::SubmitRequest {
+                document: crate::Document::Bytes {
+                    format: crate::DocumentFormat::Pdf,
+                    data: reyin_fixtures::input("vector_2x1in.pdf").into(),
+                },
+                options: crate::PrintOptions {
+                    media_size: Some(crate::MediaSize {
+                        width: crate::Um::from_mm(51),
+                        length: Some(crate::Um::from_mm(25)),
+                    }),
+                    ..Default::default()
+                },
+                title: String::new(),
+                origin: crate::JobOrigin::Api,
+                hold: true,
+                reprint_safe: false,
+                contains_secrets: false,
+                render_time: None,
+                untrusted_values: false,
+                value_source: Default::default(),
+            })
+            .await
+            .unwrap();
+        let id = job.id();
+        drop(job);
+        manager.shutdown().await.unwrap();
+
+        let manager = build(false).await.unwrap();
+        let job = manager.job(&id).await.unwrap();
+        job.release().await.unwrap();
+        let info = tokio::time::timeout(Duration::from_secs(30), job.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(info.state, JobState::Failed, "{info:?}");
+        assert_eq!(info.error, Some(crate::ErrorCode::EUnsupportedFormat));
+        assert!(device.printed().is_empty());
+        manager.shutdown().await.unwrap();
+    }
+
+    /// Print a PNG while the producer stops at `fault`; returns the job's end state
+    /// and every write the printer received.
+    async fn print_with_producer_fault(
+        fault: crate::pipeline::ProducerFault,
+    ) -> (JobInfo, Vec<usize>, usize) {
+        let (_dir, manager, device, id) = fixture().await;
+        *crate::error::lock(&manager.inner.producer_fault) = Some(fault);
+        let job = manager
+            .printer(&id)
+            .await
+            .unwrap()
+            .submit_with(crate::SubmitRequest {
+                document: crate::Document::Bytes {
+                    format: crate::DocumentFormat::Png,
+                    data: reyin_fixtures::input("gradient_400x300.png").into(),
+                },
+                options: crate::PrintOptions {
+                    media_size: Some(crate::MediaSize {
+                        width: crate::Um::from_mm(20),
+                        length: Some(crate::Um::from_mm(10)),
+                    }),
+                    ..Default::default()
+                },
+                title: String::new(),
+                origin: crate::JobOrigin::Api,
+                hold: false,
+                reprint_safe: false,
+                contains_secrets: false,
+                render_time: None,
+                untrusted_values: false,
+                value_source: Default::default(),
+            })
+            .await
+            .unwrap();
+        let info = tokio::time::timeout(Duration::from_secs(30), job.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        let writes = device
+            .timeline()
+            .into_iter()
+            .filter_map(|event| match event {
+                reyin_sim::SimEvent::Received(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        let printed = device.printed().len();
+        manager.shutdown().await.unwrap();
+        (info, writes, printed)
+    }
+
+    /// SE-3 M3: a producer that panics, or whose stream closes without `End`
+    /// (before `Begin`, inside a page or between pages), fails the job with an
+    /// internal error. When it stops before a page ended, no byte of the job
+    /// (header or open page) reaches the printer: only 3-byte `~HS` and `~HI`
+    /// queries do. A page that ended before the close may have been sent.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_producer_that_stops_early_fails_the_job_and_sends_no_page_bytes() {
+        use crate::pipeline::ProducerFault;
+        for fault in [
+            ProducerFault::PanicMidPage,
+            ProducerFault::PanicBeforeBegin,
+            ProducerFault::CloseMidPage,
+            ProducerFault::CloseBeforeBegin,
+            ProducerFault::CloseBetweenPages,
+        ] {
+            let (info, writes, printed) = print_with_producer_fault(fault).await;
+            assert_eq!(info.state, JobState::Failed, "{fault:?}: {info:?}");
+            assert_eq!(info.error, Some(ErrorCode::EInternal), "{fault:?}");
+            if !matches!(fault, ProducerFault::CloseBetweenPages) {
+                assert_eq!(printed, 0, "{fault:?}");
+                assert!(writes.iter().all(|&n| n <= 3), "{fault:?}: {writes:?}");
+            }
+        }
     }
 
     fn pause_teardown(inner: &Inner) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {

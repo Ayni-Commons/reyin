@@ -13,8 +13,6 @@ use reyin_model::units::{Dots, Dpi, Um};
 pub(crate) const SCREEN_DPI: f64 = 96.0;
 /// The largest label length drawn at real size (mm); longer labels scroll.
 pub(crate) const MAX_REAL_MM: f64 = 400.0;
-/// The margin guard drawn when the label sets no safe area of its own (µm).
-pub(crate) const DEFAULT_GUARD_UM: i32 = 3_000;
 
 /// CSS pixels, inside the zoomed shell, for one true millimetre.
 pub(crate) fn px_per_mm(scale_percent: u32) -> f64 {
@@ -28,7 +26,13 @@ pub(crate) fn mm_to_px(mm: f64, scale_percent: u32) -> f64 {
 }
 
 /// The sentence that marks the real-size view as approximate.
+///
+/// A phone or tablet has no "96 dpi screen" or interface scale to talk about, so the mobile app
+/// says only that the size is approximate (MO-5L).
 pub(crate) fn approx_note(scale_percent: u32) -> String {
+    if cfg!(kind_mobile) {
+        return "Real size is approximate: this screen is not measured. Hold a printed test label against the ruler to confirm.".to_string();
+    }
     format!(
         "Real size is approximate. It assumes a {SCREEN_DPI:.0} dpi screen at {scale_percent}% interface scale. Hold a printed test label against the ruler to confirm."
     )
@@ -65,16 +69,24 @@ pub(crate) struct Guard {
     pub(crate) left: f64,
 }
 
-/// The label's own safe area, or a 3 mm guard when it sets none.
+/// The label's own safe area, or a 3 mm guard when it sets none (see [`crate::safe_area`]).
 pub(crate) fn guard_of(doc: &LabelDocument) -> Guard {
-    let m = &doc.margins;
-    let any = [m.top, m.right, m.bottom, m.left].iter().any(|v| v.0 > 0);
-    let um = |v: Um| f64::from(if any { v.0 } else { DEFAULT_GUARD_UM }) / 1000.0;
+    let [top, right, bottom, left] =
+        crate::safe_area::margins_um(doc).map(|v| f64::from(v) / 1000.0);
     Guard {
-        top: um(m.top),
-        right: um(m.right),
-        bottom: um(m.bottom),
-        left: um(m.left),
+        top,
+        right,
+        bottom,
+        left,
+    }
+}
+
+/// The size of the safe margin in words: `"3 mm"`, or just `"safe"` when the sides differ.
+pub(crate) fn margin_text(guard: Guard) -> String {
+    if guard.top == guard.right && guard.right == guard.bottom && guard.bottom == guard.left {
+        format!("{} mm", fmt_mm(guard.top))
+    } else {
+        "safe".to_string()
     }
 }
 
@@ -83,10 +95,13 @@ pub(crate) fn guard_note(guard: Guard) -> String {
     let same =
         guard.top == guard.right && guard.right == guard.bottom && guard.bottom == guard.left;
     if same {
-        format!("Dashed line: {} mm safe margin.", fmt_mm(guard.top))
+        format!(
+            "Dashed line: {} mm safe margin \u{2014} keep content inside it.",
+            fmt_mm(guard.top)
+        )
     } else {
         format!(
-            "Dashed line: safe margin (top {}, right {}, bottom {}, left {} mm).",
+            "Dashed line: safe margin, keep content inside it (top {}, right {}, bottom {}, left {} mm).",
             fmt_mm(guard.top),
             fmt_mm(guard.right),
             fmt_mm(guard.bottom),
@@ -114,7 +129,9 @@ pub(crate) fn png_size(png: &[u8]) -> Option<(u32, u32)> {
 /// The size to draw (width, length in mm). The drawn image is the truth: a
 /// label printed rotated is drawn length by width, so the sides swap when the
 /// image's orientation differs from the media's, and the length follows the
-/// image's proportions (continuous stock has no stock length at all).
+/// image's proportions (continuous stock has no stock length at all). A die-cut label keeps
+/// its stock length when the image agrees with it to within one dot: the raster is a whole
+/// number of dots, so 80 mm at 203 dpi is 639 dots and would read as 79.88 mm.
 pub(crate) fn true_size_mm(width_um: i32, length_um: i32, image: Option<(u32, u32)>) -> (f64, f64) {
     let mut width = f64::from(width_um) / 1000.0;
     let mut length = f64::from(length_um) / 1000.0;
@@ -124,7 +141,12 @@ pub(crate) fn true_size_mm(width_um: i32, length_um: i32, image: Option<(u32, u3
     if length > 0.0 && (iw > ih) != (width > length) && iw != ih && width != length {
         std::mem::swap(&mut width, &mut length);
     }
-    (width, width * f64::from(ih) / f64::from(iw))
+    let drawn = width * f64::from(ih) / f64::from(iw);
+    let one_dot = width / f64::from(iw);
+    if length > 0.0 && (drawn - length).abs() <= one_dot {
+        return (width, length);
+    }
+    (width, drawn)
 }
 
 /// The CSS `image-rendering` for the label image drawn `css_width` pixels wide.
@@ -287,12 +309,22 @@ mod tests {
         assert!(px_per_mm(0).is_finite());
     }
 
+    #[cfg(not(kind_mobile))]
     #[test]
     fn the_note_calls_real_size_approximate() {
         let note = approx_note(110);
         assert!(note.contains("approximate"));
         assert!(note.contains("96 dpi"));
         assert!(note.contains("110%"));
+    }
+
+    /// MO-5L: the mobile app names no dpi or interface scale, and still says "approximate".
+    #[cfg(kind_mobile)]
+    #[test]
+    fn the_mobile_note_names_no_dpi() {
+        let note = approx_note(110);
+        assert!(note.contains("approximate") && note.contains("test label"));
+        assert!(!note.contains("dpi") && !note.contains('%'), "{note}");
     }
 
     #[test]
@@ -329,7 +361,10 @@ mod tests {
             left: Um(0),
         };
         assert_eq!(guard_of(&doc).left, 3.0);
-        assert_eq!(guard_note(guard_of(&doc)), "Dashed line: 3 mm safe margin.");
+        assert_eq!(
+            guard_note(guard_of(&doc)),
+            "Dashed line: 3 mm safe margin \u{2014} keep content inside it."
+        );
         doc.margins.left = Um(2_500);
         let g = guard_of(&doc);
         assert_eq!((g.left, g.top), (2.5, 0.0));
@@ -356,6 +391,12 @@ mod tests {
         assert_eq!(true_size_mm(50_000, 30_000, Some((240, 400))), (30.0, 50.0));
         // Same orientation: unchanged.
         assert_eq!(true_size_mm(50_000, 30_000, Some((400, 240))), (50.0, 30.0));
+        // Whole dots: 50 x 80 mm at 203 dpi is 400 x 639 dots (79.875 mm), but the caption and
+        // the drawn box keep the stock's 80 mm.
+        assert_eq!(true_size_mm(50_000, 80_000, Some((400, 639))), (50.0, 80.0));
+        assert_eq!(true_size_mm(50_000, 30_000, Some((400, 240))), (50.0, 30.0));
+        // An image that really differs from the stock (more than a dot) is still believed.
+        assert_eq!(true_size_mm(50_000, 80_000, Some((400, 600))), (50.0, 75.0));
     }
 
     #[test]

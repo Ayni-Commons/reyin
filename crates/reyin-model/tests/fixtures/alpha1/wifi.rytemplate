@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "wifi",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 30000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "network",
+      "kind": {
+        "type": "text",
+        "maxLen": 32
+      },
+      "label": "Network name (SSID)",
+      "required": true
+    },
+    {
+      "key": "security",
+      "kind": {
+        "type": "choice",
+        "options": [
+          "wep",
+          "wpa",
+          "nopass"
+        ]
+      },
+      "label": "Security",
+      "required": false,
+      "default": "wpa"
+    },
+    {
+      "key": "wifi_key",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Password",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "ssid-line",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 19000,
+        "h": 11000
+      },
+      "text": "{{network}}",
+      "sizePt": 8,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "hint-line",
+      "frame": {
+        "x": 2540,
+        "y": 15000,
+        "w": 19000,
+        "h": 5000
+      },
+      "text": "Scan to join",
+      "sizePt": 8,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "hint2-line",
+      "frame": {
+        "x": 2540,
+        "y": 21000,
+        "w": 19000,
+        "h": 4000
+      },
+      "text": "{{#unless wifi_key}}no password{{/unless}}",
+      "sizePt": 6.5,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "qr",
+      "id": "wifi-qr",
+      "frame": {
+        "x": 22000,
+        "y": 2000,
+        "w": 26000,
+        "h": 26000
+      },
+      "payload": {
+        "format": "wifi",
+        "ssid": "{{network}}",
+        "security": "{{security}}",
+        "password": "{{wifi_key}}",
+        "hidden": false
+      },
+      "minModuleUm": 400
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

@@ -184,12 +184,13 @@ fn insert(editor: &mut Editor, name: &str, png: &[u8]) -> Result<usize, String> 
     doc.schema_version = doc.schema_version.max(label::EMBEDDED_IMAGE_SCHEMA_VERSION);
     let index = doc.elements.len();
     let element_id = editor.unique_id(if name == "Image" { "image" } else { "icon" });
-    let width = doc.media.size.width.0.clamp(1, 15_000);
+    let area = crate::safe_area::area_of(&doc);
+    let width = area.w.0.clamp(1, 15_000);
     let height = doc
         .media
         .size
         .length
-        .map_or(15_000, |len| len.0.clamp(1, 15_000));
+        .map_or(15_000, |_| area.h.0.clamp(1, 15_000));
     let mut element: LabelElement = serde_json::from_value(serde_json::json!({
         "type": "image",
         "id": element_id,
@@ -198,7 +199,7 @@ fn insert(editor: &mut Editor, name: &str, png: &[u8]) -> Result<usize, String> 
         "fit": "contain",
     }))
     .map_err(|_| "Reyin could not create the Image element.")?;
-    crate::fit::place_in_free_area(&doc, &mut element, |_| true);
+    crate::fit::place_in_free_area(&doc, &mut element, |_| true)?;
     doc.elements.push(element);
     if let Some(problem) = doc.validate().into_iter().next() {
         return Err(problem);

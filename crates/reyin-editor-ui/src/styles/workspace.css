@@ -10,6 +10,8 @@
 .topbar .menubar { flex:none; }
 .file-strip { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2) var(--space-3); padding:var(--space-2) var(--space-4); background:var(--surface-panel); border-bottom:1px solid var(--border-subtle); }
 .file-strip .confirm, .file-strip .note, .file-strip .last-path { flex-basis:auto; }
+/* The question reads as one line of text with its buttons beside it (not a narrow stacked box). */
+.file-strip .confirm { flex:1 1 auto; flex-direction:row; flex-wrap:wrap; align-items:center; gap:var(--space-2) var(--space-3); }
 .file-bar .file-host[hidden] { display:none; }
 
 /* Home at the left, Settings and Print at the right end of the toolbar; neither collapses. */
@@ -27,13 +29,13 @@
 
 /* Docked columns: rail | stage | Inspector ----------------------------------- */
 .design-workspace { grid-template-columns:auto minmax(0,1fr); gap:var(--space-3); }
-:root[data-layout="wide"] .design-workspace { grid-template-columns:auto minmax(0,1fr) 340px; }
+:root[data-layout="wide"] .design-workspace { grid-template-columns:auto minmax(0,1fr) var(--right-panel-w,340px); }
 /* The Inspector and side panels collapsed: no empty third column, the canvas
    takes the room until the person shows them from the toolbar. */
 :root[data-layout="wide"] .design-workspace.panels-closed { grid-template-columns:auto minmax(0,1fr); }
 :root[data-layout="narrow"] .design-workspace,
 :root[data-layout="compact"] .design-workspace { grid-template-columns:minmax(0,1fr); }
-.right-stack { width:340px; }
+.right-stack { width:var(--right-panel-w,340px); }
 
 .design-canvas-region { display:flex; min-width:0; min-height:0; }
 /* The canvas keeps its own layers (sticky rulers, handles, quick tools) to itself, so
@@ -56,6 +58,10 @@
 .canvas-toolbar .tool .tool-label { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
 .canvas-toolbar .tool { min-width:var(--control-h); padding:0; }
 .canvas-toolbar-spacer { flex:1 1 auto; }
+/* A phone (390 pt wide): Menu, Home, Design, Settings and Queue fit one row, with tighter gaps and
+   side padding on the text buttons (MO-5L, L6). The buttons keep their 44 px height. */
+:root[data-layout="compact"] .screen-toolbar, :root[data-layout="compact"] .screen-toolbar .toolbar-end { gap:var(--space-1); }
+:root[data-layout="compact"] .screen-toolbar :is(.mobile-menu-trigger, .toolbar-back, .queue-trigger) { padding-inline:var(--space-2); }
 
 /* Narrow and compact: the toolbar may wrap, Print and Settings stay (UI-04, UI-34). */
 :root:is([data-layout="narrow"],[data-layout="compact"]) .canvas-toolbar { flex-wrap:wrap; overflow:visible; }
@@ -120,6 +126,17 @@
 .dock-stack .panel.collapsed .panel-head { flex-direction: row; gap: var(--space-2); }
 .dock-stack .panel.collapsed .panel-title { writing-mode: horizontal-tb; }
 .dock-slot-left { width: 240px; flex: none; }
+/* The left panel takes the width the person chose; its cards fill it. */
+.left-details { width: var(--left-panel-w, 240px); flex: none; }
+.left-details > .flyout-stack, .left-details > .dock-slot-left { width: 100%; }
+/* The separators of the side panels (desktop and wide windows only: elsewhere the panels are sheets). */
+.panel-resizer { flex: none; width: 8px; align-self: stretch; margin: 0 -4px; cursor: col-resize; touch-action: none; border-radius: var(--radius-small); z-index: 3; }
+/* The right one is a child of the grid, placed in the right dock's cell (absolutely, so it takes no
+   cell of its own) and drawn over the gap on the cell's left edge: the canvas box clips what leaves it. */
+.panel-resizer.right { position: absolute; grid-column: 3; grid-row: 1; justify-self: start; width: 12px; top: 0; bottom: 0; left: -12px; margin: 0; }
+/* The highlight is the background only: the focus ring stays at full strength. */
+.panel-resizer:hover, .panel-resizer:focus-visible, .panel-resizer:active { background: color-mix(in srgb, var(--action-primary) 50%, transparent); }
+.panel-resizer:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
 .design-bottom-region { grid-column: 1 / -1; min-height: 0; max-height: 34vh; overflow: auto; }
 .dock-columns { display: block; margin: 0 0 var(--space-1) auto; }
 .design-bottom-docks {
@@ -174,7 +191,18 @@
     flex: none;
     gap: 2px;
 }
-.rail-sheet .rail.grouped-rail { max-height: calc(100dvh - 78px); }
+/* The sheet pads for the insets, so the rail must stop above them or its end (and the cue) is cut off. */
+.rail-sheet .rail.grouped-rail { max-height: calc(100dvh - 78px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+/* A scroll cue for the Tools sheet: a shadow at the edge that has more behind it (the classic
+   local/scroll background pairing), so a tool below the fold is not a surprise. */
+.rail-sheet .rail.grouped-rail {
+    background:
+        linear-gradient(var(--surface-panel) 30%, transparent) center top / 100% 24px no-repeat local,
+        linear-gradient(transparent, var(--surface-panel) 70%) center bottom / 100% 24px no-repeat local,
+        radial-gradient(farthest-side at 50% 0, var(--scrim-soft), transparent) center top / 100% 10px no-repeat scroll,
+        radial-gradient(farthest-side at 50% 100%, var(--scrim-soft), transparent) center bottom / 100% 10px no-repeat scroll,
+        var(--surface-panel);
+}
 .rail-section { display: flex; flex-direction: column; gap: 2px; flex: none; }
 .rail-section + .rail-section { margin-top: auto; padding-top: var(--space-1); border-top: 1px solid var(--border-subtle); }
 .rail-section > .rail-tile { flex: none; }
@@ -274,3 +302,12 @@
 .design-toolbar.may-wrap > .label-menu { flex: 0 1 auto; min-width: 0; }
 .design-toolbar.may-wrap .label-button { max-width: 100%; min-width: 0; }
 .design-toolbar.may-wrap .label-button-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* A narrow bar (less room than the core controls need on one row): the gaps tighten, the label size
+   is cut with an ellipsis (its accessible name keeps the full size), and the paper shows as its
+   colour alone, so the bar fits two rows with Print and the queue on the second. Every button
+   keeps its 44 px touch target and its accessible name ("Paper preview: <name>"). */
+.design-toolbar.narrow-bar { gap: var(--space-1); }
+.design-toolbar.narrow-bar > .label-menu { max-width: 120px; }
+.design-toolbar.narrow-bar .paper-name { display: none; }
+.design-toolbar.narrow-bar .paper-button { min-width: 44px; justify-content: center; }
+.design-toolbar.narrow-bar .toolbar-more-trigger { width: 44px; min-height: 44px; }

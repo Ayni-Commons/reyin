@@ -6,6 +6,8 @@ Other languages (unofficial translations, for information only; this English tex
 
 The name **Reyin** (also written REYIN), the Reyin logo and the Reyin application icon (together, the "Reyin marks") identify the official Reyin project. They are trademarks of Fernando Sanjar Mazzilli, the holder named in the repository's README, who develops and provides the Reyin software. The source code is hosted on GitHub under the Ayni Commons organization account; hosting it there does not change who holds the marks.
 
+The wordmark and the name the app shows are written `reyin`, in lowercase; in running text the name is written Reyin, like any other proper name. Both spellings are the same mark.
+
 The Reyin marks are **not registered** at the time of writing. They are used as unregistered trademarks, shown with the ™ symbol. Nothing on this page claims a registration.
 
 ## What the code licences cover

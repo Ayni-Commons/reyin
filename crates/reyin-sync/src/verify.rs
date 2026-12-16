@@ -51,6 +51,8 @@ pub struct TicketClaims {
 /// signature, algorithm, audience or validity window does not match its own
 /// keys and configuration, with an [`SyncError::Auth`] error. Whatever it
 /// returns, the hub re-checks the claims before admitting the device.
+/// Ed25519 signatures must be checked with `verify_strict`, which refuses a
+/// small-order key or `R` (SE-15); plain `verify` does not.
 pub trait VerifyTicket: Send + Sync + std::fmt::Debug {
     /// Verify one ticket and return its claims.
     ///

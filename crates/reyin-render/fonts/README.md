@@ -7,6 +7,7 @@ so rendering is deterministic and hermetic — no system fonts are consulted.
 | File | Family | Source | SHA-256 |
 | --- | --- | --- | --- |
 | `Inter.ttf` | Inter (variable `opsz,wght`) | <https://github.com/google/fonts/blob/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf> | `29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031` |
+| `Inter-Italic.ttf` | Inter (variable `opsz,wght`, italic) | `InterVariable-Italic.ttf` from the `cosmic-text` 0.19.0 crate (`fonts/`), which ships Inter 4 from <https://github.com/rsms/inter>; its family name is "Inter Variable" and `Fonts::new` registers it as "Inter" so it is the italic face of the upright file | `d6f1f6a172d9e588438db9f986fd5cfad7b30f644374080a8a9d4d91e344586f` |
 | `NotoSansArabic.ttf` | Noto Sans Arabic (variable `wdth,wght`) | <https://github.com/google/fonts/blob/main/ofl/notosansarabic/NotoSansArabic%5Bwdth%2Cwght%5D.ttf> | `63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e` |
 | `NotoSansMono.ttf` | Noto Sans Mono (variable `wdth,wght`) | <https://github.com/google/fonts/blob/main/ofl/notosansmono/NotoSansMono%5Bwdth%2Cwght%5D.ttf> | `2cb2adb378a8f574213e23df697050b83c54c27df465a2015552740b2769a081` |
 | `NotoSansCJK-Subset.ttf` | Noto Sans SC, subset | see below | `855a1ed3430ca35627c4645ae217838763abcc09456bb2e7dc43280639514afc` |

@@ -58,6 +58,12 @@ fn show_flyout(id: &'static str) {
     set_rail_open(true);
 }
 
+/// Whether the rail flyout `id` is open (for tests of the ways in).
+#[cfg(test)]
+pub(crate) fn flyout_open(id: &str) -> bool {
+    OPEN_FLYOUTS.peek().contains(&id)
+}
+
 fn toggle_flyout(id: &'static str) {
     if RAIL_OPEN() && OPEN_FLYOUTS.peek().contains(&id) {
         OPEN_FLYOUTS.write().retain(|open| *open != id);
@@ -90,6 +96,7 @@ pub(crate) fn reset_rail() {
     *PANEL_PINS.write() = [false; 2];
     *ELEMENT_OPEN.write() = false;
     panel_dock::reset();
+    crate::panel_resize::reset();
     crate::rail_layout::reset();
     crate::toolbar_layout::reset();
 }
@@ -456,11 +463,17 @@ fn open_flyouts(
                 "templates" => {
                     rsx! { crate::library_panel::QuickTemplates { editor, selected, on_templates } }
                 }
-                _ => rsx! { VariableTable { id_prefix: "rail-variables", editor, selected } },
+                _ => rsx! { VariableTable { id_prefix: crate::variables::RAIL_ID_PREFIX, editor, selected } },
             };
             (id, title, body)
         })
         .collect()
+}
+
+/// Whether the left zone shows a panel beside the rail: an open flyout (Variables,
+/// Shapes, ...) or a docked card. The toolbar loses that width.
+pub(crate) fn left_zone_open() -> bool {
+    (RAIL_OPEN() && !OPEN_FLYOUTS().is_empty()) || dock_occupied(Location::Left)
 }
 
 /// The rail and its pinned flyout stack (the docked left zone).
@@ -478,7 +491,7 @@ pub(crate) fn RailZone(
         div { class: "left-zone",
             RailToolList { editor, selected }
             if show_flyouts || dock.is_some() {
-                div { class: "left-details",
+                div { id: "left-design-dock", class: "left-details",
                     if show_flyouts {
                         div { id: "flyout-stack", class: "flyout-stack",
                             for (id, title, body) in flyouts {
@@ -494,6 +507,7 @@ pub(crate) fn RailZone(
                     }
                     {dock}
                 }
+                crate::panel_resize::Separator { side: crate::panel_resize::Side::Left }
             }
         }
     }
@@ -673,7 +687,7 @@ pub(crate) fn PresetsScreen(
             header { class: "presets-head",
                 div {
                     h1 { id: "presets-title", class: "presets-title", "Templates" }
-                    p { class: "presets-lead", "Start blank or pick a template. Click one to preview it." }
+                    p { class: "presets-lead", {if cfg!(kind_mobile) { "Start blank or pick a template. Tap one to preview it." } else { "Start blank or pick a template. Click one to preview it." }} }
                 }
                 button {
                     class: "primary",
@@ -851,6 +865,47 @@ mod tests {
         );
         let mut reset_dom = VirtualDom::new(reset);
         reset_dom.rebuild_in_place();
+    }
+
+    #[test]
+    fn an_open_flyout_counts_as_a_left_panel_for_the_toolbar() {
+        if cfg!(feature = "desktop") {
+            // The desktop bar spans the window, whatever the panels.
+            return;
+        }
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        fn app() -> Element {
+            use_hook(|| {
+                reset_rail();
+                // Nothing beside the rail: the toolbar loses no width.
+                assert!(!left_zone_open());
+                // The Variables flyout opens the zone ...
+                show_flyout("variables");
+                assert!(left_zone_open());
+                // ... and the toolbar loses the width the panel has, resized or not.
+                crate::layout::set_viewport_for_test(1600.0);
+                let room = |width| crate::toolbar_layout::room(1280.0, true, width, None, 0);
+                let closed = room(None);
+                let default = room(Some(crate::panel_resize::shown_width(
+                    crate::panel_resize::Side::Left,
+                )));
+                assert_eq!(closed - default, 252.0);
+                crate::panel_resize::set_width_for_test(crate::panel_resize::Side::Left, 300.0);
+                let wider = room(Some(crate::panel_resize::shown_width(
+                    crate::panel_resize::Side::Left,
+                )));
+                assert_eq!(closed - wider, 312.0);
+                // Closing the flyout gives the width back.
+                toggle_flyout("variables");
+                assert!(!left_zone_open());
+                crate::panel_resize::reset();
+                reset_rail();
+            });
+            rsx! { span {} }
+        }
+        VirtualDom::new(app).rebuild_in_place();
     }
 
     #[test]

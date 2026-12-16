@@ -1,8 +1,33 @@
 # Service-user mode on Linux: install, join, leave, migrate, uninstall
 
+## In short
+
+Normally `reyind` runs as **you**, and any program you run can read what it keeps and give it
+orders ([daemon guide](daemon.md#same-user-access-in-the-default-mode-t142)). On a Linux machine
+that stays on (a small server, a shop computer), you can instead run it under its **own account**,
+`reyin`, so that other accounts, and your own everyday programs, cannot read its data. You still
+control it from your login, through a group.
+
+Pick it when: the machine is Linux with systemd, `reyind` stays on, and it holds flows or a print
+queue you care about. It is Linux only: there is no such mode on macOS or Windows. It narrows the risk, it does not close it: a program running as you can still
+drive the daemon.
+
+The whole path, each step explained below. Always look first, then apply:
+
+    sh packaging/linux/reyin-service install --user alice --binary /path/to/reyind          # look
+    sh packaging/linux/reyin-service --apply install --no-start --user alice --binary /path/to/reyind
+    # as root, edit /etc/reyin/reyind.toml: for flows turn on [automation] and [batch]
+    # (the same keys the daemon guide tests; not run in service mode here)
+    systemctl enable --now reyind.service
+    export REYIN_CONTROL_DIR=/run/reyin
+    reyin daemon status
+
+If you already ran `reyind` as yourself, migrate its data **before** the first start (below).
+
+
 This guide is for the person who administers a Linux machine that runs `reyind` as its own system account. It covers the packaging that comes with the mode: one script, `packaging/linux/reyin-service`, and the files it installs. What the mode protects, and what it does not, is explained in [daemon](daemon.md) ("Service-user mode on Linux"); the protections are a dedicated service account, a data directory only that account can read, and a control directory reached through a group and an explicit list of allowed users (CA-25, CA-26, CA-30 to CA-33).
 
-**What stays open.** The High remains in the default single-user desktop mode: any process running as the same user can read the data directory and the control token and drive the daemon. On Linux an opt-in service-user mode narrows this: the daemon runs under its own account, so other accounts and the person's programs cannot read its data directory. It does not remove it from the person's own session: a program running as a person on the allowed list can read the group-readable token and drive the control API (a residual that is documented, not tested and not accepted). The mode protects what the daemon keeps and its own secrets, not the person's session.
+**What stays open.** The High remains in the default single-user desktop mode: any process running as the same user can read the data directory and drive the daemon. On Linux the service-user mode narrows this, and it is the mode of the packaged service: the unit runs as `reyin` and `install` writes the service policy, so installing the service needs no extra choice (a `reyind` you start yourself stays in the default mode). In this mode the daemon runs under its own account, so other accounts and the person's programs cannot read its data directory. It does not remove it from the person's own session: a program running as a person on the allowed list can read the group-readable token and drive the control API (a residual that is documented, not tested and not accepted). The mode protects what the daemon keeps and its own secrets, not the person's session.
 
 Linux only, with systemd. No package is built and nothing is signed: files are copied from a source checkout or from a release tarball with the same layout, and the daemon binary is one you name.
 
@@ -167,3 +192,13 @@ On the client side, `reyin` refuses with `service mode refused (check ...)` and 
 
 - **No root needed:** `sh packaging/linux/test-reyin-service.sh` (dry run, a staged `--root` install, `--no-start` with existing data, join, leave, migrate with a failed copy and a refused staged tree, and uninstall, and every refusal; it also runs `shellcheck` and `systemd-analyze verify` when they are installed; it needs GNU `tar`, `mv`, `cp` and `stat`, so run it on Linux). Its checks named `script::...` are the evidence names of the threat model. The staged runs prove the lifecycle with the runner's privileges; the identity drop (`setpriv`), the root-owned source check and the systemd and `lp` prerequisites only run on the real system and are covered by the manual steps below. `cargo test -p reyind --test service_mode` covers the daemon's refusals (including a policy owner that is not the service account, and the refusal of a data directory given by flag), the shipped `tmpfiles.d`, `sysusers.d` and policy template against the daemon's own checks, and a daemon-and-client run in the packaged layout. Run as root, the Rust tests re-run themselves as an unprivileged user through `setpriv`.
 - **On a real machine, as root, by the maintainer:** `scripts/service-mode-lab-checks.sh` (uid separation, the group and peer checks, the leave check, the layout and capability checks, and a list of manual steps). Nothing runs it automatically. It fails, rather than skips, when the account setup is wrong, when `setpriv` does not run as the intended user id, when an ordinary file cannot be read, when the daemon does not answer the listed person (the positive control, before and after each denial), or when the leave or the rejoin fails; a refusal is only counted after those hold. Skipped items (an optional account was not given) did not run and are not evidence. The leave check also removes only the one inbox file it created. USB printing, Bluetooth printing (BlueZ over the system bus needs a bus policy for the account) and reboot persistence are **hardware-pending** and are not claimed; the migration and install on a real host are listed as manual steps for the same reason.
+
+**What was run for this guide (a Mac, no systemd, no root).** The dry run on a Mac stops at the first
+missing tool (`systemctl is not installed on this host`), as it should. A staged install under a
+scratch folder (`--root DIR --apply install`, then `leave`, then `uninstall`) ran and wrote the six
+files listed above under that folder; `leave` emptied `allowed_users`, and `uninstall` kept the data
+directories and the binaries and said so. **Not run here:** everything that needs a Linux host and
+root (the account, groups, `systemd-sysusers`, `systemd-tmpfiles`, the unit starting, the group and
+peer checks, `migrate`, `reyin inbox put`). Those are the maintainer's lab checks above, and the
+guide says "container lab, not yet a full real host" for that reason.
+

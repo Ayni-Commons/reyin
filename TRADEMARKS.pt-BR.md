@@ -10,6 +10,8 @@ Outros idiomas: [English](TRADEMARKS.md) · [Italiano](TRADEMARKS.it.md)
 
 O nome **Reyin** (também escrito REYIN), o logotipo Reyin e o ícone do aplicativo Reyin (em conjunto, as "marcas Reyin") identificam o projeto oficial Reyin. São marcas de Fernando Sanjar Mazzilli, o titular indicado no README do repositório, que desenvolve e fornece o software Reyin. O código-fonte está hospedado no GitHub, na conta da organização Ayni Commons; essa hospedagem não altera a titularidade das marcas.
 
+O logotipo e o nome exibido pelo aplicativo são escritos `reyin`, em minúsculas; no texto corrido o nome é escrito Reyin, como qualquer outro nome próprio. As duas grafias são a mesma marca.
+
 As marcas Reyin **não estão registradas** na data em que este texto foi escrito. São usadas como marcas não registradas, indicadas com o símbolo ™. Nada nesta página afirma a existência de um registro.
 
 ## O que as licenças do código cobrem

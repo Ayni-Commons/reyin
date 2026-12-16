@@ -10,7 +10,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-reyin = { path = "../reyin", version = "0.1.0-alpha.2", features = ["blocking", "sim", "drivers-zpl"] }
+reyin = { path = "../reyin", version = "0.1.0-alpha.3", features = ["blocking", "sim", "drivers-zpl"] }
 
 [dev-dependencies]
 reyin-fixtures = { workspace = true }

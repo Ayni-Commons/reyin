@@ -135,22 +135,15 @@ pub fn shipping_template() -> Value {
                "text": expr, "sizePt": 8, "weight": 400, "align": "left", "valign": "top", "fit": "clip"})
     };
     v["elements"] = json!([
-        text("order-line", 1000, "{{order_name}}"),
-        text("name-line", 7000, "{{recipient}}"),
-        text(
-            "addr-line",
-            13000,
-            "{{address1}} {{city}} {{postal_code}} {{country}}"
-        ),
+        text("sender-line", 1000, "{{sender}}"),
+        text("order-line", 7000, "{{order_no}}"),
+        text("name-line", 13000, "{{recipient}}"),
     ]);
     let var = |key: &str, required: bool| json!({"key": key, "kind": {"type": "text", "maxLen": 80}, "label": key, "required": required});
     v["variables"] = json!([
-        var("order_name", true),
+        var("sender", false),
+        var("order_no", true),
         var("recipient", false),
-        var("address1", false),
-        var("city", false),
-        var("postal_code", false),
-        var("country", false),
     ]);
     v["media"]["size"]["width"] = 50_000.into();
     v

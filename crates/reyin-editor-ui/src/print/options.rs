@@ -94,6 +94,9 @@ pub(crate) enum PrintTransport {
     Desktop,
     /// A USB printer driven directly by the browser.
     WebUsb,
+    /// A Bluetooth printer driven directly by the phone app.
+    #[cfg_attr(not(kind_mobile), allow(dead_code))]
+    WebBluetooth,
     /// The optional web print server.
     WebServer,
 }
@@ -161,7 +164,7 @@ pub(crate) fn support(transport: PrintTransport, ranges: Option<ProfileRanges>) 
             shift_down: true,
             unknown: true,
         },
-        (PrintTransport::WebUsb, None) => OptionsSupport::none(),
+        (PrintTransport::WebUsb | PrintTransport::WebBluetooth, None) => OptionsSupport::none(),
     }
 }
 
@@ -169,7 +172,14 @@ pub(crate) fn support(transport: PrintTransport, ranges: Option<ProfileRanges>) 
 /// shown will be sent.
 pub(crate) fn note(transport: PrintTransport, support: OptionsSupport) -> String {
     if transport == PrintTransport::WebServer {
-        return "The print server prints the label at the selected size and ignores extra feed and image shift. Those settings need a desktop or USB printer.".to_string();
+        let direct = if cfg!(kind_mobile) {
+            "a USB or Bluetooth"
+        } else {
+            "a desktop or USB"
+        };
+        return format!(
+            "The print server prints the label at the selected size and ignores extra feed and image shift. Those settings need {direct} printer."
+        );
     }
     if support.unknown {
         return "Extra feed and image shift are sent only when the printer advertises the setting; otherwise the printer ignores them.".to_string();
@@ -177,6 +187,9 @@ pub(crate) fn note(transport: PrintTransport, support: OptionsSupport) -> String
     match (support.extra_feed, support.shift_right) {
         (false, false) if transport == PrintTransport::WebUsb => {
             "This browser printer does not advertise extra feed or image shift, so those settings are hidden.".to_string()
+        }
+        (false, false) if transport == PrintTransport::WebBluetooth => {
+            "This Bluetooth printer does not advertise extra feed or image shift, so those settings are hidden.".to_string()
         }
         (false, false) => {
             "This printer does not advertise extra feed or image shift, so those settings are hidden.".to_string()
@@ -394,5 +407,13 @@ mod tests {
             summary_for(OptionsSupport::none(), sent),
             "not available for this printer"
         );
+    }
+
+    #[test]
+    fn the_note_for_a_bluetooth_printer_says_bluetooth() {
+        let none = support(PrintTransport::WebBluetooth, None);
+        let text = note(PrintTransport::WebBluetooth, none);
+        assert!(text.contains("This Bluetooth printer"), "{text}");
+        assert!(!text.contains("browser"), "{text}");
     }
 }

@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "name-badge",
+  "media": {
+    "size": {
+      "width": 62000,
+      "length": 100000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "attendee",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Name",
+      "required": true
+    },
+    {
+      "key": "company",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Company",
+      "required": false
+    },
+    {
+      "key": "role",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Role",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "attendee-line",
+      "frame": {
+        "x": 5000,
+        "y": 8000,
+        "w": 52000,
+        "h": 14000
+      },
+      "text": "{{attendee}}",
+      "sizePt": 16,
+      "weight": 700,
+      "align": "center",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "text",
+      "id": "company-line",
+      "frame": {
+        "x": 5000,
+        "y": 26000,
+        "w": 52000,
+        "h": 8000
+      },
+      "printIf": "company",
+      "text": "{{company}}",
+      "sizePt": 11,
+      "weight": 400,
+      "align": "center",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "role-line",
+      "frame": {
+        "x": 5000,
+        "y": 36000,
+        "w": 52000,
+        "h": 8000
+      },
+      "printIf": "role",
+      "text": "{{role}}",
+      "sizePt": 10,
+      "weight": 400,
+      "align": "center",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "qr",
+      "id": "checkin-qr",
+      "frame": {
+        "x": 17000,
+        "y": 50000,
+        "w": 28000,
+        "h": 28000
+      },
+      "payload": {
+        "format": "text",
+        "text": "{{attendee}}"
+      },
+      "minModuleUm": 500
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

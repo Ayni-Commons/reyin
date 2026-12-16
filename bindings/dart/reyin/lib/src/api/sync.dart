@@ -168,6 +168,15 @@ final class SyncItemChanged extends SyncEvent {
   final ItemMeta item;
 }
 
+/// A stored library item could not be loaded and is left out of the library.
+final class SyncItemSkipped extends SyncEvent {
+  /// Creates the event.
+  const SyncItemSkipped(this.id);
+
+  /// The id of the skipped item.
+  final String id;
+}
+
 /// A device was revoked from the workspace.
 final class SyncDeviceRevoked extends SyncEvent {
   /// Creates the event.

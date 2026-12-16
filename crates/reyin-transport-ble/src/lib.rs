@@ -33,6 +33,8 @@ mod backend;
 mod btleplug_backend;
 mod core;
 mod host;
+#[cfg(feature = "host-codec")]
+pub mod host_codec;
 mod mock;
 mod provider;
 mod services;

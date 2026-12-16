@@ -197,7 +197,76 @@ fn plan(
     Ok((out, used))
 }
 
+/// Whether a payload fills any field from the label's values (`{{name}}`).
+fn fills_from_values(payload: &serde_json::Value) -> bool {
+    match payload {
+        serde_json::Value::String(s) => s.contains("{{"),
+        serde_json::Value::Array(items) => items.iter().any(fills_from_values),
+        serde_json::Value::Object(fields) => fields.values().any(fills_from_values),
+        _ => false,
+    }
+}
+
 impl Editor {
+    /// Plan `el`'s frame on this label. A payload that fills fields from the label's values
+    /// (the Wi-Fi template's network name and password, say) is planned with those values
+    /// filled in, so the square fits what prints. While the code cannot be made yet (a value
+    /// is still empty, or the label does not resolve), the frame stays as it is; the canvas
+    /// says what is missing.
+    fn plan_qr(
+        &self,
+        el: &QrElement,
+        dpi: Dpi,
+        exact: bool,
+    ) -> Result<(reyin_model::geometry::Rect, Ecc), QrFitError> {
+        self.plan_qr_in(self.document(), self.variables(), el, dpi, exact)
+    }
+
+    /// [`Editor::plan_qr`] on a candidate label and values (an edit not applied yet).
+    pub(crate) fn plan_qr_in(
+        &self,
+        document: &reyin_model::label::LabelDocument,
+        values: &crate::DataRecord,
+        el: &QrElement,
+        dpi: Dpi,
+        exact: bool,
+    ) -> Result<(reyin_model::geometry::Rect, Ecc), QrFitError> {
+        let media = &document.media;
+        let (w, l) = (media.size.width.0, media.size.length.map(|l| l.0));
+        if !fills_from_values(&el.payload) {
+            return plan(el, w, l, dpi, exact);
+        }
+        let keep = Ok((el.common.frame, el.ecc));
+        let Some(filled) = self.filled_qr(document, values, el) else {
+            return keep;
+        };
+        match plan(&filled, w, l, dpi, exact) {
+            Err(QrFitError::Invalid(_)) => keep,
+            other => other,
+        }
+    }
+
+    /// `el` as it prints: `document` resolved with `el` in place of the element with its
+    /// id, using `values`. The filled payload may hold a secret; it lives only for this plan.
+    fn filled_qr(
+        &self,
+        document: &reyin_model::label::LabelDocument,
+        values: &crate::DataRecord,
+        el: &QrElement,
+    ) -> Option<QrElement> {
+        let mut probe = document.clone();
+        let slot = (probe.elements.iter_mut()).find(|e| e.common().id == el.common.id)?;
+        *slot = Element::Qr(el.clone());
+        let (labels, _) = self
+            .resolve_document(&probe, values, &crate::DataRecord::new(), 1)
+            .ok()?;
+        let label = labels.into_iter().next()?;
+        label.document.elements.into_iter().find_map(|e| match e {
+            Element::Qr(q) if q.common.id == el.common.id => Some(q),
+            _ => None,
+        })
+    }
+
     /// After the label's resolution changed: refit every QR element to the new
     /// resolution and bring text sizes within what the renderer accepts there.
     /// Returns how many elements were adjusted (each is one undoable step).
@@ -208,9 +277,7 @@ impl Editor {
         for index in 0..self.document().elements.len() {
             match self.document().elements[index].clone() {
                 Element::Qr(q) => {
-                    let media = &self.document().media;
-                    let (w, l) = (media.size.width.0, media.size.length.map(|l| l.0));
-                    if let Ok((frame, _)) = plan(&q, w, l, dpi, false)
+                    if let Ok((frame, _)) = self.plan_qr(&q, dpi, false)
                         && frame != q.common.frame
                         && self.update_qr(index, None, None, printer_dpi).is_ok()
                     {
@@ -258,12 +325,9 @@ impl Editor {
         // Writing back a legacy sub-floor value would keep the document invalid
         // while the fit planned at the floor; store the floor value instead.
         el.min_module_um = Um(el.min_module_um.0.max(reyin_model::label::QR_MIN_MODULE_UM));
-        let media = &self.document().media;
-        let label_w = media.size.width.0;
-        let label_l = media.size.length.map(|l| l.0);
-        let dpi = crate::effective_dpi(media.dpi, printer_dpi);
+        let dpi = crate::effective_dpi(self.document().media.dpi, printer_dpi);
         let before = old.common.frame;
-        let (frame, used) = plan(&el, label_w, label_l, dpi, false)?;
+        let (frame, used) = self.plan_qr(&el, dpi, false)?;
         let want = el.ecc;
         el.common.frame = frame;
         self.apply(Command::UpdateElement {
@@ -299,12 +363,9 @@ impl Editor {
         }
         let mut el = old.clone();
         el.min_module_um = min_module_um;
-        let media = &self.document().media;
-        let label_w = media.size.width.0;
-        let label_l = media.size.length.map(|l| l.0);
-        let dpi = crate::effective_dpi(media.dpi, printer_dpi);
+        let dpi = crate::effective_dpi(self.document().media.dpi, printer_dpi);
         let before = old.common.frame;
-        let (frame, used) = plan(&el, label_w, label_l, dpi, true)?;
+        let (frame, used) = self.plan_qr(&el, dpi, true)?;
         let want = el.ecc;
         el.common.frame = frame;
         self.apply(Command::UpdateElement {

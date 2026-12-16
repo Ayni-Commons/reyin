@@ -13,6 +13,7 @@ use reyin_core::{
 };
 use reyin_driver_niimbot::NiimbotDriver;
 use reyin_driver_zpl::ZplDriver;
+use reyin_model::driver::Driver as _;
 use reyin_sim::{Emulator, Fault, SimDevice, SimProvider};
 
 use reyin_model::transport::TransportKind;
@@ -922,8 +923,115 @@ async fn printer_controls_validate_options_and_round_trip_media() {
         .await
         .unwrap();
     assert!(printer.calibrate().await.is_ok());
+    use reyin_model::options::MediaTracking;
+    assert!(printer.calibrate_for(MediaTracking::Gap).await.is_ok());
+    // Both reached the emulated Zebra as `~JC`.
+    let calibrations = rig
+        .device
+        .timeline()
+        .iter()
+        .filter(|event| **event == reyin_sim::SimEvent::Calibrated)
+        .count();
+    assert_eq!(calibrations, 2);
+    let err = printer
+        .calibrate_for(MediaTracking::Continuous)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, reyin_core::ErrorCode::EUnsupportedOption);
     assert!(printer.identify().await.is_ok());
     assert!(rig.manager.printers().await.iter().any(|p| p.id == info.id));
+}
+
+/// Calibration, identify and settings write to the device, so they are refused (retryable
+/// busy) while a multi-page job prints and are never run at a checkpoint between its pages.
+#[tokio::test(start_paused = true)]
+async fn device_commands_are_refused_while_a_job_prints() {
+    let rig = zpl_rig(vec![]).await;
+    // Labels print only as the device clock advances, which this test never does, so the
+    // three-page job stays in progress.
+    let rig = Rig {
+        device: rig.device.with_print_speed(1),
+        ..rig
+    };
+    let info = discover_one(&rig.manager).await;
+    let printer = rig.manager.printer(&info.id).await.unwrap();
+    let job = printer
+        .submit(
+            Document::Bytes {
+                format: DocumentFormat::Png,
+                data: gradient_png().into(),
+            },
+            PrintOptions {
+                copies: Some(3),
+                ..label_options()
+            },
+        )
+        .await
+        .unwrap();
+    while job.info().await.unwrap().state != JobState::Processing {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // The job keeps streaming its own pages while the refused calls run, so the byte count
+    // is no measure. Look instead for the exact command bytes the driver would send.
+    let baseline = rig.device.received_bytes().len();
+    let driver = ZplDriver;
+    let profile = reyin_profiles::Catalog::builtin()
+        .device(rig.device.profile_id())
+        .unwrap();
+    let settings_options = PrintOptions {
+        darkness_pct: Some(10),
+        ..label_options()
+    }
+    .resolve(&driver.capabilities(profile))
+    .unwrap();
+    let (mut settings, mut calibrate, mut identify) = (vec![], vec![], vec![]);
+    driver
+        .settings_commands(profile, &settings_options, &mut settings)
+        .unwrap();
+    // The darkness command, as the driver writes it for these options.
+    let sd = settings.windows(3).position(|w| w == b"~SD").unwrap();
+    let sd_command = &settings[sd..sd + 5];
+    driver.calibrate_commands(&mut calibrate).unwrap();
+    driver.identify_commands(&mut identify).unwrap();
+    let errors = [
+        printer
+            .calibrate_for(reyin_model::options::MediaTracking::Gap)
+            .await
+            .unwrap_err(),
+        printer.identify().await.unwrap_err(),
+        printer
+            .apply_settings(&PrintOptions {
+                darkness_pct: Some(10),
+                ..Default::default()
+            })
+            .await
+            .unwrap_err(),
+    ];
+    for err in errors {
+        assert_eq!(err.code, reyin_core::ErrorCode::ETransportBusy);
+        assert!(err.retryable, "{err:?}");
+    }
+    // Let the job write on, then look at everything received after the baseline.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let received = rig.device.received_bytes();
+    let after = &received[baseline..];
+    let contains = |needle: &[u8]| after.windows(needle.len()).any(|w| w == needle);
+    assert!(
+        !contains(&calibrate),
+        "no calibrate command reached the device"
+    );
+    assert!(!contains(&identify), "no identify label reached the device");
+    assert!(
+        !contains(sd_command),
+        "no settings (darkness) command reached the device"
+    );
+    assert!(
+        !rig.device
+            .timeline()
+            .contains(&reyin_sim::SimEvent::Calibrated),
+        "nothing was calibrated"
+    );
+    job.cancel().await.unwrap();
 }
 
 #[tokio::test(start_paused = true)]

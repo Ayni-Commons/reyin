@@ -57,6 +57,8 @@ pub enum Call {
         /// Whether the screen passed a hint.
         with_hint: bool,
     },
+    /// `BatchApi::use_sample`.
+    UseSample,
     /// `BatchApi::read_data` with the choices.
     ReadData(ReadChoices),
     /// `BatchApi::cancel_read`.
@@ -930,6 +932,13 @@ impl BatchApi for FakeBatchApi {
             gate.wait().await;
         }
         lock(&self.pick).clone()
+    }
+
+    async fn use_sample(&self, _index: usize) -> Result<PickedFile, ApiError> {
+        self.log(Call::UseSample);
+        lock(&self.pick)
+            .clone()?
+            .ok_or_else(|| ApiError::new(ApiErrorKind::NotFound))
     }
 
     async fn read_data(

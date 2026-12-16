@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "wifi-card-50x80",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 80000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "network",
+      "kind": {
+        "type": "text",
+        "maxLen": 32
+      },
+      "label": "Network name (SSID)",
+      "required": true
+    },
+    {
+      "key": "security",
+      "kind": {
+        "type": "choice",
+        "options": [
+          "wep",
+          "wpa",
+          "nopass"
+        ]
+      },
+      "label": "Security",
+      "required": false,
+      "default": "wpa"
+    },
+    {
+      "key": "wifi_key",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Wi-Fi password",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "kind-line",
+      "frame": {
+        "x": 2500,
+        "y": 2500,
+        "w": 45000,
+        "h": 3600
+      },
+      "text": "Wi-Fi network",
+      "sizePt": 7,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none",
+      "italic": true
+    },
+    {
+      "type": "text",
+      "id": "ssid-line",
+      "frame": {
+        "x": 2500,
+        "y": 6300,
+        "w": 45000,
+        "h": 7000
+      },
+      "text": "{{network}}",
+      "sizePt": 14,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "line",
+      "id": "title-rule",
+      "frame": {
+        "x": 2500,
+        "y": 14600,
+        "w": 45000,
+        "h": 200
+      },
+      "x2": 45000,
+      "y2": 0,
+      "thicknessUm": 200
+    },
+    {
+      "type": "text",
+      "id": "password-label",
+      "frame": {
+        "x": 2500,
+        "y": 16600,
+        "w": 45000,
+        "h": 3600
+      },
+      "text": "Password",
+      "sizePt": 7,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none",
+      "italic": true
+    },
+    {
+      "type": "text",
+      "id": "password-line",
+      "frame": {
+        "x": 2500,
+        "y": 20200,
+        "w": 45000,
+        "h": 6000
+      },
+      "text": "{{wifi_key}}{{#unless wifi_key}}Open network{{/unless}}",
+      "sizePt": 11,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink",
+      "font": "Noto Sans Mono"
+    },
+    {
+      "type": "qr",
+      "id": "wifi-qr",
+      "frame": {
+        "x": 6000,
+        "y": 29000,
+        "w": 38000,
+        "h": 38000
+      },
+      "payload": {
+        "format": "wifi",
+        "ssid": "{{network}}",
+        "security": "{{security}}",
+        "password": "{{wifi_key}}",
+        "hidden": false
+      },
+      "minModuleUm": 400
+    },
+    {
+      "type": "text",
+      "id": "scan-line",
+      "frame": {
+        "x": 2500,
+        "y": 69000,
+        "w": 45000,
+        "h": 4500
+      },
+      "text": "Scan to join",
+      "sizePt": 9,
+      "weight": 400,
+      "align": "center",
+      "valign": "top",
+      "fit": "none"
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

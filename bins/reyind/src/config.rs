@@ -454,6 +454,40 @@ pub struct ControlSection {
     /// never an environment variable (CA-26); the daemon warns at start and
     /// `status` reports `token_required: false`.
     pub require_token: bool,
+    /// Where the default mode keeps the token (T142). Absent from the file, [`load`]
+    /// picks the platform's choice ([`TokenStore::platform_default`]); a configuration
+    /// built in code without it (an embedded daemon, the tests) uses the file.
+    pub token_store: Option<TokenStore>,
+}
+
+impl ControlSection {
+    /// The token store this configuration uses.
+    #[must_use]
+    pub fn token_store(&self) -> TokenStore {
+        self.token_store.unwrap_or(TokenStore::File)
+    }
+}
+
+/// Where the default-mode daemon keeps the control token.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TokenStore {
+    /// The owner-only file `<data_dir>/control.token`.
+    File,
+    /// The person's login keychain (macOS only), with no token file.
+    Keychain,
+}
+
+impl TokenStore {
+    /// The keychain on macOS, the file elsewhere (the service mode uses the file always).
+    #[must_use]
+    pub fn platform_default() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::Keychain
+        } else {
+            Self::File
+        }
+    }
 }
 
 /// The control channel mode (CA-30).
@@ -481,7 +515,7 @@ pub struct LogSection {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PdfEngine {
-    /// hayro: pure-Rust, memory-safe (the default).
+    /// hayro: Rust, the default (some of its dependencies use `unsafe` code).
     #[default]
     Hayro,
     /// PDFium: the C++ fallback for documents hayro cannot render (opt-in).
@@ -522,7 +556,12 @@ impl PdfEngine {
 #[serde(default)]
 #[serde(deny_unknown_fields)]
 pub struct PdfSection {
-    /// Engine: `hayro` (default, memory-safe) or `pdfium` (opt-in fallback).
+    /// PDF input (default off, SE-AR1): whether IPP and control jobs may be PDF.
+    /// PDF is parsed in a worker process with no sandbox (AR-1), so it is on only
+    /// when the person sets `input = true` or `REYIN_PDF_INPUT=1`.
+    pub input: bool,
+    /// Engine when input is on: `hayro` (default; Rust, but its image and
+    /// colour dependencies use `unsafe` code) or `pdfium` (developer builds only).
     pub engine: PdfEngine,
 }
 
@@ -550,6 +589,7 @@ impl Default for ControlSection {
             group: None,
             allowed_users: None,
             require_token: true,
+            token_store: None,
         }
     }
 }
@@ -656,6 +696,7 @@ impl fmt::Debug for ControlSection {
             .field("group", &self.group)
             .field("allowed_users", &self.allowed_users)
             .field("require_token", &self.require_token)
+            .field("token_store", &self.token_store)
             .finish()
     }
 }
@@ -795,6 +836,24 @@ pub fn load_with_env(
             "[control] token, group and allowed_users need mode = \"service\"".into(),
         ));
     }
+    // The token store (T142) is read from the file only, like `require_token`.
+    match (config.control.mode, config.control.token_store) {
+        (ControlMode::Service, Some(TokenStore::Keychain)) => {
+            return Err(ConfigError::Invalid(
+                "service mode keeps the token in a file: token_store = \"keychain\" is refused"
+                    .into(),
+            ));
+        }
+        (_, Some(TokenStore::Keychain)) if !cfg!(target_os = "macos") => {
+            return Err(ConfigError::Invalid(
+                "token_store = \"keychain\" is available on macOS only".into(),
+            ));
+        }
+        (ControlMode::User, None) => {
+            config.control.token_store = Some(TokenStore::platform_default());
+        }
+        _ => {}
+    }
     if config.control.mode == ControlMode::Service
         && (env("REYIN_DATA_DIR").is_some() || overrides.data_dir.is_some())
     {
@@ -850,6 +909,9 @@ pub fn load_with_env(
     }
     if let Some(value) = env("REYIN_IPP_TLS_KEY") {
         config.ipp.tls.key = Some(PathBuf::from(value));
+    }
+    if let Some(value) = env("REYIN_PDF_INPUT") {
+        config.pdf.input = parse_bool(&value)?;
     }
     if let Some(value) = env("REYIN_PDF_ENGINE") {
         config.pdf.engine = PdfEngine::parse(&value)?;
@@ -1517,6 +1579,14 @@ mod tests {
         assert_eq!(PdfEngine::parse("hayro").unwrap(), PdfEngine::Hayro);
         assert_eq!(PdfEngine::parse("pdfium").unwrap(), PdfEngine::Pdfium);
         assert!(PdfEngine::parse("bogus").is_err());
+    }
+
+    #[test]
+    fn pdf_input_is_off_by_default_and_turns_on_explicitly() {
+        assert!(!Config::default().pdf.input);
+        let config: Config =
+            toml::from_str("data_dir = \"/tmp/reyin\"\n[pdf]\ninput = true\n").unwrap();
+        assert!(config.pdf.input);
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! Process hardening (HK-S11): no core dump of a process that holds secrets.
 //!
-//! The daemon holds connection secrets in zeroizing memory and the control token on disk. A
-//! core dump would write that memory to a file, so before anything else runs:
+//! The daemon holds connection secrets in zeroizing memory, and the control token in memory
+//! and on disk (or in the macOS login keychain). A core dump would write that memory to a
+//! file, so before anything else runs:
 //!
 //! * the core size limit goes to zero, soft and hard, so nothing the daemon runs afterwards can
 //!   raise it again (macOS and Linux);

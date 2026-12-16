@@ -8,7 +8,7 @@
 # choice and replaces it here, in one place, before any distribution.
 
 [application]
-name = "Reyin"
+name = "reyin"
 
 [bundle]
 identifier = "net.reyin.dev.editor"
@@ -19,7 +19,7 @@ identifier = "net.reyin.dev.editor"
 deployment_target = "17.0"
 
 [ios.plist]
-CFBundleDisplayName = "Reyin"
+CFBundleDisplayName = "reyin"
 # One window scene and the scene life cycle: apps built with the iOS 27 SDK are stopped at launch
 # without it.
 UIApplicationSceneManifest = { UIApplicationSupportsMultipleScenes = false, UISceneConfigurations = { UIWindowSceneSessionRoleApplication = [{ UISceneConfigurationName = "Default Configuration" }] } }
@@ -30,5 +30,8 @@ UIFileSharingEnabled = true
 LSSupportsOpeningDocumentsInPlace = true
 # Shown the first time the app reaches a printer or print server on the local network.
 NSLocalNetworkUsageDescription = "Reyin connects to label printers and print servers on your network to print your labels."
+# Shown the first time the app asks for Bluetooth (the first search for a Bluetooth printer). The
+# text is a draft for the maintainer's approval.
+NSBluetoothAlwaysUsageDescription = "Reyin uses Bluetooth to find your label printer and send the labels you print to it."
 # No URL types, document types, user activity types or associated domains: other apps cannot
 # hand the app anything (adding one needs a security review).

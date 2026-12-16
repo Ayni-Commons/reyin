@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Implemented in | `reyin-pdf` |
-| References | ISO 32000-2:2020 (PDF 2.0), ISO 32000-1:2008 (PDF 1.7); [hayro](https://github.com/lauren-labs/hayro) as the default memory-safe renderer, with [PDFium](https://pdfium.googlesource.com/pdfium/) as an opt-in fallback |
+| References | ISO 32000-2:2020 (PDF 2.0), ISO 32000-1:2008 (PDF 1.7); [hayro](https://github.com/lauren-labs/hayro) as the default renderer (Rust; some dependencies use `unsafe`), with [PDFium](https://pdfium.googlesource.com/pdfium/) as an opt-in fallback |
 
 ## Scope
 
@@ -27,4 +27,4 @@ PDF units are points (1/72 in). Page size in micrometres = `pt × 25 400 / 72`. 
 
 ## Security
 
-PDF parsing is the largest attack surface in Reyin. Mitigations: PDFium is fuzzed upstream; Reyin enforces page and size limits (500 pages default, 64 megapixels per rendered page at the target DPI); the default renderer is hayro (pure Rust, memory-safe); PDFium is used only when an operator enables the opt-in fallback, and `reyind` then renders it in a same-UID child process (crash isolation only, not a sandbox; see the PDF entry of `KNOWN-ISSUES.md`; mechanism in `reyin-pdf::worker`). The PDFium binary is pinned with a checksum in `build/pdfium.lock` and fetched only for builds that enable the feature.
+PDF parsing is the largest attack surface in Reyin. Mitigations: PDFium is fuzzed upstream; Reyin enforces page and size limits (500 pages default, 64 megapixels per rendered page at the target DPI); PDF input is off by default in every host and needs an explicit switch (a maintainer decision of 2026-12-10); the default renderer is hayro (Rust, not fully memory-safe: some of its dependencies use `unsafe` and SIMD code); PDFium is used only when an operator enables the opt-in fallback, and `reyind` then renders it in a same-UID child process (crash isolation only, not a sandbox; see the PDF entry of `KNOWN-ISSUES.md`; mechanism in `reyin-pdf::worker`). The PDFium binary is pinned with a checksum in `build/pdfium.lock` and fetched only for builds that enable the feature.

@@ -14,8 +14,8 @@ use x25519_dalek::{PublicKey as X25519Public, StaticSecret};
 
 use crate::codec::{DeviceRecord, Frame, Role};
 use crate::crypto::{
-    self, DeviceKeys, WorkspacePayload, ephemeral_secret, pairing_code, pairing_mac,
-    seal_workspace_payload, verify_pairing_mac,
+    self, DeviceKeys, WorkspacePayload, check_device_key, ephemeral_secret, pairing_code,
+    pairing_mac, seal_workspace_payload, verify_pairing_mac,
 };
 use crate::error::SyncError;
 use crate::ids::{DeviceId, WorkspaceId};
@@ -125,6 +125,7 @@ impl PairingOffer {
 
     /// Verify a joiner's pending request against the pairing secret.
     pub fn accept(&self, pending: &PendingJoin) -> Result<(), SyncError> {
+        check_device_key(&pending.ed25519)?;
         verify_pairing_mac(
             &self.secret,
             &pending.x25519,
@@ -308,6 +309,7 @@ pub fn complete_join(
         sealed,
     )?;
     record.verify(&payload.root_ed25519, sig)?;
+    check_device_key(&record.ed25519)?;
     Ok((payload, record.clone(), *sig))
 }
 
@@ -561,6 +563,27 @@ mod tests {
             sig,
         };
         assert!(complete_join(&joining, &sealed_frame).is_err());
+    }
+
+    #[test]
+    fn a_joiner_proposing_a_small_order_key_is_refused() {
+        let offer = PairingOffer::create(crate::store::Store::now_secs(), OFFER_TTL);
+        let parsed = parse_uri(&offer.uri("ws://127.0.0.1:8484", None)).unwrap();
+        let (_, Frame::Join { device, x25519, .. }) = begin_join(&parsed) else {
+            panic!("expected join");
+        };
+        let weak = crate::crypto::IDENTITY;
+        let pending = Frame::JoinPending {
+            device,
+            ed25519: weak,
+            x25519,
+            mac: pairing_mac(&offer.secret, &x25519, device, &weak),
+        };
+        let pending = pending_from_frame(&offer, &pending).unwrap();
+        assert!(offer.accept(&pending).is_err());
+        let admin_store = Store::open_in_memory().unwrap();
+        let mut admin = SyncClient::create_workspace(admin_store, keystore(), "admin").unwrap();
+        assert!(admin.approve_join(&offer, &pending, Role::Member).is_err());
     }
 
     #[test]

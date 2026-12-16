@@ -329,10 +329,10 @@ fn rank(global: &Global, sub: &ArgMatches) -> Result<ExitCode, Exit> {
             .collect();
         emit(json!({ "matches": items }));
     } else if ranked.is_empty() {
-        println!("no template matches this file");
+        outln!("no template matches this file");
     } else {
         for m in ranked.iter().take(5) {
-            println!(
+            outln!(
                 "{}  score {}  {}{}",
                 safe::text(&m.template_id),
                 m.score,
@@ -340,10 +340,10 @@ fn rank(global: &Global, sub: &ArgMatches) -> Result<ExitCode, Exit> {
                 if m.ambiguous { "  (ambiguous)" } else { "" }
             );
             for c in &m.best.columns {
-                println!("    {} <- {}", safe::text(&c.key), safe::text(&c.header));
+                outln!("    {} <- {}", safe::text(&c.key), safe::text(&c.header));
             }
             for key in &m.best.missing_required {
-                println!("    missing: {}", safe::text(key));
+                outln!("    missing: {}", safe::text(key));
             }
         }
     }
@@ -369,7 +369,7 @@ fn preset(global: &Global, sub: &ArgMatches) -> Result<ExitCode, Exit> {
                 emit(json!({ "presets": items }));
             } else {
                 for s in &list {
-                    println!(
+                    outln!(
                         "{}  {}  {} bindings{}",
                         safe::text(&s.id),
                         safe::text(&s.name),
@@ -393,7 +393,7 @@ fn preset(global: &Global, sub: &ArgMatches) -> Result<ExitCode, Exit> {
             } else {
                 // One line at a time, so no line can carry a control character.
                 for line in text.lines() {
-                    println!("{}", safe::clean(line, 400));
+                    outln!("{}", safe::clean(line, 400));
                 }
             }
         }
@@ -410,7 +410,7 @@ fn preset(global: &Global, sub: &ArgMatches) -> Result<ExitCode, Exit> {
             if global.json {
                 emit(json!({ "saved": saved.id }));
             } else {
-                println!("saved preset {}", safe::text(&saved.id));
+                outln!("saved preset {}", safe::text(&saved.id));
             }
         }
         Some(("delete", m)) => {
@@ -419,7 +419,7 @@ fn preset(global: &Global, sub: &ArgMatches) -> Result<ExitCode, Exit> {
             if global.json {
                 emit(json!({ "deleted": id.as_str() }));
             } else {
-                println!("deleted preset {}", safe::text(id.as_str()));
+                outln!("deleted preset {}", safe::text(id.as_str()));
             }
         }
         _ => {
@@ -706,7 +706,7 @@ fn print_plan(global: &Global, plan: &BatchPlan) {
     if global.json {
         emit(plan_json(plan));
     } else {
-        print!("{}", human_plan(plan));
+        out!("{}", human_plan(plan));
     }
 }
 
@@ -721,7 +721,7 @@ async fn plan_command(global: &Global, sub: &ArgMatches) -> Result<ExitCode, Exi
             .iter()
             .all(|b| b.slug == reyin_batch::SLUG_DRIVER_NOT_AUTOMATION_SAFE);
     if only_driver_gate && !global.json {
-        println!(
+        outln!(
             "this printer's driver has not passed the hostile-value tests; `reyin batch run` can start it only when you run it yourself at a terminal"
         );
     }
@@ -910,15 +910,18 @@ async fn report(
             "exit": code,
         }));
     } else {
-        println!(
+        outln!(
             "batch {id}: {state}; {} printed, {} failed, {} unknown, {} skipped",
-            counts.printed, counts.failed, counts.interrupted, counts.skipped
+            counts.printed,
+            counts.failed,
+            counts.interrupted,
+            counts.skipped
         );
         for (n, c) in &rows {
-            println!("row {n}: {c}");
+            outln!("row {n}: {c}");
         }
         for p in &paused {
-            println!("job {} is paused: {}; {}", p.job, p.why, p.next);
+            outln!("job {} is paused: {}; {}", p.job, p.why, p.next);
         }
         let lead = match ended {
             Ended::Interrupted => "interrupted: the batch is paused",
@@ -926,9 +929,9 @@ async fn report(
         };
         if matches!(ended, Ended::Paused | Ended::Interrupted) {
             if paused.is_empty() {
-                println!("{lead}; continue with `reyin batch resume {id}`");
+                outln!("{lead}; continue with `reyin batch resume {id}`");
             } else {
-                println!(
+                outln!(
                     "{lead}; follow the step above first, `reyin batch resume {id}` alone only pauses it again"
                 );
             }
@@ -1052,7 +1055,7 @@ async fn run_prepared(
             }
             if !global.json {
                 for n in &plan.preview().notices {
-                    println!("notice: {} ({})", n.slug, n.text);
+                    outln!("notice: {} ({})", n.slug, n.text);
                 }
             }
             let host = CoreRunnerHost::new(&manager).with_local_user(&user);
@@ -1141,7 +1144,7 @@ fn print_record(global: &Global, r: &reyin_core::batch_log::BatchRecord) {
     if global.json {
         emit(record_json(r));
     } else {
-        println!(
+        outln!(
             "{}  {}  {} printed of {} rows  {}",
             r.id,
             r.state.as_str(),
@@ -1240,7 +1243,7 @@ async fn stored_inner(
                         .error_code
                         .map(|c| format!(" {}", code_name(&c)))
                         .unwrap_or_default();
-                    println!("row {}: {}{extra}", r.row_no, r.state.as_str());
+                    outln!("row {}: {}{extra}", r.row_no, r.state.as_str());
                 }
             }
             Ok(ExitCode::SUCCESS)
@@ -1251,7 +1254,7 @@ async fn stored_inner(
             if global.json {
                 emit(json!({ "deleted": id.as_str() }));
             } else {
-                println!("deleted batch {id}");
+                outln!("deleted batch {id}");
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -1278,7 +1281,7 @@ async fn stored_inner(
                     options.repin_now = sub.get_flag("repin-now");
                     let report = runner.retry_failed(options).await?;
                     if !global.json {
-                        println!("{} rows queued again", report.retried);
+                        outln!("{} rows queued again", report.retried);
                     }
                 }
                 "resolve" => {

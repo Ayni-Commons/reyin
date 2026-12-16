@@ -137,6 +137,10 @@ button.small, .layer-actions select { padding:3px 9px; font-size:var(--text-capt
 .insp-title-menu { position:relative; flex:none; }
 .insp-more { min-width:var(--control-h-compact); min-height:var(--control-h-compact); padding:0 8px; letter-spacing:var(--space-1); }
 .insp-title-menu-pop { position:absolute; right:0; top:100%; z-index:20; min-width:200px; }
+.insp-radios { display:flex; flex-wrap:wrap; gap:var(--space-1) var(--space-4); }
+.insp-radio { display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-h-compact); font:var(--text-body)/20px var(--font-ui); color:var(--text-primary); cursor:pointer; }
+.insp-radio input { flex:none; width:16px; height:16px; margin:0; accent-color:var(--action-primary); }
+.insp-radio input:disabled + span { color:var(--text-disabled); }
 .insp-segmented { display:flex; border:1px solid var(--border-control); border-radius:var(--radius-control); overflow:hidden; }
 .insp-segmented button { flex:1 1 0; min-width:0; min-height:var(--control-h-compact); padding:0 6px; border:0; border-right:1px solid var(--border-control); border-radius:0; background:transparent; color:var(--text-secondary); font:500 var(--text-caption)/18px var(--font-ui); }
 .insp-segmented button:last-child { border-right:0; }
@@ -161,3 +165,4 @@ button.small, .layer-actions select { padding:3px 9px; font-size:var(--text-capt
 .variable-actions .danger { color:var(--status-danger); }
 .variable-form { display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-2); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); background:var(--surface-quiet); }
 .variable-form-title { margin:0; font-size:var(--text-caption); text-transform:uppercase; letter-spacing:.6px; color:var(--text-secondary); }
+.layer .layer-shown { opacity:.75; font-weight:400; }

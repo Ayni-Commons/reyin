@@ -7,6 +7,8 @@ use reyin_editor_core::Editor;
 use reyin_editor_core::store::{PrinterPreset, UserLibrary};
 use reyin_model::units::Um;
 
+#[cfg(feature = "desktop")]
+use crate::print::calibrate;
 use crate::print::discovery::{
     PrinterPicker, choice_ready, listing_revision, printer_display, printer_display_stored,
     profile_ranges,
@@ -24,6 +26,31 @@ use crate::ui::icons::{ChevronDown, Settings};
 /// The legacy path of the desktop print panel is re-exported from here so the
 /// print pipeline keeps one adjustment type.
 pub use crate::print::options::Adjust;
+
+/// What the Print screen says to a person whose printer is not listed, where there is nothing to
+/// set up by hand: the app's own words for what this build can drive and where the rest is.
+///
+/// The phone build links the network transport crate but no code opens it (its only network path
+/// is the print server, `mobile_net`), so the phone cannot reach a printer by address either.
+#[cfg(not(feature = "desktop"))]
+fn not_listed_text(mobile: bool) -> &'static str {
+    if mobile {
+        "Printer not listed? This app drives Bluetooth printers and, through a print server on your network, other printers. A network printer by its address needs the desktop app."
+    } else {
+        "Printer not listed? The web page drives USB printers (in Chrome or Edge) and, through a print server, the printers that server has. Bluetooth printers and network printers by their address need the desktop app."
+    }
+}
+
+/// The desktop's chooser holds its own "Set it up by hand" form instead.
+#[cfg(feature = "desktop")]
+fn not_listed_hint(_id: &'static str) -> Element {
+    rsx! {}
+}
+
+#[cfg(not(feature = "desktop"))]
+fn not_listed_hint(id: &'static str) -> Element {
+    rsx! { p { class: "hint", id: "{id}", {not_listed_text(cfg!(kind_mobile))} } }
+}
 
 /// A printer chosen in the standalone setup dialog for an unresolved device.
 /// Opened by the Print screen's "Set up" row; cleared when the dialog closes.
@@ -121,6 +148,245 @@ pub(crate) fn render(editor: &Editor, printer_dpi: Option<u16>) -> Result<Render
     })
 }
 
+/// The first and last number the Counter shows over `copies` copies.
+fn counter_range(
+    editor: &Editor,
+    printer_dpi: Option<u16>,
+    copies: u32,
+) -> Option<(String, String)> {
+    fn first_counter(elements: &[reyin_model::label::Element]) -> Option<String> {
+        use reyin_model::label::Element;
+        elements.iter().find_map(|e| match e {
+            Element::Counter(c) => Some(c.common.id.clone()),
+            Element::Group(g) => first_counter(&g.children),
+            _ => None,
+        })
+    }
+    fn text_of(elements: &[reyin_model::label::Element], id: &str) -> Option<String> {
+        use reyin_model::label::Element;
+        elements.iter().find_map(|e| match e {
+            Element::Text(t) if t.common.id == id => Some(t.text.clone()),
+            Element::Group(g) => text_of(&g.children, id),
+            _ => None,
+        })
+    }
+    if copies < 2 {
+        return None;
+    }
+    let id = first_counter(&editor.document().elements)?;
+    let labels = crate::resolve_copies_at(editor, printer_dpi, copies).ok()?;
+    let first = text_of(&labels.first()?.elements, &id)?;
+    let last = text_of(&labels.last()?.elements, &id)?;
+    Some((first, last))
+}
+
+/// What the copies box says about a Counter: the first and last number of the copies.
+fn counter_caption(editor: &Editor, printer_dpi: Option<u16>, copies: u32) -> Option<String> {
+    let (first, last) = counter_range(editor, printer_dpi, copies)?;
+    Some(format!("Counter numbers {first} to {last}."))
+}
+
+/// What "Add to queue" tells the person once the label is kept.
+pub(crate) struct Added {
+    /// The label's name.
+    pub(crate) title: String,
+    /// The labels kept: the copies asked for.
+    pub(crate) copies: u32,
+    /// Each copy is queued as its own item with its own number.
+    pub(crate) numbered: bool,
+    /// The first and last number, when they can be read from the label.
+    pub(crate) range: Option<(String, String)>,
+}
+
+impl Added {
+    /// The sentence the Print screen shows.
+    pub(crate) fn sentence(&self) -> String {
+        let what = match (&self.range, self.numbered) {
+            (Some((first, last)), true) => format!(
+                "{} copies, numbered {first} to {last}, queued as {} separate items",
+                self.copies, self.copies
+            ),
+            (None, true) => format!(
+                "{} copies, each with its own number, queued as {} separate items",
+                self.copies, self.copies
+            ),
+            (_, false) => reyin_editor_core::queue::copies_text(self.copies),
+        };
+        format!(
+            "Added to the queue: {}, {what}. Nothing is sent until you press Print all.",
+            self.title
+        )
+    }
+}
+
+/// The jobs to queue and, for a Counter run, its first and last number.
+type QueueJobs = (
+    Vec<reyin_editor_core::queue::NewJob>,
+    Option<(String, String)>,
+);
+
+/// The jobs "Add to queue" keeps. A label without a Counter is one job: its one picture is
+/// sent for every copy. A Counter's copies each need their own number, so each becomes a job
+/// of one copy with its own picture, in order; the queue stores pictures and never reads a
+/// label, so no queue format changes. A Counter run is recognised by having more than one job:
+/// that count is also how far the Counter moves on. The range is for the note only.
+pub(crate) fn queue_jobs(
+    editor: &Editor,
+    printer_dpi: Option<u16>,
+    choice: &str,
+    copies: u32,
+    adjust: Adjust,
+    rendered: Rendered,
+) -> Result<QueueJobs, String> {
+    if copies <= 1 || !editor.has_counter() {
+        let job = queue_job(editor, printer_dpi, choice, copies, adjust, rendered);
+        return Ok((vec![job], None));
+    }
+    let labels = crate::resolve_copies_at(editor, printer_dpi, copies)?;
+    if labels.len() != copies as usize {
+        return Err("The Counter's numbers could not be worked out.".to_string());
+    }
+    let mut jobs = Vec::with_capacity(labels.len());
+    for (index, label) in labels.iter().enumerate() {
+        // The picture of the first copy is the one already drawn.
+        let png = if index == 0 {
+            rendered.png.clone()
+        } else {
+            crate::render_print_png(label)?
+        };
+        let mut job = queue_job(
+            editor,
+            printer_dpi,
+            choice,
+            1,
+            adjust,
+            Rendered {
+                png,
+                ..rendered.clone()
+            },
+        );
+        job.name = format!("{} ({} of {copies})", document_title(editor), index + 1);
+        jobs.push(job);
+    }
+    Ok((jobs, counter_range(editor, printer_dpi, copies)))
+}
+
+/// The two queue calls `add_all_or_none` makes, so a test can make the second one fail.
+#[async_trait::async_trait(?Send)]
+pub(crate) trait PictureSink {
+    async fn add(
+        &self,
+        request: reyin_editor_core::screens::queue::PictureRequest,
+    ) -> Result<reyin_editor_core::screens::queue::QueueItemRef, reyin_editor_core::screens::ApiError>;
+    async fn remove(
+        &self,
+        item: reyin_editor_core::screens::queue::QueueItemRef,
+    ) -> Result<(), reyin_editor_core::screens::ApiError>;
+}
+
+#[async_trait::async_trait(?Send)]
+impl<T: reyin_editor_core::screens::queue::QueueApi + ?Sized> PictureSink for T {
+    async fn add(
+        &self,
+        request: reyin_editor_core::screens::queue::PictureRequest,
+    ) -> Result<reyin_editor_core::screens::queue::QueueItemRef, reyin_editor_core::screens::ApiError>
+    {
+        self.queue_add_picture(request).await
+    }
+    async fn remove(
+        &self,
+        item: reyin_editor_core::screens::queue::QueueItemRef,
+    ) -> Result<(), reyin_editor_core::screens::ApiError> {
+        self.queue_remove(item).await
+    }
+}
+
+/// Why `add_all_or_none` kept nothing, and how many items it could not take out again.
+#[derive(Debug)]
+pub(crate) struct NotAdded {
+    /// The first refusal.
+    pub(crate) error: reyin_editor_core::screens::ApiError,
+    /// Items kept before it that could not be removed again.
+    pub(crate) left: usize,
+}
+
+impl NotAdded {
+    /// The sentence to add after the refusal's own.
+    pub(crate) fn outcome(&self) -> String {
+        match self.left {
+            0 => "Nothing was added.".to_string(),
+            1 => "1 copy was already added and could not be removed: remove it in the queue."
+                .to_string(),
+            n => format!(
+                "{n} copies were already added and could not be removed: remove them in the queue."
+            ),
+        }
+    }
+}
+
+/// Keep every request or none: a Counter's copies are separate items, and a label queued
+/// half-way would leave numbers the person did not ask to keep. On the first refusal the
+/// items already kept are taken out again; any that cannot be are counted, never hidden.
+pub(crate) async fn add_all_or_none<Q: PictureSink + ?Sized>(
+    queue: &Q,
+    requests: Vec<reyin_editor_core::screens::queue::PictureRequest>,
+) -> Result<usize, NotAdded> {
+    let mut kept = Vec::with_capacity(requests.len());
+    for request in requests {
+        match queue.add(request).await {
+            Ok(item) => kept.push(item),
+            Err(error) => {
+                let mut left = 0;
+                for item in kept {
+                    if queue.remove(item).await.is_err() {
+                        left += 1;
+                    }
+                }
+                return Err(NotAdded { error, left });
+            }
+        }
+    }
+    Ok(kept.len())
+}
+
+/// Move the Counter past the numbers the queue now holds; the sentence to add to the note.
+fn move_counter_on(editor: &mut Editor, reserved: Option<u32>) -> String {
+    let Some(copies) = reserved else {
+        return String::new();
+    };
+    match editor.advance_counters(copies) {
+        Ok(()) => " The Counter continues after them.".to_string(),
+        Err(e) => format!(" The Counter could not be moved on: {e}"),
+    }
+}
+
+/// What a finished run does to the label and to the retry key. The Counter moves on by the
+/// copies sent, so the next press (or the retry of the rest) continues after them; the retry
+/// is then keyed to the picture the label shows after that, the first copy still unsent.
+///
+/// Returns the retry key (`None` when the label cannot be drawn after the advance, so no
+/// retry is offered against a stale key) and a plain note when the Counter could not be
+/// moved on (the key is then the original one: the label did not change).
+fn close_run(
+    editor: &mut Editor,
+    end: one::RunEnd,
+    printer_dpi: Option<u16>,
+    key: impl Fn(&Rendered) -> CopyRequest,
+    original: CopyRequest,
+) -> (Option<CopyRequest>, Option<String>) {
+    if end.advance == 0 || !editor.has_counter() {
+        return (Some(original), None);
+    }
+    if let Err(e) = editor.advance_counters(end.advance) {
+        let note = format!("Printed, but the counter could not be moved on: {e}");
+        return (Some(original), Some(note));
+    }
+    (
+        render(editor, printer_dpi).ok().map(|next| key(&next)),
+        None,
+    )
+}
+
 fn test_label(editor: &Editor, printer_dpi: Option<u16>) -> Result<Rendered, String> {
     let (w, l, _continuous) = test_label_dimensions(editor);
     render(&Editor::new(crate::test_label_document(w, l)), printer_dpi)
@@ -153,9 +419,26 @@ fn test_label_dimensions(editor: &Editor) -> (i32, i32, bool) {
     }
 }
 
-/// The selected printer name for headings and summaries.
-fn selected_printer(choice: &str) -> String {
+/// The selected printer name for headings and summaries: the name the chooser gives its row (the
+/// device's own name, or the nickname it was saved with), else the name of its profile.
+fn selected_printer(choice: &str, listed: &[PrinterEntry]) -> String {
+    #[cfg(feature = "desktop")]
+    if let Some(name) = listed_name(listed, choice)
+        .or_else(|| listed_name(&crate::printer_picker::saved_rows(), choice))
+    {
+        return name;
+    }
+    #[cfg(not(feature = "desktop"))]
+    let _ = listed;
     printer_display(choice)
+}
+
+/// The name of the row that stands for the chosen printer (the same transport and address).
+#[cfg(feature = "desktop")]
+fn listed_name(rows: &[PrinterEntry], choice: &str) -> Option<String> {
+    rows.iter()
+        .find(|row| crate::printer_picker::same_device(row, choice))
+        .map(|row| row.name.clone())
 }
 
 /// Whether the last search listed the chosen printer. A search keeps its own
@@ -183,6 +466,34 @@ fn printer_width_um(choice: &str) -> Option<i32> {
     let dpi = profile.media.resolutions.first().map(|d| d.x)?;
     (profile.media.max_width_dots > 0)
         .then(|| crate::printer_detect::printable_width_um(profile.media.max_width_dots, dpi))
+}
+
+/// The element id of the "Move inside margins" button.
+const MOVE_INSIDE_ID: &str = "print-move-inside";
+
+/// The printable-area line of the checks: its sentence, and the one action when content reaches
+/// past the safe margin. After the action the parent re-reads the label, so the line turns to the
+/// check mark by itself.
+#[component]
+fn AreaCheckLine(mut editor: Signal<Editor>, area: AreaCheck, printing: bool) -> Element {
+    rsx! {
+        li { class: if area.clean() { "ok" } else { "warn" },
+            span { class: "check-mark", "aria-hidden": "true", if area.clean() { "✓" } else { "!" } }
+            span { "{area.sentence()}" }
+            if matches!(area, AreaCheck::PastMargin(..)) {
+                button {
+                    id: "{MOVE_INSIDE_ID}",
+                    r#type: "button",
+                    class: "tool",
+                    disabled: printing,
+                    onclick: move |_| {
+                        crate::safe_area::move_inside(&mut editor.write());
+                    },
+                    "Move inside margins"
+                }
+            }
+        }
+    }
 }
 
 /// What the checks beside the label say: the QR module readouts and the
@@ -231,6 +542,22 @@ pub(crate) const QUEUE_PRINTING_SENTENCE: &str = "The queue is printing. Nothing
 /// two jobs on one printer must never overlap, and a check that failed is not a "no".
 #[cfg(feature = "desktop")]
 pub(crate) const QUEUE_UNKNOWN_SENTENCE: &str = "Reyin could not tell whether the queue is printing, so nothing was sent. Try again in a moment.";
+
+/// Why the host's core queue keeps the printer now, or `None` when it is free. A failed check
+/// refuses too: a single label (or a calibration) and a queue release must never use the same
+/// printer at once.
+#[cfg(feature = "desktop")]
+async fn queue_refusal() -> Option<&'static str> {
+    let sending = match crate::host::installed_packs() {
+        Some(apis) => apis.queue.queue_sending().await,
+        None => Ok(false),
+    };
+    match sending {
+        Ok(false) => None,
+        Ok(true) => Some(QUEUE_PRINTING_SENTENCE),
+        Err(_) => Some(QUEUE_UNKNOWN_SENTENCE),
+    }
+}
 
 /// Whether the queue that owns this build is sending now, for the button rules. The desktop reads
 /// the host's core queue (an item printing, or a release in flight); the web build reads its own
@@ -287,23 +614,25 @@ async fn note_loaded(target: &str, width_um: i32, length_um: i32) {
     crate::print::web_queue::note_single_print(target, width_um, length_um);
 }
 
-/// Hand a kept label to the core queue (desktop): one picture item, nothing prints. Returns the
-/// sentence the Print screen shows.
+/// Hand a kept label to the core queue (desktop): its picture items, all or none. Nothing
+/// prints. Returns the sentence the Print screen shows.
 #[cfg(feature = "desktop")]
 pub(crate) async fn core_queue_add(
     queue: &dyn reyin_editor_core::screens::queue::QueueApi,
-    job: reyin_editor_core::queue::NewJob,
+    jobs: Vec<reyin_editor_core::queue::NewJob>,
     contains_secrets: bool,
+    added: &Added,
 ) -> String {
-    let title = label_title(&job);
-    let copies = job.copies;
-    let request = picture_request(job, contains_secrets);
-    match queue.queue_add_picture(request).await {
-        Ok(_) => {
-            *crate::screens::queue::workspace::CORE_COUNT.write() += 1;
+    let requests = jobs
+        .into_iter()
+        .map(|job| picture_request(job, contains_secrets))
+        .collect();
+    match add_all_or_none(queue, requests).await {
+        Ok(kept) => {
+            *crate::screens::queue::workspace::CORE_COUNT.write() += kept as u32;
             format!(
-                "Added to the queue: {title}, {}. Nothing is sent until you press Print all.{}",
-                reyin_editor_core::queue::copies_text(copies),
+                "{}{}",
+                added.sentence(),
                 if contains_secrets {
                     " It has a Secret field, so it is kept only until Reyin closes."
                 } else {
@@ -311,16 +640,25 @@ pub(crate) async fn core_queue_add(
                 }
             )
         }
-        Err(e) => queue_add_error(&e),
+        Err(e) => format!("{} {}", queue_add_error(&e.error), e.outcome()),
     }
 }
 
 /// The title the queue shows for a kept label.
 fn label_title(job: &reyin_editor_core::queue::NewJob) -> String {
-    if job.name.trim().is_empty() {
+    title_of(&job.name)
+}
+
+/// The label's own name as the queue title.
+fn document_title(editor: &Editor) -> String {
+    title_of(&editor.document().name)
+}
+
+fn title_of(name: &str) -> String {
+    if name.trim().is_empty() {
         "Label".to_string()
     } else {
-        job.name.trim().to_string()
+        name.trim().to_string()
     }
 }
 
@@ -413,12 +751,16 @@ fn focus_print_if_waiting() {
 /// Put the keyboard on Print when it can act, else on the screen's heading, so
 /// Cmd/Ctrl+P then Enter prints with a remembered printer.
 pub(crate) fn focus_print_screen() {
-    let _ = document::eval(
-        "setTimeout(() => { const b = document.getElementById('print-primary-action'); if (b && !b.disabled) { b.focus(); } else { document.getElementById('print-one-title')?.focus(); } }, 80)",
-    );
+    let _ = document::eval(FOCUS_PRINT_SCREEN_JS);
 }
 
-fn focus_id(id: &'static str) {
+/// The script of [`focus_print_screen`]. After it focuses, an open printer chooser that the pinned
+/// bar covers (a phone, where the bar is about 190 px tall) is scrolled up, by just enough to
+/// clear the bar and never past the chooser's own top (MO-5L, L2). The scrolling parent is the
+/// nearest ancestor that scrolls, since the shell scrolls inside the page.
+const FOCUS_PRINT_SCREEN_JS: &str = include_str!("print_focus.js");
+
+pub(crate) fn focus_id(id: &'static str) {
     // Deferred, so a panel opened by the same press is mounted first.
     let _ = document::eval(&format!(
         "setTimeout(() => document.getElementById('{id}')?.focus(), 60)"
@@ -464,6 +806,42 @@ pub(crate) fn PrintFooter(
     }
 }
 
+/// What the Print screen keeps about the label it last printed.
+#[derive(Clone, Copy)]
+struct NewLabelState {
+    copies: Signal<u32>,
+    copies_text: Signal<String>,
+    copies_note: Signal<String>,
+    queue_note: Signal<String>,
+    partial_print: Signal<Option<PartialPrint>>,
+    status: Signal<PrintStatus>,
+}
+
+/// Notes and copies belong to the label that made them: a different label (New, Open, a
+/// template) starts fresh. A job still going out keeps its copies and notes.
+fn use_fresh_for_new_label(state: NewLabelState) {
+    let NewLabelState {
+        mut copies,
+        mut copies_text,
+        mut copies_note,
+        mut queue_note,
+        mut partial_print,
+        mut status,
+    } = state;
+    use_effect(move || {
+        let _ = crate::file_bar::LABEL_EPOCH();
+        if status.peek().is_busy() {
+            return;
+        }
+        copies.set(one::MIN_COPIES);
+        copies_text.set(one::MIN_COPIES.to_string());
+        copies_note.set(String::new());
+        queue_note.set(String::new());
+        partial_print.set(None);
+        status.set(PrintStatus::idle());
+    });
+}
+
 #[component]
 pub fn PrintTab(
     editor: Signal<Editor>,
@@ -471,6 +849,9 @@ pub fn PrintTab(
     library: Signal<(UserLibrary, Option<String>)>,
     #[props(default)] on_edit_design: Option<EventHandler<()>>,
     #[props(default)] on_done: Option<EventHandler<()>>,
+    /// Opens the Batch workspace; None where there is no Batch (the web build).
+    #[props(default)]
+    on_batch: Option<EventHandler<()>>,
 ) -> Element {
     let mut choice = use_context::<crate::PrinterChoice>().0;
     // The app sets the resolution from the shared choice; this screen reads it.
@@ -498,7 +879,21 @@ pub fn PrintTab(
     let mut partial_print = use_signal(|| None::<PartialPrint>);
     let mut stop_requested = use_signal(|| false);
     let mut copies_running = use_signal(|| false);
-    use_effect(move || printing_flag.set(status().is_busy()));
+    // "Calibrate for this roll" (Printer settings). While it runs, nothing prints.
+    #[cfg(feature = "desktop")]
+    let mut calibration = use_signal(calibrate::Step::default);
+    // Whether a calibration runs (desktop only); reactive where it is read.
+    let calibrating = move || {
+        #[cfg(feature = "desktop")]
+        {
+            calibration().is_sending()
+        }
+        #[cfg(not(feature = "desktop"))]
+        {
+            false
+        }
+    };
+    use_effect(move || printing_flag.set(status().is_busy() || calibrating()));
     // The web queue waits while this screen sends. The desktop host coordinates its own queue.
     #[cfg(not(feature = "desktop"))]
     use_effect(move || {
@@ -510,6 +905,14 @@ pub fn PrintTab(
     let queue_busy = queue_busy_now();
     let queue_summary = queue_summary_now();
     let mut queue_note = use_signal(String::new);
+    use_fresh_for_new_label(NewLabelState {
+        copies,
+        copies_text,
+        copies_note,
+        queue_note,
+        partial_print,
+        status,
+    });
     // Each printer keeps its own settings: changing the printer loads them.
     use_effect(move || {
         let chosen = choice();
@@ -524,7 +927,7 @@ pub fn PrintTab(
         live.set(if chosen.is_empty() {
             "No printer selected.".to_string()
         } else {
-            format!("Selected {}.", selected_printer(&chosen))
+            format!("Selected {}.", selected_printer(&chosen, &found.read()))
         });
     });
     // A result is announced and its heading receives focus.
@@ -575,6 +978,19 @@ pub fn PrintTab(
         qr: Vec::new(),
         area: AreaCheck::Inside,
     });
+    // The Counter's numbers for the copies box: worked out again only when the label
+    // (its fingerprint), the printer's resolution or the copies change, not on every render.
+    let caption_key = use_memo(move || {
+        (
+            crate::file_bar::fingerprint(&editor.read()),
+            printer_dpi(),
+            copies(),
+        )
+    });
+    let counter_caption_now = use_memo(move || {
+        let (_, dpi, copies) = caption_key();
+        counter_caption(&editor.peek(), dpi, copies)
+    });
     let size_text = {
         let ed = editor.read();
         let s = &ed.document().media.size;
@@ -597,10 +1013,10 @@ pub fn PrintTab(
     let fields = one::setting_fields(support);
     let settings_summary = options::summary_for(support, options_draft.read().sent_adjust(support));
     let bluetooth = cfg!(feature = "desktop") && choice_is_bluetooth(&chosen_now);
-    let printing = status().is_busy();
+    let printing = status().is_busy() || calibrating();
     // Drawn again when a print server's printer name arrives (`print::server_printer`).
     let _ = listing_revision();
-    let printer_name = selected_printer(&chosen_now);
+    let printer_name = selected_printer(&chosen_now, &found.read());
     let state = one::printer_state(PrinterFacts {
         // A chosen printer whose profile was removed is still "chosen" for the
         // state word: `seen` is false, so the chooser opens for a new profile.
@@ -736,9 +1152,11 @@ pub fn PrintTab(
     // One press: the label (as many copies as asked) or one test label. Each
     // copy is the same one-label job, sent again; a failure stops the rest.
     let mut run = move |kind: JobKind, retry: bool| {
-        if status.peek().is_busy() {
+        if status.peek().is_busy() || calibrating() {
             return;
         }
+        // A print makes an earlier Undo offer stale.
+        crate::ui::toast::dismiss_actions();
         let test = kind.test();
         let target = choice.read().clone();
         let rendered = match kind {
@@ -785,6 +1203,9 @@ pub fn PrintTab(
         let adjust = options_draft.read().sent_adjust(support);
         let total = if test { 1 } else { copies() };
         let request = CopyRequest::new(&target, total, adjust, &rendered);
+        #[cfg(feature = "desktop")]
+        let calibrate_offered =
+            calibrate::tracking_for(&target, editor.read().document().media.kind).is_some();
         #[cfg(not(feature = "desktop"))]
         let usb = crate::web_print::selected_usb_for(&target);
         #[cfg(not(feature = "desktop"))]
@@ -808,6 +1229,31 @@ pub fn PrintTab(
         }
         stop_requested.set(false);
         let mut copy_run = one::CopyRun::new(total, already_sent);
+        // The labels of the copies still to send, from the label as it is now (a retry
+        // continues from the numbers after the copies already sent). A label without a
+        // Counter is resolved once and its picture sent for every copy. A Counter's
+        // pictures are drawn one at a time as their copy is sent, so a long run does not
+        // hold the screen (there is no worker thread to draw them on in the browser).
+        let labels = if test {
+            Vec::new()
+        } else {
+            let left = copy_run.total - copy_run.sent;
+            let drawn = one::pictures_to_draw(editor.read().has_counter(), left);
+            match crate::resolve_copies_at(&editor.read(), printer_dpi(), drawn) {
+                Ok(labels) => labels,
+                Err(e) => {
+                    if retry && partial_print.peek().is_some() {
+                        return;
+                    }
+                    partial_print.set(None);
+                    copies_note.set(String::new());
+                    keep_note.set(String::new());
+                    status.set(PrintStatus::cannot_draw(e, test));
+                    return;
+                }
+            }
+        };
+        let first_png: std::sync::Arc<[u8]> = rendered.png.as_slice().into();
         if !test {
             // The result takes the place of the open panels.
             picker_open.set(false);
@@ -821,36 +1267,37 @@ pub fn PrintTab(
             // run is counted, and this run does not start while the queue is printing.
             #[cfg(feature = "desktop")]
             let _one_sender = crate::print::wire::SendInFlight::start();
-            // A failed check is not a "no": it refuses too, because a single label and a queue
-            // release must never use the same printer at once.
             #[cfg(feature = "desktop")]
-            let sending = match crate::host::installed_packs() {
-                Some(apis) => apis.queue.queue_sending().await,
-                None => Ok(false),
-            };
-            #[cfg(feature = "desktop")]
-            match sending {
-                Ok(false) => {}
-                other => {
-                    copies_running.set(false);
-                    let sentence = match other {
-                        Ok(_) => QUEUE_PRINTING_SENTENCE,
-                        Err(_) => QUEUE_UNKNOWN_SENTENCE,
-                    };
-                    status.set(PrintStatus::failed(sentence.to_string(), test, origin));
-                    return;
-                }
+            if let Some(sentence) = queue_refusal().await {
+                copies_running.set(false);
+                status.set(PrintStatus::failed(sentence.to_string(), test, origin));
+                return;
             }
             // Each copy goes through `send`, which waits for printer searches
             // to end and holds the transports until the copy returns.
             while copy_run.wants_more() {
                 copies_note.set(copy_run.progress());
+                let index = copy_run.picture_index(already_sent, labels.len());
+                let png = if index == 0 {
+                    first_png.clone()
+                } else {
+                    match crate::render_print_png(&labels[index]) {
+                        Ok(png) => png.into(),
+                        Err(e) => {
+                            last = PrintStatus::failed(e, test, origin);
+                            copy_run.copy_failed();
+                            continue;
+                        }
+                    }
+                };
                 let result = send(
                     target.clone(),
-                    rendered.png.clone(),
+                    png,
                     rendered.width_um,
                     rendered.length_um,
                     adjust,
+                    #[cfg(feature = "desktop")]
+                    calibrate_offered,
                     #[cfg(not(feature = "desktop"))]
                     usb.as_ref(),
                 )
@@ -879,17 +1326,85 @@ pub fn PrintTab(
                     note_loaded(&target, rendered.width_um, rendered.length_um).await;
                 }
             }
-            let sent = copy_run.resume_from();
-            partial_print.set((sent > 0).then_some(PartialPrint { request, sent }));
+            let end = copy_run.end(already_sent);
+            // A Counter moves on by the copies sent now, so the next press (or the retry
+            // of the rest) continues after them. The retry is then keyed to the picture
+            // the label shows after that: the first copy still unsent.
+            let mut request = Some(request);
+            let mut counter_note = None;
+            if !test {
+                let key = |next: &Rendered| {
+                    let key = CopyRequest::new(&target, total, adjust, next);
+                    #[cfg(not(feature = "desktop"))]
+                    let key = key.on_usb(usb.as_ref());
+                    key
+                };
+                let closed = close_run(
+                    &mut editor.write(),
+                    end,
+                    printer_dpi(),
+                    key,
+                    request.take().expect("the request is set"),
+                );
+                (request, counter_note) = closed;
+            }
+            partial_print.set(request.filter(|_| end.resume_sent > 0).map(|request| {
+                PartialPrint {
+                    request,
+                    sent: end.resume_sent,
+                }
+            }));
             copies_running.set(false);
-            copies_note.set(copy_run.summary());
-            status.set(last);
+            copies_note.set(match counter_note {
+                Some(note) => format!("{} {note}", copy_run.summary()).trim().to_string(),
+                None => copy_run.summary(),
+            });
+            status.set(last.of_last_copy(total));
         });
     };
+
+    // Calibrate the chosen printer for the loaded roll, after the confirmation. The same
+    // one-sender rules as a print: nothing else prints, searches or releases the queue meanwhile.
+    // The one-sender guard is taken here, before the queue check (as a print does), and held
+    // by the calibration until the printer is idle again.
+    #[cfg(feature = "desktop")]
+    let mut start_calibration = move |tracking| {
+        if status.peek().is_busy() || calibrating() || *scanning.peek() || queue_busy_now() {
+            return;
+        }
+        let target = choice.read().clone();
+        calibration.set(calibrate::Step::Sending);
+        spawn(async move {
+            let one_sender = crate::print::wire::SendInFlight::start();
+            if let Some(sentence) = queue_refusal().await {
+                let refused = crate::real_print::CalibrateError::NotSent(sentence.to_string());
+                calibration.set(calibrate::finished(target, Err(refused)));
+                return;
+            }
+            calibration.set(calibrate::calibrate(target, tracking, one_sender).await);
+        });
+    };
+    // Printer settings' calibration action, for the label's own stock (desktop only).
+    #[cfg(feature = "desktop")]
+    let calibrate_section =
+        match calibrate::tracking_for(&chosen_now, editor.read().document().media.kind) {
+            Some(tracking) => rsx! {
+                calibrate::CalibrateRoll {
+                    step: calibration,
+                    choice: chosen_now.clone(),
+                    blocked: status().is_busy() || scanning() || queue_busy,
+                    on_confirm: move |_| start_calibration(tracking),
+                }
+            },
+            None => rsx! {},
+        };
+    #[cfg(not(feature = "desktop"))]
+    let calibrate_section = rsx! {};
 
     // Keep the label for later: the picture as it is now, this printer, these
     // copies and these settings. Nothing is sent.
     let mut add_to_queue = move || {
+        crate::ui::toast::dismiss_actions();
         let target = choice.read().clone();
         let checks = label_checks(&editor.read(), printer_dpi());
         let rendered = render(&editor.read(), printer_dpi());
@@ -909,14 +1424,31 @@ pub fn PrintTab(
         }
         let Ok(rendered) = rendered else { return };
         let support = options::support(transport_of(&target), profile_ranges(&target));
-        let job = queue_job(
+        let (jobs, range) = match queue_jobs(
             &editor.read(),
             printer_dpi(),
             &target,
             copies(),
             options_draft.read().sent_adjust(support),
             rendered,
-        );
+        ) {
+            Ok(made) => made,
+            Err(e) => {
+                queue_note.set(format!(
+                    "The label could not be drawn, so nothing was added: {e}"
+                ));
+                return;
+            }
+        };
+        let added = Added {
+            title: document_title(&editor.read()),
+            copies: copies(),
+            numbered: jobs.len() > 1,
+            range,
+        };
+        // A Counter's numbers sit in the queue now: the label moves on past them, so the next
+        // label queued continues after them instead of repeating them.
+        let reserved = (jobs.len() > 1).then_some(jobs.len() as u32);
         // Desktop: the core queue is the one queue (D2).
         #[cfg(feature = "desktop")]
         {
@@ -924,7 +1456,10 @@ pub fn PrintTab(
             match crate::host::installed_packs() {
                 Some(apis) => {
                     spawn(async move {
-                        let text = core_queue_add(&*apis.queue, job, secrets).await;
+                        let mut text = core_queue_add(&*apis.queue, jobs, secrets, &added).await;
+                        if text.starts_with("Added to the queue") {
+                            text.push_str(&move_counter_on(&mut editor.write(), reserved));
+                        }
                         queue_note.set(text);
                     });
                 }
@@ -941,11 +1476,18 @@ pub fn PrintTab(
         #[cfg(not(feature = "desktop"))]
         {
             let secrets = label_has_secrets(&editor.read());
-            let request = picture_request(job, secrets);
+            let requests = jobs
+                .into_iter()
+                .map(|job| picture_request(job, secrets))
+                .collect();
             spawn(async move {
-                let text = match crate::print::web_queue::add_to_queue(request, secrets).await {
-                    Ok(text) | Err(text) => text,
-                };
+                let mut text =
+                    match crate::print::web_queue::add_to_queue(requests, secrets, &added).await {
+                        Ok(text) | Err(text) => text,
+                    };
+                if text.starts_with("Added to the queue") {
+                    text.push_str(&move_counter_on(&mut editor.write(), reserved));
+                }
                 queue_note.set(text);
             });
         }
@@ -1027,10 +1569,7 @@ pub fn PrintTab(
                         }
                     }
                     if label.is_ok() {
-                        li { class: if checks.area.ok() { "ok" } else { "warn" },
-                            span { class: "check-mark", "aria-hidden": "true", if checks.area.ok() { "✓" } else { "!" } }
-                            span { "{checks.area.sentence()}" }
-                        }
+                        AreaCheckLine { editor, area: checks.area.clone(), printing }
                     }
                     if let Some(text) = &width_warning {
                         li { class: "warn",
@@ -1116,15 +1655,7 @@ pub fn PrintTab(
                             searched.set(true);
                         })),
                     }
-                    p { class: "hint", "Printer not listed? "
-                        button {
-                            class: "link",
-                            r#type: "button",
-                            disabled: printing,
-                            onclick: move |_| open_standalone_setup(None),
-                            "Set it up by hand"
-                        }
-                    }
+                    {not_listed_hint("print-printer-limits")}
                     details { class: "print-save",
                         summary { "Saved setups ({saved.len()})" }
                         p { class: "hint", "A setup remembers the printer, the label size and the extra feed." }
@@ -1140,19 +1671,17 @@ pub fn PrintTab(
                                     button { r#type: "button", disabled: printing, "aria-label": "Use the setup {p.name}", onclick: {
                                         let p = p.clone();
                                         move |_| {
-                                            let applied = apply_printer_preset(&editor.read(), &p);
-                                            match applied {
-                                                Some(next) => {
-                                                    editor.set(next);
-                                                    // The setup's feed becomes that printer's setting.
-                                                    let mut draft = prefs::load_draft(&p.printer);
-                                                    draft.feed_text = format!("{}", p.extra_feed.0 as f64 / 1000.0);
-                                                    prefs::save_draft(&p.printer, &draft);
-                                                    options_draft.set(draft);
-                                                    choice.set(p.printer.clone());
-                                                    preset_note.set(format!("Applied \"{}\". The label size changed; the undo history started over.", p.name));
-                                                }
-                                                None => preset_note.set("This setup's label size is not valid.".into()),
+                                            let applied = apply_printer_preset(&mut editor.write(), &p);
+                                            if applied {
+                                                // The setup's feed becomes that printer's setting.
+                                                let mut draft = prefs::load_draft(&p.printer);
+                                                draft.feed_text = format!("{}", p.extra_feed.0 as f64 / 1000.0);
+                                                prefs::save_draft(&p.printer, &draft);
+                                                options_draft.set(draft);
+                                                choice.set(p.printer.clone());
+                                                preset_note.set(format!("Applied \"{}\". Undo brings the old label size back; the printer's feed setting stays.", p.name));
+                                            } else {
+                                                preset_note.set("This setup's label size is not valid.".into());
                                             }
                                         }
                                     }, "Use" }
@@ -1263,6 +1792,9 @@ pub fn PrintTab(
                         span { "Printer settings" }
                     }
                 }
+                if let Some(caption) = counter_caption_now() {
+                    p { class: "hint print-counter-numbers", "{caption}" }
+                }
                 if ready && support.any() {
                     p { class: "hint print-settings-summary", "Settings for this printer: {settings_summary}." }
                 }
@@ -1320,6 +1852,9 @@ pub fn PrintTab(
                                 onclick: move |_| open_standalone_setup(None),
                                 "Set up another printer…"
                             }
+                        }
+                        {calibrate_section}
+                        div { class: "print-pop-actions",
                             span { class: "print-spacer" }
                             button {
                                 r#type: "button",
@@ -1405,6 +1940,7 @@ pub fn PrintTab(
                     onclick: move |_| crate::print::queue_drawer::open_drawer(),
                     "View queue ({queue_summary})"
                 }
+                BatchLink { on_batch }
                 if !queue_note.read().is_empty() {
                     p { class: "hint print-queue-note", role: "status", "{queue_note}" }
                 }
@@ -1412,6 +1948,24 @@ pub fn PrintTab(
                     p { class: "notice warn print-queue-note", role: "alert", "{storage_problem}" }
                 }
             }
+        }
+    }
+}
+
+/// The Print screen's way into Batch: the natural place to look for it now that
+/// the toolbar has no Print menu (S25). Drawn only where Batch exists.
+#[component]
+pub(crate) fn BatchLink(on_batch: Option<EventHandler<()>>) -> Element {
+    let Some(open) = on_batch else {
+        return rsx! {};
+    };
+    rsx! {
+        button {
+            id: "print-batch-link",
+            class: "link",
+            r#type: "button",
+            onclick: move |_| open.call(()),
+            "Batch print from data\u{2026}"
         }
     }
 }
@@ -1563,15 +2117,15 @@ fn make_printer_preset(
     })
 }
 
-/// The editor with the label resized to the setup's paper (a continuous setup
-/// keeps the current length); None when the size is out of range.
-fn apply_printer_preset(editor: &Editor, p: &PrinterPreset) -> Option<Editor> {
+/// Resize the label to the setup's paper as one undoable step (a continuous
+/// setup keeps the current length); false when the size is out of range.
+fn apply_printer_preset(editor: &mut Editor, p: &PrinterPreset) -> bool {
     let current = editor.document().media.size.length.map_or(30_000, |l| l.0);
     let length = p.length.map(|l| l.0).unwrap_or(current);
-    crate::resized(
+    crate::inspector::label::resize_label(
         editor,
         f64::from(p.width.0) / 1000.0,
-        f64::from(length) / 1000.0,
+        Some(f64::from(length) / 1000.0),
     )
 }
 
@@ -1731,6 +2285,7 @@ pub(crate) fn PrinterSetupView(on_close: EventHandler<()>) -> Element {
                     initial_setup: pressed,
                     on_choice: Some(EventHandler::new(commit)),
                 }
+                {not_listed_hint("setup-printer-limits")}
                 if !keep_note.read().is_empty() {
                     p { class: "hint", role: "status", "{keep_note}" }
                 }
@@ -1745,6 +2300,82 @@ pub(crate) fn PrinterSetupView(on_close: EventHandler<()>) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The browser build has nothing to set up by hand, so it says what it can drive instead of
+    /// offering a link to a screen that repeats the chooser (A3-09).
+    #[cfg(all(not(feature = "desktop"), not(kind_mobile)))]
+    #[test]
+    fn the_browser_print_screen_says_what_it_can_drive_instead_of_a_hand_setup_link() {
+        fn app() -> Element {
+            not_listed_hint("print-printer-limits")
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("need the desktop app"), "{html}");
+        assert!(
+            !html.contains("<button"),
+            "no link to a repeat screen: {html}"
+        );
+    }
+
+    /// The phone build shows its own sentence and, like the web page, no link to a repeat screen.
+    #[cfg(all(not(feature = "desktop"), kind_mobile))]
+    #[test]
+    fn the_phone_print_screen_says_what_it_can_drive_instead_of_a_hand_setup_link() {
+        fn app() -> Element {
+            not_listed_hint("print-printer-limits")
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("Bluetooth printers and"), "{html}");
+        assert!(
+            !html.contains("<button"),
+            "no link to a repeat screen: {html}"
+        );
+    }
+
+    /// The phone sentence names what the phone drives (Bluetooth, a print server), never USB.
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn the_phone_and_the_web_sentences_name_what_each_build_drives() {
+        let phone = not_listed_text(true);
+        assert!(phone.contains("Bluetooth printers and") && phone.contains("print server"));
+        assert!(!phone.contains("USB") && phone.contains("needs the desktop app"));
+        let web = not_listed_text(false);
+        assert!(web.contains("USB") && web.contains("need the desktop app"));
+    }
+
+    /// MO5-L2 and RL4C-N4: after the screen takes focus, the Printer section (the open chooser,
+    /// when there is one) and the Copies row are scrolled clear of the pinned bar (a phone) or
+    /// of the foot of the scrolling column (a tablet), by just enough and never past the
+    /// section's own top.
+    #[test]
+    fn the_print_screen_scrolls_the_printer_section_clear_of_the_bar() {
+        let js = FOCUS_PRINT_SCREEN_JS;
+        assert!(js.contains("print-printer-panel") && js.contains("!p.hidden"));
+        assert!(js.contains("print-printer-select"), "a closed chooser too");
+        assert!(js.contains("print-copies-row"), "and the copies row");
+        assert!(
+            js.contains("=== 'sticky'"),
+            "the bar clears only where it is pinned"
+        );
+        assert!(
+            js.contains("getBoundingClientRect().top"),
+            "measured from the bar"
+        );
+        assert!(
+            js.contains(
+                "Math.max(0, Math.min(over, target.getBoundingClientRect().top - ceiling - 8))"
+            ),
+            "never past the section's top"
+        );
+        assert!(
+            js.find("focus()").expect("focus") < js.find("scrollBy").expect("scroll"),
+            "after the focus"
+        );
+    }
 
     /// The rows of the printed raster that hold ink.
     fn inked_rows(png: &[u8]) -> Vec<bool> {
@@ -1854,6 +2485,334 @@ mod tests {
             assert!(closed());
             assert_eq!(app(), "previous");
         });
+    }
+
+    fn counter_editor() -> Editor {
+        counter_editor_with(1, 1, 4)
+    }
+
+    fn counter_editor_with(start: i64, step: i64, pad: u8) -> Editor {
+        let json = format!(
+            r#"{{"schemaVersion":1,"id":"01J8PK2R0V0A1B2C3D4E5FGH6J","name":"t",
+            "media":{{"size":{{"width":50000,"length":30000}},"kind":"die-cut","dpi":"use-printer"}},
+            "elements":[{{"type":"counter","id":"n","name":"serial","frame":{{"x":3000,"y":3000,"w":30000,"h":8000}},
+                "start":{start},"step":{step},"pad":{pad},"prefix":"","suffix":""}}],
+            "meta":{{"created":"2026-01-01T00:00:00Z","modified":"2026-01-01T00:00:00Z"}}}}"#
+        );
+        reyin_editor_core::Editor::new(
+            reyin_model::label::LabelDocument::from_json_slice(json.as_bytes())
+                .expect("label parses"),
+        )
+    }
+
+    /// The PNGs of `copies` printed copies, drawn as the run draws them.
+    fn pngs(editor: &Editor, copies: u32) -> Vec<Vec<u8>> {
+        crate::resolve_copies_at(editor, Some(203), copies)
+            .expect("resolves")
+            .iter()
+            .map(|label| crate::render_print_png(label).expect("draws"))
+            .collect()
+    }
+
+    #[test]
+    fn a_queued_counter_is_one_job_per_copy_each_with_its_own_number() {
+        let ed = counter_editor();
+        let rendered = render(&ed, Some(203)).expect("renders");
+        let (jobs, range) =
+            queue_jobs(&ed, Some(203), "sim", 3, Adjust::default(), rendered).expect("jobs");
+        assert_eq!(range, Some(("0001".to_string(), "0003".to_string())));
+        let drawn = pngs(&ed, 3);
+        assert_eq!(jobs.len(), 3);
+        for (n, job) in jobs.iter().enumerate() {
+            assert_eq!(job.copies, 1, "one printed label per job");
+            assert_eq!(job.snapshot, drawn[n], "copy {n} has its own number");
+            assert_eq!(job.name, format!("t ({} of 3)", n + 1));
+        }
+        assert_ne!(jobs[0].snapshot, jobs[1].snapshot);
+        assert_ne!(jobs[1].snapshot, jobs[2].snapshot);
+        let added = Added {
+            title: "t".into(),
+            copies: 3,
+            numbered: true,
+            range,
+        };
+        assert_eq!(
+            added.sentence(),
+            "Added to the queue: t, 3 copies, numbered 0001 to 0003, queued as 3 separate items. Nothing is sent until you press Print all."
+        );
+    }
+
+    #[test]
+    fn a_label_without_a_counter_or_with_one_copy_stays_one_job() {
+        let plain = Editor::new(crate::test_label_document(50_000, 30_000));
+        let rendered = render(&plain, Some(203)).expect("renders");
+        let (jobs, range) =
+            queue_jobs(&plain, Some(203), "sim", 4, Adjust::default(), rendered).expect("jobs");
+        assert_eq!((jobs.len(), jobs[0].copies, range), (1, 4, None));
+        let ed = counter_editor();
+        let rendered = render(&ed, Some(203)).expect("renders");
+        let (jobs, range) =
+            queue_jobs(&ed, Some(203), "sim", 1, Adjust::default(), rendered).expect("jobs");
+        assert_eq!((jobs.len(), range), (1, None));
+    }
+
+    /// A queue that keeps two requests, refuses the third, and cannot remove what it kept.
+    struct Stubborn {
+        kept: std::cell::Cell<u32>,
+        can_remove: bool,
+    }
+
+    #[async_trait::async_trait(?Send)]
+    impl PictureSink for Stubborn {
+        async fn add(
+            &self,
+            _request: reyin_editor_core::screens::queue::PictureRequest,
+        ) -> Result<
+            reyin_editor_core::screens::queue::QueueItemRef,
+            reyin_editor_core::screens::ApiError,
+        > {
+            use reyin_editor_core::screens::{ApiError, ApiErrorKind};
+            if self.kept.get() == 2 {
+                return Err(ApiError::new(ApiErrorKind::Limit));
+            }
+            self.kept.set(self.kept.get() + 1);
+            Ok(reyin_editor_core::screens::queue::QueueItemRef::issue(
+                u64::from(self.kept.get()),
+            ))
+        }
+        async fn remove(
+            &self,
+            _item: reyin_editor_core::screens::queue::QueueItemRef,
+        ) -> Result<(), reyin_editor_core::screens::ApiError> {
+            use reyin_editor_core::screens::{ApiError, ApiErrorKind};
+            if self.can_remove {
+                self.kept.set(self.kept.get() - 1);
+                Ok(())
+            } else {
+                Err(ApiError::new(ApiErrorKind::Busy))
+            }
+        }
+    }
+
+    fn requests(n: u32) -> Vec<reyin_editor_core::screens::queue::PictureRequest> {
+        (0..n)
+            .map(|i| reyin_editor_core::screens::queue::PictureRequest {
+                png: vec![1],
+                width_um: 40_000,
+                length_um: 40_000,
+                dpi: 203,
+                copies: 1,
+                title: format!("t ({} of {n})", i + 1),
+                printer: "sim".into(),
+                adjust: reyin_model::queue::PrintAdjust::default(),
+                secret_present: false,
+            })
+            .collect()
+    }
+
+    fn run<F: std::future::Future>(future: F) -> F::Output {
+        use std::task::{Context, Poll, Waker};
+        let mut future = std::pin::pin!(future);
+        let mut context = Context::from_waker(Waker::noop());
+        loop {
+            if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
+                return value;
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_counter_run_is_taken_out_again_and_a_failed_removal_is_reported() {
+        let clean = Stubborn {
+            kept: 0.into(),
+            can_remove: true,
+        };
+        let refused = run(add_all_or_none(&clean, requests(3))).expect_err("refused");
+        assert_eq!((clean.kept.get(), refused.left), (0, 0));
+        assert_eq!(refused.outcome(), "Nothing was added.");
+        let stuck = Stubborn {
+            kept: 0.into(),
+            can_remove: false,
+        };
+        let refused = run(add_all_or_none(&stuck, requests(3))).expect_err("refused");
+        assert_eq!(refused.left, 2);
+        assert!(
+            refused
+                .outcome()
+                .starts_with("2 copies were already added and could not be removed")
+        );
+        assert_eq!(run(add_all_or_none(&clean, requests(2))).expect("kept"), 2);
+    }
+
+    /// A Counter that is only a variable used inside a text (no Counter element) is a
+    /// Counter all the same: each queued copy has its own number and the label moves on by 3.
+    #[test]
+    fn a_counter_variable_in_a_text_is_queued_with_distinct_numbers() {
+        let json = r#"{"schemaVersion":1,"id":"01J8PK2R0V0A1B2C3D4E5FGH6J","name":"t",
+            "media":{"size":{"width":50000,"length":30000},"kind":"die-cut","dpi":"use-printer"},
+            "variables":[{"key":"serial","kind":{"type":"counter","start":7,"step":1,"pad":4},"label":"Serial"}],
+            "elements":[{"type":"text","id":"x","name":"t","frame":{"x":3000,"y":3000,"w":30000,"h":8000},"text":"No {{serial}}"}],
+            "meta":{"created":"2026-01-01T00:00:00Z","modified":"2026-01-01T00:00:00Z"}}"#;
+        let mut ed = Editor::new(
+            reyin_model::label::LabelDocument::from_json_slice(json.as_bytes()).expect("parses"),
+        );
+        assert!(ed.has_counter(), "a Counter variable counts");
+        let rendered = render(&ed, Some(203)).expect("renders");
+        let (jobs, _) =
+            queue_jobs(&ed, Some(203), "sim", 3, Adjust::default(), rendered).expect("jobs");
+        assert_eq!(jobs.len(), 3);
+        assert_ne!(jobs[0].snapshot, jobs[1].snapshot);
+        assert_ne!(jobs[1].snapshot, jobs[2].snapshot);
+        assert_ne!(jobs[0].snapshot, jobs[2].snapshot);
+        assert_eq!(
+            move_counter_on(&mut ed, Some(3)),
+            " The Counter continues after them."
+        );
+        let next = render(&ed, Some(203)).expect("renders");
+        let rendered = render(&ed, Some(203)).expect("renders");
+        let (again, _) =
+            queue_jobs(&ed, Some(203), "sim", 3, Adjust::default(), rendered).expect("jobs");
+        assert_eq!(again[0].snapshot, next.png, "the next label starts at 10");
+        for job in &jobs {
+            assert!(
+                !again.iter().any(|a| a.snapshot == job.snapshot),
+                "no number repeats"
+            );
+        }
+    }
+
+    #[test]
+    fn the_counter_moves_past_the_queued_numbers() {
+        let mut ed = counter_editor();
+        assert_eq!(move_counter_on(&mut ed, None), "");
+        assert!(move_counter_on(&mut ed, Some(3)).contains("continues"));
+        let next = render(&ed, Some(203)).expect("renders");
+        assert_eq!(
+            next.png,
+            pngs(&counter_editor_with(4, 1, 4), 1)[0],
+            "starts at 0004"
+        );
+    }
+
+    #[test]
+    fn five_copies_of_a_counter_are_five_different_pictures_numbered_in_order() {
+        let ed = counter_editor();
+        let pictures = pngs(&ed, 5);
+        assert_eq!(pictures.len(), 5);
+        for pair in pictures.windows(2) {
+            assert_ne!(pair[0], pair[1], "each copy takes the next number");
+        }
+        // The first copy is the label as the screen shows it.
+        assert_eq!(pictures[0], render(&ed, Some(203)).expect("renders").png);
+        assert_eq!(
+            counter_caption(&ed, Some(203), 5).as_deref(),
+            Some("Counter numbers 0001 to 0005.")
+        );
+        assert_eq!(counter_caption(&ed, Some(203), 1), None);
+    }
+
+    #[test]
+    fn the_numbers_follow_the_counters_start_step_and_padding() {
+        let ed = counter_editor_with(100, 5, 6);
+        assert_eq!(
+            counter_caption(&ed, Some(203), 3).as_deref(),
+            Some("Counter numbers 000100 to 000110.")
+        );
+    }
+
+    #[test]
+    fn after_a_print_the_counter_continues_and_the_label_is_marked_changed() {
+        let mut ed = counter_editor();
+        let before = crate::file_bar::fingerprint(&ed);
+        ed.advance_counters(5).expect("advances");
+        assert_ne!(
+            crate::file_bar::fingerprint(&ed),
+            before,
+            "the label now counts as changed since it was saved"
+        );
+        assert_eq!(
+            counter_caption(&ed, Some(203), 2).as_deref(),
+            Some("Counter numbers 0006 to 0007.")
+        );
+        assert!(ed.has_counter());
+        let plain = Editor::new(crate::test_label_document(50_000, 30_000));
+        assert!(!plain.has_counter());
+        assert_eq!(counter_caption(&plain, Some(203), 5), None);
+        let unchanged = crate::file_bar::fingerprint(&plain);
+        let mut plain = plain;
+        plain.advance_counters(5).expect("no counter");
+        assert_eq!(crate::file_bar::fingerprint(&plain), unchanged);
+    }
+
+    #[test]
+    fn closing_a_run_advances_the_counter_and_rekeys_the_retry_to_the_first_unsent_copy() {
+        let mut ed = counter_editor();
+        let adjust = Adjust::default();
+        let key = |r: &Rendered| CopyRequest::new("p", 5, adjust, r);
+        let original = key(&render(&ed, Some(203)).expect("renders"));
+        let before = key(&render(&ed, Some(203)).expect("renders"));
+        let mut run = one::CopyRun::new(5, 0);
+        run.copy_sent();
+        run.copy_sent();
+        run.copy_failed();
+        let (request, note) = close_run(&mut ed, run.end(0), Some(203), key, before);
+        assert_eq!(note, None);
+        let request = request.expect("a retry key");
+        assert!(original != request, "the label shows copy three now");
+        // What the retry computes from the label on screen is the stored key.
+        let partial = PartialPrint { request, sent: 2 };
+        let now = key(&render(&ed, Some(203)).expect("renders"));
+        assert_eq!(partial.sent_for(&now), Some(2));
+    }
+
+    #[test]
+    fn a_counter_that_cannot_move_on_is_said_in_plain_words_and_keeps_the_key() {
+        let json = r#"{"schemaVersion":1,"id":"01J8PK2R0V0A1B2C3D4E5FGH6J","name":"t",
+            "media":{"size":{"width":50000,"length":30000},"kind":"die-cut","dpi":"use-printer"},
+            "elements":[{"type":"counter","id":"n","name":"serial","frame":{"x":3000,"y":3000,"w":30000,"h":8000},
+                "start":1,"step":1,"pad":4,"prefix":"{{missing","suffix":""}],
+            "meta":{"created":"2026-01-01T00:00:00Z","modified":"2026-01-01T00:00:00Z"}}"#;
+        let mut ed = reyin_editor_core::Editor::new(
+            reyin_model::label::LabelDocument::from_json_slice(json.as_bytes()).expect("parses"),
+        );
+        let adjust = Adjust::default();
+        let rendered = Rendered {
+            png: vec![1],
+            width_um: 1,
+            length_um: 1,
+        };
+        let original = CopyRequest::new("p", 5, adjust, &rendered);
+        let mut run = one::CopyRun::new(2, 0);
+        run.copy_sent();
+        let (request, note) = close_run(
+            &mut ed,
+            run.end(0),
+            Some(203),
+            |r| CopyRequest::new("p", 5, adjust, r),
+            CopyRequest::new("p", 5, adjust, &rendered),
+        );
+        assert!(
+            note.as_deref()
+                .is_some_and(|n| n.starts_with("Printed, but the counter could not be moved on: "))
+        );
+        assert!(request.is_some_and(|r| r == original));
+    }
+
+    #[test]
+    fn a_failure_after_two_of_five_then_a_retry_numbers_copies_three_to_five() {
+        let mut ed = counter_editor();
+        // The first press: 5 copies planned, 2 sent, then a failure.
+        let mut run = one::CopyRun::new(5, 0);
+        run.copy_sent();
+        run.copy_sent();
+        run.copy_failed();
+        let end = run.end(0);
+        ed.advance_counters(end.advance).expect("advances");
+        // The retry draws the 3 copies left from the advanced label.
+        assert_eq!(
+            counter_caption(&ed, Some(203), 5 - end.resume_sent).as_deref(),
+            Some("Counter numbers 0003 to 0005.")
+        );
     }
 
     #[test]
@@ -2083,13 +3042,21 @@ mod tests {
         assert_eq!(p.name, "Shipping");
         assert_eq!(p.printer_name, "Simulator");
         assert_eq!(p.extra_feed, Um(2500));
-        let other = Editor::new(crate::test_label_document(40_000, 20_000));
-        let back = apply_printer_preset(&other, &p).expect("applies");
-        let size = &back.document().media.size;
+        let mut other = Editor::new(crate::test_label_document(40_000, 20_000));
+        let count = other.document().elements.len();
+        crate::palette::add(&mut other, crate::palette::Kind::Text).expect("add");
+        assert!(apply_printer_preset(&mut other, &p));
+        let size = &other.document().media.size;
         assert_eq!(
             (size.width.0, size.length.map(|l| l.0)),
             (62_000, Some(100_000))
         );
+        // "Use setup" is one undo step: the size comes back, the history stays.
+        assert!(other.undo().is_some());
+        assert_eq!(other.document().media.size.width.0, 40_000);
+        assert_eq!(other.document().elements.len(), count + 1);
+        assert!(other.undo().is_some());
+        assert_eq!(other.document().elements.len(), count);
         let unnamed = make_printer_preset("", "sim", &ed, "0").expect("preset");
         assert_eq!(unnamed.name, "Simulator");
         let cont = PrinterPreset {
@@ -2097,12 +3064,12 @@ mod tests {
             ..p.clone()
         };
         assert_eq!(preset_size_text(&cont), "62 mm wide, continuous");
-        assert!(apply_printer_preset(&other, &cont).is_some());
+        assert!(apply_printer_preset(&mut other, &cont));
         let bad = PrinterPreset {
             width: Um(1000),
             ..p
         };
-        assert!(apply_printer_preset(&other, &bad).is_none());
+        assert!(!apply_printer_preset(&mut other, &bad));
     }
 
     #[test]
@@ -2225,6 +3192,38 @@ mod tests {
     }
 
     #[test]
+    fn move_inside_margins_on_the_print_screen_turns_the_warning_into_the_check_line() {
+        use crate::inspector_tests::{click_event, element_id, install_test_converter};
+        fn app() -> Element {
+            let editor = use_signal(|| {
+                // The test label's text lines start 1 mm from the edge, past the 3 mm guard.
+                Editor::new(crate::test_label_document(50_000, 30_000))
+            });
+            let area = one::area_check(editor.read().document());
+            rsx! { AreaCheckLine { editor, area, printing: false } }
+        }
+        install_test_converter();
+        let mut dom = VirtualDom::new(app);
+        let edits = dom.rebuild_to_vec();
+        let before = dioxus_ssr::render(&dom);
+        assert!(
+            before.contains("safe margin") && before.contains("Move inside margins"),
+            "{before}"
+        );
+        assert!(!before.contains("Everything is inside"), "{before}");
+        let button = element_id(&edits, MOVE_INSIDE_ID);
+        dom.runtime().handle_event("click", click_event(), button);
+        dom.process_events();
+        dom.render_immediate_to_vec();
+        let after = dioxus_ssr::render(&dom);
+        assert!(
+            after.contains("Everything is inside the printable area."),
+            "{after}"
+        );
+        assert!(!after.contains("Move inside margins"), "{after}");
+    }
+
+    #[test]
     fn print_is_disabled_with_its_reason_on_screen_when_a_check_fails() {
         fn blocked() -> Element {
             let area = AreaCheck::Outside(vec!["title".to_string()]);
@@ -2288,10 +3287,11 @@ mod tests {
             let result = runtime
                 .block_on(send(
                     SIM.to_string(),
-                    rendered.png.clone(),
+                    rendered.png.as_slice().into(),
                     rendered.width_um,
                     rendered.length_um,
                     Adjust::default(),
+                    false,
                 ))
                 .expect("sent");
             assert_eq!(result.origin, SendOrigin::Simulator);
@@ -2392,7 +3392,7 @@ mod tests {
         server_printer::clear();
         server_printer::publish("http://127.0.0.1:8632/print", "Zebra ZD421");
         assert_eq!(
-            selected_printer("127.0.0.1:8632"),
+            selected_printer("127.0.0.1:8632", &[]),
             "Zebra ZD421 (print server)",
             "shown"
         );
@@ -2507,6 +3507,37 @@ mod tests {
         assert!(add_fn.contains("web_queue::add_to_queue("));
     }
 
+    /// S25: the Print screen links to Batch where Batch exists, beside the queue
+    /// link, and draws nothing where it does not (the web build).
+    #[test]
+    fn the_print_screen_links_to_batch_only_where_batch_exists() {
+        fn render(on_batch: bool) -> String {
+            #[component]
+            fn Host(on_batch: bool) -> Element {
+                let handler = on_batch.then(|| EventHandler::new(move |()| {}));
+                rsx! { BatchLink { on_batch: handler } }
+            }
+            let mut dom = VirtualDom::new_with_props(Host, HostProps { on_batch });
+            dom.rebuild_in_place();
+            dioxus_ssr::render(&dom)
+        }
+        let with = render(true);
+        assert!(
+            with.contains("print-batch-link") && with.contains("Batch print from data\u{2026}"),
+            "{with}"
+        );
+        assert_eq!(render(false), "", "no link without Batch");
+        // The screen mounts it in the footer, after the queue link.
+        let source = include_str!("print_tab.rs");
+        let screen_at = source.find("pub fn PrintTab").expect("screen");
+        let end = source.find("fn SettingInput").expect("end of the screen");
+        let footer = &source[screen_at..end];
+        let footer = &footer[footer.find("PrintFooter {").expect("footer")..];
+        assert!(
+            footer.find("View queue (").expect("view") < footer.find("BatchLink {").expect("link")
+        );
+    }
+
     #[test]
     fn every_send_path_goes_through_the_one_guarded_closure() {
         let source = include_str!("print_tab.rs");
@@ -2542,5 +3573,80 @@ mod tests {
         let rendered = test_label(&editor, Some(203)).expect("draws");
         assert_eq!(rendered.width_um, 62_000);
         assert_eq!(rendered.length_um, 30_000, "the disclosed test length");
+    }
+
+    /// A different label starts the Print screen fresh (copies, notes, zoom), but never under
+    /// a job that is still going out, and an edit of the same label (its size) leaves it be.
+    #[test]
+    fn a_different_label_starts_the_print_screen_fresh_but_not_under_a_running_job() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        type Out = Rc<RefCell<Option<NewLabelState>>>;
+        fn app() -> Element {
+            let out = use_context::<Out>();
+            let state = NewLabelState {
+                copies: use_signal(|| 1),
+                copies_text: use_signal(|| "1".to_string()),
+                copies_note: use_signal(String::new),
+                queue_note: use_signal(String::new),
+                partial_print: use_signal(|| None),
+                status: use_signal(PrintStatus::idle),
+            };
+            *out.borrow_mut() = Some(state);
+            use_fresh_for_new_label(state);
+            rsx! {}
+        }
+        let out: Out = Default::default();
+        let mut dom = VirtualDom::new(app).with_root_context(out.clone());
+        dom.rebuild_in_place();
+        dom.process_events();
+        let mut state = out.borrow().expect("state");
+        let fill = |dom: &mut VirtualDom, state: &mut NewLabelState| {
+            dom.in_runtime(|| {
+                state.copies.set(5);
+                state.copies_text.set("5".into());
+                state.queue_note.set("Added to the queue: x".into());
+                *crate::menu_bar::ZOOM_CHOICE.write() = 800;
+            });
+            dom.process_events();
+        };
+        let epoch = |dom: &VirtualDom| dom.in_runtime(|| *crate::file_bar::LABEL_EPOCH.read());
+        let before = epoch(&dom);
+
+        // A size edit of the same label is not a different label.
+        let mut editor = Editor::new(crate::test_label_document(40_000, 30_000));
+        assert!(
+            crate::inspector::label::resize_label_report(&mut editor, 50.0, Some(30.0)).is_some()
+        );
+        fill(&mut dom, &mut state);
+        assert_eq!(epoch(&dom), before);
+        assert_eq!(dom.in_runtime(|| (state.copies)()), 5);
+        assert_eq!(dom.in_runtime(|| *crate::menu_bar::ZOOM_CHOICE.read()), 800);
+
+        // A running job keeps its copies and notes.
+        dom.in_runtime(|| {
+            state.status.set(PrintStatus::Sending {
+                test: false,
+                origin: crate::print::status::SendOrigin::Printer,
+            });
+            crate::file_bar::label_replaced();
+        });
+        dom.process_events();
+        assert_eq!(dom.in_runtime(|| (state.copies)()), 5);
+        assert_eq!(
+            dom.in_runtime(|| state.queue_note.read().clone()),
+            "Added to the queue: x"
+        );
+
+        // A different label: copies 1, no notes, and the zoom fits again.
+        dom.in_runtime(|| state.status.set(PrintStatus::idle()));
+        dom.process_events();
+        dom.in_runtime(crate::file_bar::label_replaced);
+        dom.process_events();
+        assert_eq!(dom.in_runtime(|| (state.copies)()), 1);
+        assert_eq!(dom.in_runtime(|| state.copies_text.read().clone()), "1");
+        assert_eq!(dom.in_runtime(|| state.queue_note.read().clone()), "");
+        assert_eq!(dom.in_runtime(|| *crate::menu_bar::ZOOM_CHOICE.read()), 0);
+        assert!(epoch(&dom) > before);
     }
 }

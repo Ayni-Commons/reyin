@@ -23,6 +23,9 @@ pub(crate) struct Roots {
 }
 
 static HOST: OnceLock<Arc<dyn NativeHost>> = OnceLock::new();
+/// The Bluetooth side of the same native host. Nothing talks to it (and so nothing asks the
+/// person for the Bluetooth permission) until they ask for Bluetooth printers.
+static BLE: OnceLock<Arc<dyn reyin_transport_ble::HostBle>> = OnceLock::new();
 static ROOTS: Mutex<Option<Roots>> = Mutex::new(None);
 
 #[cfg(test)]
@@ -86,6 +89,16 @@ pub fn start(host: Arc<dyn NativeHost>) -> Result<(), String> {
         .map_err(|_| "the native host is already installed".to_string())?;
     *ROOTS.lock().unwrap_or_else(|e| e.into_inner()) = Some(roots);
     Ok(())
+}
+
+/// Installs the Bluetooth host, once, next to [`start`]. A second call changes nothing.
+pub fn install_ble(ble: Arc<dyn reyin_transport_ble::HostBle>) {
+    let _ = BLE.set(ble);
+}
+
+/// The Bluetooth host, when the app installed one.
+pub(crate) fn ble() -> Option<Arc<dyn reyin_transport_ble::HostBle>> {
+    BLE.get().cloned()
 }
 
 /// The app's folders; in a test build with no host, a throwaway folder per process.

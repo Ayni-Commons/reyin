@@ -1485,11 +1485,11 @@ mod run_tests {
         assert!(has_italic(&TextStyle { italic: true, ..s }, &[]));
     }
 
-    /// Inter ships as one upright variable font: bold comes from its weight axis,
-    /// italic has no face of its own and is the upright outline slanted by the
-    /// shaper. Pinned so a font change that alters either is noticed.
+    /// Inter ships as an upright and an italic variable font: bold comes from the
+    /// weight axis and italic from the italic face (S9), not a slanted upright.
+    /// Pinned so a font change that alters either is noticed.
     #[test]
-    fn bundled_inter_has_a_weight_axis_and_no_italic_face() {
+    fn bundled_inter_has_a_weight_axis_and_a_true_italic_face() {
         let mut fonts = Fonts::new(&FontSet::bundled());
         let inter: Vec<_> = fonts
             .system
@@ -1499,12 +1499,15 @@ mod run_tests {
             .map(|face| face.style)
             .collect();
         assert!(!inter.is_empty(), "Inter is bundled");
-        assert!(
-            inter
-                .iter()
-                .all(|style| *style == cosmic_text::fontdb::Style::Normal),
-            "an italic Inter face appeared: {inter:?}"
-        );
+        for want in [
+            cosmic_text::fontdb::Style::Normal,
+            cosmic_text::fontdb::Style::Italic,
+        ] {
+            assert!(
+                inter.contains(&want),
+                "Inter has no {want:?} face: {inter:?}"
+            );
+        }
 
         let text = "Hello world";
         let s = style(400, HAlign::Left, 300);

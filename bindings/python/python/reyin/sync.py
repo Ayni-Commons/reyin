@@ -97,9 +97,12 @@ class Manager:
         data_dir: str | os.PathLike[str] = "~/.reyin",
         *,
         simulator: bool = False,
+        pdf_input: bool = False,
     ) -> None:
+        # pdf_input=True accepts PDF documents. It is off by default: PDF is
+        # parsed in this process with no sandbox (a documented known issue).
         path = os.path.expanduser(os.fspath(data_dir))
-        self._native = call(_native.Manager.create, path, simulator)
+        self._native = call(_native.Manager.create, path, simulator, pdf_input)
 
     def discover(self, timeout: float = 5.0) -> list[PrinterInfo]:
         """Discover printers, waiting up to timeout seconds."""

@@ -1,4 +1,9 @@
-# Reyin
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="packaging/icons/brand/reyin-lockup-dark.svg">
+    <img src="packaging/icons/brand/reyin-lockup-light.svg" alt="reyin" width="320">
+  </picture>
+</h1>
 
 > **Tradução não oficial, apenas para informação.** Em caso de divergência, prevalece o texto em inglês de [README.md](README.md).
 
@@ -8,7 +13,7 @@ Reyin (热印, "impressão a quente") é um conjunto de ferramentas livres e de 
 
 [English](README.md) · [Italiano](README.it.md)
 
-> **Esta é uma versão alfa inicial (`v0.1.0-alpha.1`).** Tudo funciona, mas ainda é jovem: a maior parte do comportamento das impressoras foi testada no simulador de impressora do Reyin, e não em equipamentos reais, e formatos e interfaces ainda podem mudar. [KNOWN-ISSUES.md](KNOWN-ISSUES.md) (em inglês) lista o que já sabemos. Comentários e relatos sobre impressoras são muito bem-vindos.
+> **Esta é uma versão alfa inicial (`v0.1.0-alpha.3`).** Tudo funciona, mas ainda é jovem: a maior parte do comportamento das impressoras foi testada no simulador de impressora do Reyin, e não em equipamentos reais, e formatos e interfaces ainda podem mudar. [KNOWN-ISSUES.md](KNOWN-ISSUES.md) (em inglês) lista o que já sabemos. Comentários e relatos sobre impressoras são muito bem-vindos.
 
 ## O que o Reyin faz
 
@@ -20,7 +25,7 @@ A cobertura de equipamentos é desigual. O guia de [impressoras compatíveis](do
 
 ## Baixar, compilar e executar
 
-O Reyin é distribuído como código-fonte. Uma versão também pode trazer binários prontos: um aplicativo para macOS não assinado (veja abaixo), a biblioteca C para Linux (`.so` com o seu cabeçalho) e o editor para desktop Linux. Nesta versão alfa não há instaladores, binários assinados nem binários para Windows. Os crates Rust estão preparados para o crates.io a partir desta alfa (as notas da versão dizem se uma versão foi publicada lá); os pacotes para npm, PyPI e pub.dev ainda não foram publicados.
+O Reyin é distribuído como código-fonte. Uma versão também pode trazer binários prontos: um aplicativo para macOS não assinado (veja abaixo), a biblioteca C para Linux (`.so` com o seu cabeçalho) e o editor para desktop Linux. Nesta versão alfa não há instaladores, binários assinados nem binários para Windows. Os crates Rust são publicados no crates.io a partir da alfa.2 (as notas da versão dizem se esta versão está lá); os pacotes para npm, PyPI e pub.dev ainda não foram publicados.
 
 1. **Obtenha o código-fonte.** Clone o repositório. Quando uma versão for publicada, o arquivo de código-fonte dela também poderá ser baixado na [página de versões](https://github.com/Ayni-Commons/reyin/releases).
 

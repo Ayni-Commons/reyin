@@ -193,7 +193,7 @@ mq.addEventListener('change', apply);
 /// Every non-primitive token declared in the first :root block of
 /// styles/tokens.css, in file order. The token file is the source of truth; the
 /// test below fails when this list and the file drift apart.
-pub(crate) const SEMANTIC_TOKENS: [&str; 66] = [
+pub(crate) const SEMANTIC_TOKENS: [&str; 67] = [
     "--surface-page",
     "--surface-panel",
     "--surface-raised",
@@ -229,6 +229,7 @@ pub(crate) const SEMANTIC_TOKENS: [&str; 66] = [
     "--space-7",
     "--control-h",
     "--status-h",
+    "--z-popover",
     "--control-h-primary",
     "--touch-min",
     "--page-pad",

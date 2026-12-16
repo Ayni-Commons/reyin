@@ -1062,7 +1062,11 @@ fn check_config_defaults_to_hayro_without_a_pdfium_warning() {
     let config_path = dir.path().join("reyind.toml");
     std::fs::write(
         &config_path,
-        format!("data_dir = {:?}\n", dir.path().join("data")),
+        // The file store: a test never touches the login keychain.
+        format!(
+            "data_dir = {:?}\n[control]\ntoken_store = \"file\"\n",
+            dir.path().join("data")
+        ),
     )
     .unwrap();
     let exe = env!("CARGO_BIN_EXE_reyind");
@@ -1090,7 +1094,11 @@ fn a_shipped_build_refuses_the_pdfium_engine() {
     let config_path = dir.path().join("reyind.toml");
     std::fs::write(
         &config_path,
-        format!("data_dir = {:?}\n", dir.path().join("data")),
+        // The file store: a test never touches the login keychain.
+        format!(
+            "data_dir = {:?}\n[control]\ntoken_store = \"file\"\n",
+            dir.path().join("data")
+        ),
     )
     .unwrap();
     for check in [true, false] {
@@ -1127,7 +1135,11 @@ fn check_config_reports_pdfium_without_starting_a_daemon() {
     let config_path = dir.path().join("reyind.toml");
     std::fs::write(
         &config_path,
-        format!("data_dir = {:?}\n", dir.path().join("data")),
+        // The file store: a test never touches the login keychain.
+        format!(
+            "data_dir = {:?}\n[control]\ntoken_store = \"file\"\n",
+            dir.path().join("data")
+        ),
     )
     .unwrap();
     let exe = env!("CARGO_BIN_EXE_reyind");
@@ -1383,7 +1395,7 @@ fn a_run_with_hub_auth_jwks_refuses_to_start() {
     std::fs::write(
         &config,
         format!(
-            "data_dir = {:?}\n[ipp]\nbind = [\"127.0.0.1:0\"]\n[control]\nsocket = {:?}\n[hub]\nenabled = false\n",
+            "data_dir = {:?}\n[ipp]\nbind = [\"127.0.0.1:0\"]\n[control]\nsocket = {:?}\ntoken_store = \"file\"\n[hub]\nenabled = false\n",
             dir.path().join("data").to_str().unwrap(),
             dir.path().join("control.sock").to_str().unwrap()
         ),
@@ -1431,4 +1443,133 @@ fn help_does_not_show_the_removed_hub_auth_jwks_flag() {
     let help = String::from_utf8_lossy(&output.stdout);
     assert!(help.contains("--hub-admin-socket"), "{help}");
     assert!(!help.contains("hub-auth-jwks"), "{help}");
+}
+
+/// Send one IPP request (with `document` after it) and return the raw IPP reply.
+async fn ipp_exchange(
+    addr: std::net::SocketAddr,
+    slug: &str,
+    request: &Request,
+    document: &[u8],
+) -> Vec<u8> {
+    let mut body = encode_request(request).unwrap();
+    body.extend_from_slice(document);
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let head = format!(
+        "POST /ipp/print/{slug} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(head.as_bytes()).await.unwrap();
+    stream.write_all(&body).await.unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    let split = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    response.split_off(split)
+}
+
+fn ipp_status(reply: &[u8]) -> u16 {
+    u16::from_be_bytes([reply[2], reply[3]])
+}
+
+fn print_pdf_request(slug: &str) -> Request {
+    let mut request = reyin_ipp::codec::parse_request(&get_printer_request(slug)).unwrap();
+    request.operation = 0x0002;
+    request.groups[0].1.extend([
+        Attribute {
+            name: "requesting-user-name".into(),
+            values: vec![Value::NameWithoutLanguage("tester".into())],
+        },
+        Attribute {
+            name: "document-format".into(),
+            values: vec![Value::MimeMediaType("application/pdf".into())],
+        },
+    ]);
+    request
+}
+
+/// PDF input is off by default: with the default configuration the daemon does
+/// not advertise PDF and refuses a PDF Print-Job; `[pdf] input = true` advertises
+/// it and renders the job in the hayro worker.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pdf_input_is_off_by_default_and_renders_when_turned_on() {
+    for input in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = test_config(dir.path());
+        config.pdf.input = input;
+        // The daemon renders PDF in `reyind --pdf-worker`; this test binary is not it.
+        let worker = Some(env!("CARGO_BIN_EXE_reyind").into());
+        let daemon = daemon::start_with_worker(&config, true, false, worker)
+            .await
+            .expect("daemon start");
+        let addr = daemon.ipp_addrs()[0];
+        let socket = UnixStream::connect(daemon.socket()).await.unwrap();
+        let (read, mut write) = socket.into_split();
+        let mut reader = BufReader::new(read);
+        let token = std::fs::read_to_string(daemon.token_path()).unwrap();
+        let call = |id: u32, method: &str, params: serde_json::Value| serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+        rpc(
+            &mut reader,
+            &mut write,
+            call(1, "auth", serde_json::json!({"token": token})),
+        )
+        .await;
+        let status = rpc(
+            &mut reader,
+            &mut write,
+            call(2, "status", serde_json::json!({})),
+        )
+        .await;
+        let queue = &status["result"]["queues"][0];
+        let slug = queue["slug"].as_str().unwrap().to_string();
+        let id = queue["id"].as_str().unwrap();
+        rpc(
+            &mut reader,
+            &mut write,
+            call(
+                3,
+                "share",
+                serde_json::json!({"printer": id, "shared": true}),
+            ),
+        )
+        .await;
+
+        let request = reyin_ipp::codec::parse_request(&get_printer_request(&slug)).unwrap();
+        let attributes = ipp_exchange(addr, &slug, &request, &[]).await;
+        let advertised = attributes.windows(15).any(|w| w == b"application/pdf");
+        assert_eq!(
+            advertised, input,
+            "document-format-supported with input = {input}"
+        );
+
+        let pdf = one_page_pdf("0 g 20 20 100 100 re f");
+        let reply = ipp_exchange(addr, &slug, &print_pdf_request(&slug), &pdf).await;
+        if !input {
+            assert_eq!(
+                ipp_status(&reply),
+                0x040A,
+                "client-error-document-format-not-supported"
+            );
+        } else {
+            assert_eq!(ipp_status(&reply), 0x0000);
+            let mut state = String::new();
+            for _ in 0..300 {
+                let jobs = rpc(
+                    &mut reader,
+                    &mut write,
+                    call(4, "jobs", serde_json::json!({})),
+                )
+                .await;
+                state = jobs["result"][0]["state"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                if matches!(state.as_str(), "Completed" | "Failed" | "Canceled") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            assert_eq!(state, "Completed");
+        }
+        daemon.shutdown().await;
+    }
 }

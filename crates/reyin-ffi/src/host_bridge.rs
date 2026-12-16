@@ -7,6 +7,7 @@ use crate::{
     host_pending::{Class, Completion, Pending},
 };
 use reyin_model::{Error, ErrorCode, transport::TransportError};
+use reyin_transport_ble::host_codec::op;
 use std::{
     ffi::{c_char, c_void},
     future::Future,
@@ -263,7 +264,7 @@ impl Bridge {
             connection,
             REQUEST_TIMEOUT,
             |id, budget| {
-                host_codec::characteristic("subscribe", id, connection, characteristic, budget)
+                host_codec::characteristic(op::SUBSCRIBE, id, connection, characteristic, budget)
             },
         )
     }
@@ -277,7 +278,7 @@ impl Bridge {
             connection,
             REQUEST_TIMEOUT,
             |id, budget| {
-                host_codec::characteristic("unsubscribe", id, connection, characteristic, budget)
+                host_codec::characteristic(op::UNSUBSCRIBE, id, connection, characteristic, budget)
             },
         )
     }
@@ -314,7 +315,9 @@ impl Bridge {
             Class::Ordinary,
             connection,
             REQUEST_TIMEOUT,
-            |id, budget| host_codec::characteristic("read", id, connection, characteristic, budget),
+            |id, budget| {
+                host_codec::characteristic(op::READ, id, connection, characteristic, budget)
+            },
         )
     }
     pub(crate) fn high_priority(&self, connection: u64) -> Result<PendingFuture, Error> {
@@ -322,7 +325,7 @@ impl Bridge {
             Class::Ordinary,
             connection,
             REQUEST_TIMEOUT,
-            |id, budget| host_codec::simple("high_priority", id, connection, budget),
+            |id, budget| host_codec::simple(op::HIGH_PRIORITY, id, connection, budget),
         )
     }
     /// Teardown disconnect: the token is invalidated before the request is sent.
@@ -346,7 +349,7 @@ impl Bridge {
                 REQUEST_TIMEOUT,
                 |id, budget| {
                     Ok((
-                        host_codec::simple("disconnect", id, connection, budget)?,
+                        host_codec::simple(op::DISCONNECT, id, connection, budget)?,
                         host_codec::cancel(id, Some(connection), budget)?,
                     ))
                 },

@@ -40,8 +40,17 @@ fn main() {
         .collect();
     files.sort();
     let object = out.join("ReyinHost.o");
+    // `-wmo` (whole module): swiftc refuses one `-o` for several files otherwise.
     run(Command::new("xcrun")
-        .args(["--sdk", sdk, "swiftc", "-c", "-parse-as-library", "-O"])
+        .args([
+            "--sdk",
+            sdk,
+            "swiftc",
+            "-c",
+            "-parse-as-library",
+            "-O",
+            "-wmo",
+        ])
         .args(["-module-name", "ReyinHost", "-target", triple, "-sdk"])
         .arg(&sdk_path)
         .arg("-o")
@@ -56,7 +65,12 @@ fn main() {
     println!("cargo::rustc-link-search=native={}", out.display());
     println!("cargo::rustc-link-lib=static:+whole-archive=ReyinHost");
     println!("cargo::rustc-link-search=native={sdk_path}/usr/lib/swift");
-    for framework in ["UIKit", "Foundation", "UniformTypeIdentifiers"] {
+    for framework in [
+        "UIKit",
+        "Foundation",
+        "UniformTypeIdentifiers",
+        "CoreBluetooth",
+    ] {
         println!("cargo::rustc-link-lib=framework={framework}");
     }
 }

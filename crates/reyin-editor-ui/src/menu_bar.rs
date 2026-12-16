@@ -314,7 +314,7 @@ fn base_menus() -> Vec<Menu> {
             items: vec![
                 e("Welcome", "", Cmd::Welcome),
                 e("Keyboard shortcuts", "", Cmd::Shortcuts),
-                e("About Reyin", "", Cmd::About),
+                e("About reyin", "", Cmd::About),
             ],
         },
     ]
@@ -501,7 +501,7 @@ pub(crate) fn recent_any() -> bool {
 
 /// The open menu's title, if any.
 pub(crate) static OPEN_MENU: GlobalSignal<Option<&'static str>> = Signal::global(|| None);
-/// Whether the Help dialog (keyboard shortcuts) is open. About Reyin is a section of Settings.
+/// Whether the Help dialog (keyboard shortcuts) is open. About reyin is a section of Settings.
 pub(crate) static HELP: GlobalSignal<Option<&'static str>> = Signal::global(|| None);
 
 /// The one value `HELP` holds while the Help dialog is open.
@@ -780,13 +780,13 @@ pub(crate) fn run_cmd(
 /// outcome as Settings > Reset all settings for the panels, without changing the stored
 /// default). View > Reset layout and Settings > General both call this.
 pub(crate) fn reset_layout() {
-    fold::expand_all();
+    fold::reset();
     crate::shell::reset_rail();
     crate::close_panels();
     crate::shell::close_overlay();
 }
 
-/// The Help dialog (keyboard shortcuts; About Reyin is the About section of
+/// The Help dialog (keyboard shortcuts; About reyin is the About section of
 /// Settings). Mount it once from the dialog host; the shared Dialog gives
 /// native focus containment and Escape.
 #[component]

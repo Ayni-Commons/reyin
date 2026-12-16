@@ -292,7 +292,7 @@ mod imp {
             "mode": "0660",
         });
         emit(global, value, |value| {
-            println!("{}", value["path"].as_str().unwrap_or_default());
+            outln!("{}", value["path"].as_str().unwrap_or_default());
         });
         Ok(ExitCode::SUCCESS)
     }

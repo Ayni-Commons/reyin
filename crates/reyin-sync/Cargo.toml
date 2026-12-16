@@ -10,13 +10,15 @@ repository.workspace = true
 
 [features]
 default = []
+# Exposes `ItemDoc::fuzz_apply` for the fuzz targets only.
+fuzz = []
 
 [dependencies]
 chacha20poly1305 = "0.10"
 ciborium = "0.2"
 ed25519-dalek = "3"
 hkdf = "0.12"
-reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.2" }
+reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.3" }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 http = "1"
 hmac = "0.12"
@@ -34,6 +36,8 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 automerge = "0.12"
+# Bounds what compressed item columns inflate to before the document decoder.
+flate2 = "1"
 ulid = "1"
 url = "2"
 x25519-dalek = { version = "3", features = ["static_secrets"] }

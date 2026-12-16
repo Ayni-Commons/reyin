@@ -2,6 +2,7 @@
 //! a barcode size that fits the label, which elements the engine cannot draw
 //! (and why), and the one-click "Fit to label" repair.
 
+use crate::safe_area::{self, area_of, clamp_frame};
 use reyin_editor_core::{Command, Editor};
 use reyin_model::geometry::Rect;
 use reyin_model::label::{BarcodeElement, Element, LabelDocument};
@@ -45,16 +46,12 @@ fn overlaps(a: (i32, i32, i32, i32), b: Rect) -> bool {
 }
 
 /// The top-left corner of the first area of `w` x `h` micrometres that is inside
-/// the label (keeping `margin` from the edges) and touches no existing element,
-/// scanning top to bottom, left to right.
-pub(crate) fn first_free_spot(
-    doc: &LabelDocument,
-    w: i32,
-    h: i32,
-    margin: i32,
-) -> Option<(i32, i32)> {
-    let width = doc.media.size.width.0;
-    let height = label_height(doc, h + 2 * margin);
+/// the safe area and touches no existing element, scanning top to bottom, left to right.
+pub(crate) fn first_free_spot(doc: &LabelDocument, w: i32, h: i32) -> Option<(i32, i32)> {
+    let area = area_of(doc);
+    let (left, top) = (area.x.0, area.y.0);
+    let right = left + area.w.0;
+    let bottom = (top + area.h.0).min(label_height(doc, h + 2 * top));
     let frames: Vec<Rect> = doc
         .elements
         .iter()
@@ -68,10 +65,10 @@ pub(crate) fn first_free_spot(
             )
         })
         .collect();
-    let mut y = margin;
-    while y.saturating_add(h) <= height - margin {
-        let mut x = margin;
-        while x.saturating_add(w) <= width - margin {
+    let mut y = top;
+    while y.saturating_add(h) <= bottom {
+        let mut x = left;
+        while x.saturating_add(w) <= right {
             if !frames.iter().any(|f| overlaps((x, y, w, h), *f)) {
                 return Some((x, y));
             }
@@ -85,18 +82,17 @@ pub(crate) fn first_free_spot(
 /// Place `element` in the first free area, shrinking it (down to half its size)
 /// when the full size has no free area, but only to a size where `draws` still
 /// says it draws (a QR code or barcode must stay big enough). When nothing is
-/// free it stays at the margin (on top of its neighbours), inside the label.
+/// free it sits at the margin (on top of its neighbours), inside the safe area.
 pub(crate) fn place_in_free_area(
     doc: &LabelDocument,
     element: &mut Element,
     draws: impl Fn(&Element) -> bool,
-) {
+) -> Result<(), &'static str> {
     let common = element.common().frame;
-    let margin = common.x.0.min(common.y.0).max(0);
     for percent in [100, 75, 50] {
         let w = (common.w.0 * percent / 100).max(1_000.min(common.w.0));
         let h = (common.h.0 * percent / 100).max(500.min(common.h.0));
-        let Some((x, y)) = first_free_spot(doc, w, h, margin) else {
+        let Some((x, y)) = first_free_spot(doc, w, h) else {
             continue;
         };
         let mut candidate = element.clone();
@@ -111,10 +107,28 @@ pub(crate) fn place_in_free_area(
         }
         if draws(&candidate) {
             *element = candidate;
-            return;
+            return Ok(());
         }
     }
+    // Nowhere free: sit at the margin, inside the safe area, unless it would then be too small
+    // to read (a QR code or barcode): refuse rather than add something that cannot be scanned.
+    let mut candidate = element.clone();
+    let fitted = clamp_frame(doc, element, common);
+    candidate.common_mut().frame = fitted;
+    safe_area::scale_text(&mut candidate, common, fitted);
+    if let Element::Line(line) = &mut candidate {
+        line.x2 = fitted.w;
+    }
+    if !draws(&candidate) {
+        return Err(NO_ROOM);
+    }
+    *element = candidate;
+    Ok(())
 }
+
+/// The message shown when a new element cannot be given a readable size inside the margins.
+pub(crate) const NO_ROOM: &str =
+    "There is no room for this inside the margins. Use a larger label or move something away.";
 
 /// Whether `element`, alone on a label of the same size, draws at every checked
 /// resolution. `Err` carries the engine's reason.
@@ -131,9 +145,54 @@ pub(crate) fn draws_alone(doc: &LabelDocument, element: &Element) -> Result<(), 
     Ok(())
 }
 
+/// The longest sample text; a longer `max_len` is a limit, not a typical value.
+const SAMPLE_MAX: usize = 24;
+
+/// Letters and digits alternating, `len` characters: no run of digits, so a Code 128 barcode cannot
+/// pack it two digits to a bar group (which would draw about half as wide as a real SKU).
+fn sample_text(len: usize) -> String {
+    (0..len)
+        .map(|i| {
+            if i % 2 == 0 {
+                (b'A' + (i / 2 % 26) as u8) as char
+            } else {
+                char::from(b'1' + (i / 2 % 9) as u8)
+            }
+        })
+        .collect()
+}
+
+/// A value of the right kind for a variable that has no default, only to check that something draws.
+/// The kinds with no sample (a Date with no rule, an Image, a QR payload) resolve to empty text when
+/// they are optional with no value, which draws nothing and cannot fail; a Counter is assigned by the
+/// engine.
+fn sample_value(kind: &reyin_model::label::VariableKind) -> Option<serde_json::Value> {
+    use reyin_model::label::VariableKind::{Boolean, Choice, Multiline, Number, Secret, Text};
+    match kind {
+        Text { max_len } | Multiline { max_len } => {
+            let len = max_len.map_or(10, |n| n as usize).clamp(1, SAMPLE_MAX);
+            Some(sample_text(len).into())
+        }
+        Secret { .. } => Some(sample_text(10).into()),
+        Number { .. } => Some(1234.into()),
+        Boolean => Some(true.into()),
+        Choice { options } => options.first().map(|o| o.as_str().into()),
+        _ => None,
+    }
+}
+
 fn draws_alone_at(doc: &LabelDocument, element: &Element, dpi: u16) -> Result<(), String> {
     let mut solo = doc.clone();
     solo.elements = vec![element.clone()];
+    // The element may hold `{{variable}}` placeholders, so the declarations stay. What is lifted is
+    // the need for a value: a required variable with no default would fail the draw of an element
+    // that does not even use it, so each one with no default gets a short sample of its kind.
+    for variable in &mut solo.variables {
+        variable.required = false;
+        if variable.default.is_none() {
+            variable.default = sample_value(&variable.kind);
+        }
+    }
     let ed = Editor::new(solo);
     let resolved = crate::resolve_at(&ed, Some(dpi))?;
     crate::render_preview(&resolved).map(|_| ())
@@ -195,42 +254,21 @@ pub(crate) fn without_failing(
     kept
 }
 
-/// Pull the frame inside the label: no larger than the label, never off an edge.
-fn clamp_frame(doc: &LabelDocument, frame: Rect) -> Rect {
-    let width = doc.media.size.width.0.max(1);
-    let height = doc.media.size.length.map_or(i32::MAX, |l| l.0.max(1));
-    let w = frame.w.0.clamp(1, width);
-    let h = frame.h.0.clamp(1, height);
-    Rect {
-        x: Um(frame.x.0.clamp(0, width - w)),
-        y: Um(frame.y.0.clamp(0, height.saturating_sub(h))),
-        w: Um(w),
-        h: Um(h),
-    }
-}
-
-/// Slide a pasted or duplicated element back inside the label (it is offset from
+/// Slide a pasted or duplicated element back inside the safe area (it is offset from
 /// its source, so it could hang off an edge). Position only; size is kept unless
-/// larger than the label. Does nothing when it is already inside.
+/// larger than the area. Does nothing when it is already inside.
 pub(crate) fn keep_inside(editor: &mut Editor, index: usize) {
-    let doc = editor.document().clone();
-    let Some(mut element) = doc.elements.get(index).cloned() else {
+    let doc = editor.document();
+    let Some(element) = doc.elements.get(index) else {
         return;
     };
-    let common = element.common();
-    let (frame, rotation) = (common.frame, common.rotation);
-    let honors = crate::canvas::geometry::honors_rotation(&element);
-    let foot = crate::canvas::geometry::footprint_of(frame, rotation, honors);
-    let fixed = clamp_frame(&doc, foot);
-    if fixed == foot {
+    let frame = element.common().frame;
+    let fixed = clamp_frame(doc, element, frame);
+    if fixed == frame {
         return;
     }
-    // Move the frame by the footprint's shift; shrink only if the footprint was clamped smaller.
-    let (dx, dy) = (fixed.x.0 - foot.x.0, fixed.y.0 - foot.y.0);
-    if fixed.w == foot.w && fixed.h == foot.h {
-        element.common_mut().frame.x = Um(frame.x.0 + dx);
-        element.common_mut().frame.y = Um(frame.y.0 + dy);
-        let _ = editor.apply(Command::UpdateElement { index, element });
+    if (fixed.w, fixed.h) == (frame.w, frame.h) {
+        let _ = editor.set_frame(index, fixed);
     } else {
         let _ = fit_to_label(editor, index);
     }
@@ -251,8 +289,9 @@ pub(crate) fn fit_to_label(editor: &mut Editor, index: usize) -> Result<(), Stri
     let rotation = element.common().rotation;
     let frame = element.common().frame;
     let foot = crate::canvas::geometry::footprint_of(frame, rotation, honors);
-    let foot_ok = clamp_frame(&doc, foot);
+    let foot_ok = safe_area::clamp(area_of(&doc), foot);
     let turned = foot.w != frame.w;
+    let old_frame = element.common().frame;
     element.common_mut().frame = if turned {
         // A quarter turn: fit the footprint, then give the frame back its own axes.
         let (w, h) = (foot_ok.h, foot_ok.w);
@@ -265,14 +304,15 @@ pub(crate) fn fit_to_label(editor: &mut Editor, index: usize) -> Result<(), Stri
     } else {
         foot_ok
     };
+    let new_frame = element.common().frame;
+    safe_area::scale_text(&mut element, old_frame, new_frame);
     if let Element::Barcode(barcode) = &mut element
         && !turned
     {
-        // Use the full label width, keeping the element's height.
-        let width = doc.media.size.width.0;
-        let margin = 1_000.min(width / 10);
-        barcode.common.frame.x = Um(margin);
-        barcode.common.frame.w = Um((width - 2 * margin).max(1));
+        // Use the full safe width, keeping the element's height.
+        let area = area_of(&doc);
+        barcode.common.frame.x = area.x;
+        barcode.common.frame.w = area.w;
         if !fit_barcode_module(&doc, barcode) {
             return Err(BARCODE_TOO_LONG.to_string());
         }
@@ -318,6 +358,16 @@ mod tests {
                     .unwrap_or_else(|e| panic!("{name} on {w}x{l} after insert: {e}"));
             }
         }
+    }
+
+    #[test]
+    fn a_qr_code_is_never_squeezed_below_a_readable_size_inside_the_margins() {
+        // 8 mm square: the safe area is 6 mm, too small for a scannable QR code.
+        let mut ed = Editor::new(doc(8_000, 8_000));
+        let before = ed.document().elements.len();
+        let refused = crate::palette::try_add(&mut ed, Kind::Qr);
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(ed.document().elements.len(), before, "nothing was added");
     }
 
     #[test]
@@ -401,6 +451,36 @@ mod tests {
         assert!(ed.undo().is_some(), "one step undoes the fit");
         let resolved = crate::resolve_at(&ed, None).expect("resolves");
         assert!(crate::render_preview(&resolved).is_err(), "back to failing");
+    }
+
+    /// Product / price with its barcode bound to `{{sku}}`, the way the template ships it.
+    fn product_price_editor() -> (Editor, usize) {
+        let doc = reyin_templates::builtin::get("builtin:product-price").expect("template");
+        let index = doc
+            .elements
+            .iter()
+            .position(|e| matches!(e, Element::Barcode(_)))
+            .expect("a barcode");
+        (Editor::new(doc), index)
+    }
+
+    #[test]
+    fn a_barcode_bound_to_a_variable_still_fits_in_its_template() {
+        let (mut ed, index) = product_price_editor();
+        let Element::Barcode(barcode) = &ed.document().elements[index] else {
+            unreachable!()
+        };
+        assert!(barcode.data.contains("{{"), "{}", barcode.data);
+        let mut barcode = barcode.clone();
+        assert!(fit_barcode_module(ed.document(), &mut barcode));
+        fit_to_label(&mut ed, index).expect("no unknown variable");
+        // The module chosen from a sample still draws a real alphanumeric value.
+        let Element::Barcode(fitted) = &ed.document().elements[index] else {
+            unreachable!()
+        };
+        let mut real = fitted.clone();
+        real.data = "SKU-100234".into();
+        assert!(draws_alone(ed.document(), &Element::Barcode(real)).is_ok());
     }
 
     #[test]

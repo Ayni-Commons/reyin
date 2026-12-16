@@ -8,6 +8,9 @@ use crate::error::RenderError;
 
 /// Inter variable — Latin, Greek and Cyrillic text, and the default family.
 pub(crate) const INTER: &[u8] = include_bytes!("../fonts/Inter.ttf");
+/// Inter variable italic: the true italic face, so italic text is drawn with
+/// the type designer's letters and not slanted upright ones.
+pub(crate) const INTER_ITALIC: &[u8] = include_bytes!("../fonts/Inter-Italic.ttf");
 /// Noto Sans SC subset — Simplified Chinese and Japanese kana (see `fonts/README.md`).
 pub(crate) const NOTO_SANS_CJK: &[u8] = include_bytes!("../fonts/NotoSansCJK-Subset.ttf");
 /// Noto Sans Arabic variable.
@@ -17,6 +20,7 @@ pub(crate) const NOTO_SANS_MONO: &[u8] = include_bytes!("../fonts/NotoSansMono.t
 
 pub(crate) const BUNDLED: &[(&str, &[u8])] = &[
     ("Inter", INTER),
+    ("Inter", INTER_ITALIC),
     ("Noto Sans SC", NOTO_SANS_CJK),
     ("Noto Sans Arabic", NOTO_SANS_ARABIC),
     ("Noto Sans Mono", NOTO_SANS_MONO),
@@ -75,9 +79,7 @@ impl Fonts {
             // their family names) and rebuild around the merged database.
             let mut base = FontSystem::new();
             let mut db = std::mem::take(base.db_mut());
-            for source in bundled_sources() {
-                db.load_font_source(source);
-            }
+            load_bundled(&mut db);
             set_default_families(&mut db);
             let locale = base.locale().to_owned();
             return Self {
@@ -91,9 +93,7 @@ impl Fonts {
             };
         }
         let mut db = fontdb::Database::new();
-        for source in bundled_sources() {
-            db.load_font_source(source);
-        }
+        load_bundled(&mut db);
         set_default_families(&mut db);
         // Empty fallback list: no host font lookup, fixed locale.
         Self {
@@ -105,6 +105,13 @@ impl Fonts {
             swash: cosmic_text::SwashCache::new(),
             next_font_id: 0,
         }
+    }
+
+    /// Drop the glyph cache after a layout panicked part way through. The font
+    /// database is kept (it holds fonts added at run time); its own caches are
+    /// lookups that cosmic-text fills one whole entry at a time.
+    pub(crate) fn reset_caches(&mut self) {
+        self.swash = cosmic_text::SwashCache::new();
     }
 
     pub(crate) fn add_font(&mut self, data: Vec<u8>) -> Result<FontId, RenderError> {
@@ -123,10 +130,26 @@ impl Fonts {
     }
 }
 
-fn bundled_sources() -> impl Iterator<Item = fontdb::Source> {
-    BUNDLED.iter().map(|(_, bytes)| {
-        fontdb::Source::Binary(Arc::new((*bytes).to_vec()) as Arc<dyn AsRef<[u8]> + Sync + Send>)
-    })
+/// Loads the bundled faces, each under the family name listed in [`BUNDLED`]: a
+/// file whose own name differs (the italic file calls itself "Inter Variable")
+/// is registered under the listed one so it joins that family.
+fn load_bundled(db: &mut fontdb::Database) {
+    for (family, bytes) in BUNDLED {
+        let source = fontdb::Source::Binary(
+            Arc::new((*bytes).to_vec()) as Arc<dyn AsRef<[u8]> + Sync + Send>
+        );
+        for id in db.load_font_source(source) {
+            let Some(mut info) = db.face(id).cloned() else {
+                continue;
+            };
+            if info.families.iter().all(|(name, _)| name == family) {
+                continue;
+            }
+            info.families = vec![((*family).to_owned(), fontdb::Language::English_UnitedStates)];
+            db.remove_face(id);
+            db.push_face_info(info);
+        }
+    }
 }
 
 fn set_default_families(db: &mut fontdb::Database) {

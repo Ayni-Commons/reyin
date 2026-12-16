@@ -30,6 +30,13 @@ allowed_users = []
 # enabled = true
 input_dirs = ["/var/lib/reyin-inbox"]
 
+[pdf]
+# PDF input is off by default: PDF files are parsed by a renderer that runs as the
+# daemon user with no sandbox (known issue AR-1). IPP then advertises raster
+# formats only. Set true (or REYIN_PDF_INPUT=1) to accept PDF; the daemon prints
+# the AR-1 summary at every start while it is on.
+input = false
+
 [log]
 level = "info"
 format = "text"

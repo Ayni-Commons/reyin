@@ -14,8 +14,10 @@ use reyin_data::{Source, SourceKind};
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
 
-/// A deliberately simple reference: does the code (first section) read as a date, time or duration?
-/// Strip quoted text, `\x`, `_x`, `*x` and bracket groups other than `[h]`, `[m]`, `[s]`; then look for y, d, h, s or m.
+/// A deliberately simple reference: does any section of the code read as a date, time or duration?
+/// The reader classifies every section (F1-135), so `;y` is temporal although its first section is
+/// empty. Strip quoted text, `\x`, `_x`, `*x` and bracket groups other than `[h]`, `[m]`, `[s]`;
+/// then look for y, d, h, s or m anywhere outside them.
 fn reference_is_temporal(code: &str) -> bool {
     let mut stripped = String::new();
     let mut chars = code.chars();
@@ -40,7 +42,7 @@ fn reference_is_temporal(code: &str) -> bool {
                     stripped.push('h');
                 }
             }
-            ';' => break,
+            ';' => stripped.push(';'),
             c => stripped.push(c),
         }
     }

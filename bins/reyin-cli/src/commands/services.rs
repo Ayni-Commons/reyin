@@ -75,14 +75,14 @@ pub(crate) async fn serve(global: &Global, sub: &ArgMatches) -> Result<ExitCode,
             "workspace_id": workspace,
         }));
     } else {
-        println!("serving IPP on {:?}", ipp_addrs);
+        outln!("serving IPP on {:?}", ipp_addrs);
         if !hub_addrs.is_empty() {
-            println!("serving the sync hub on {:?}", hub_addrs);
+            outln!("serving the sync hub on {:?}", hub_addrs);
         }
         if let Some(workspace) = &workspace {
-            println!("workspace {workspace}");
+            outln!("workspace {workspace}");
         }
-        println!("press Ctrl-C to stop");
+        outln!("press Ctrl-C to stop");
     }
     let _ = tokio::signal::ctrl_c().await;
     let _ = server.stop().await;
@@ -299,26 +299,26 @@ async fn daemon_unix(global: &Global, sub: &ArgMatches) -> Result<ExitCode, reyi
     } else {
         match action {
             "status" => {
-                println!("version\t{}", result["version"].as_str().unwrap_or(""));
-                println!("mode\t{}", result["mode"].as_str().unwrap_or(""));
-                println!("data-dir\t{}", result["data_dir"].as_str().unwrap_or(""));
-                println!("printers\t{}", result["printers"].as_u64().unwrap_or(0));
+                outln!("version\t{}", result["version"].as_str().unwrap_or(""));
+                outln!("mode\t{}", result["mode"].as_str().unwrap_or(""));
+                outln!("data-dir\t{}", result["data_dir"].as_str().unwrap_or(""));
+                outln!("printers\t{}", result["printers"].as_u64().unwrap_or(0));
                 for addr in result["ipp_addrs"].as_array().into_iter().flatten() {
-                    println!("ipp\t{}", addr.as_str().unwrap_or(""));
+                    outln!("ipp\t{}", addr.as_str().unwrap_or(""));
                 }
                 for addr in result["hub_addrs"].as_array().into_iter().flatten() {
-                    println!("hub\t{}", addr.as_str().unwrap_or(""));
+                    outln!("hub\t{}", addr.as_str().unwrap_or(""));
                 }
             }
             "add" => {
-                println!("added {}", result["printer"]["id"].as_str().unwrap_or(""));
+                outln!("added {}", result["printer"]["id"].as_str().unwrap_or(""));
             }
             "forget" => {
-                println!("forgot {}", result["forgotten"].as_str().unwrap_or(""));
+                outln!("forgot {}", result["forgotten"].as_str().unwrap_or(""));
             }
             "printers" => {
                 for printer in result.as_array().into_iter().flatten() {
-                    println!(
+                    outln!(
                         "{}\t{}\t{}",
                         printer["id"].as_str().unwrap_or(""),
                         printer["name"].as_str().unwrap_or(""),
@@ -327,7 +327,7 @@ async fn daemon_unix(global: &Global, sub: &ArgMatches) -> Result<ExitCode, reyi
                 }
             }
             "share" => {
-                println!(
+                outln!(
                     "{} {}",
                     if result["shared"].as_bool().unwrap_or(false) {
                         "shared"
@@ -337,7 +337,7 @@ async fn daemon_unix(global: &Global, sub: &ArgMatches) -> Result<ExitCode, reyi
                     result["printer"].as_str().unwrap_or("")
                 );
             }
-            _ => println!("{}", serde_json::to_string(&result).unwrap_or_default()),
+            _ => outln!("{}", serde_json::to_string(&result).unwrap_or_default()),
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -377,7 +377,7 @@ pub(crate) async fn sim(global: &Global, sub: &ArgMatches) -> Result<ExitCode, r
             "emulator": emulator.id(),
         }));
     } else {
-        println!("listening on {address} with {}", emulator.id());
+        outln!("listening on {address} with {}", emulator.id());
     }
     loop {
         tokio::select! {

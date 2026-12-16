@@ -62,16 +62,20 @@ pub(crate) fn profile_for_usb(
     product: Option<&str>,
     manufacturer: Option<&str>,
 ) -> Option<&'static DeviceProfile> {
-    let ids = DeviceIds {
+    sure_profile(&DeviceIds {
         usb_vid: Some(vid),
         usb_pid: Some(pid),
         usb_product: product.map(str::to_string),
         usb_manufacturer: manufacturer.map(str::to_string),
         ..Default::default()
-    };
-    // The best match, as the desktop app takes it; unusable here if its driver is not wired in.
+    })
+}
+
+/// The profile of the best match when it is sure (a USB id, or a Bluetooth name), as the desktop
+/// app takes it; unusable here if its driver is not wired in.
+pub(crate) fn sure_profile(ids: &DeviceIds) -> Option<&'static DeviceProfile> {
     Catalog::builtin()
-        .match_device(&ids)
+        .match_device(ids)
         .into_iter()
         .next()
         .filter(|m| m.score >= SURE_SCORE && driver_supported(&m.profile.driver))
@@ -86,10 +90,31 @@ pub(crate) fn usb_choice(profile: &DeviceProfile) -> String {
     format!("{USB_CHOICE}{}", profile.id)
 }
 
-/// The device profile of a USB printer choice, when the choice is one and the
-/// profile still exists and runs in the browser.
+/// Marks a printer choice made by looking for Bluetooth printers (the phone app): the profile
+/// id, a `|` and the printer's Bluetooth id follow. The choice is the one place that id is kept.
+pub(crate) const BLE_CHOICE: &str = "ble|";
+
+/// The Print screen's printer choice for a Bluetooth printer.
+pub(crate) fn ble_choice(profile: &DeviceProfile, id: &str) -> String {
+    format!("{BLE_CHOICE}{}|{id}", profile.id)
+}
+
+/// The Bluetooth id in a Bluetooth printer choice.
+pub(crate) fn ble_id_of_choice(choice: &str) -> Option<&str> {
+    choice
+        .strip_prefix(BLE_CHOICE)?
+        .split_once('|')
+        .map(|(_, id)| id)
+}
+
+/// The device profile of a USB or Bluetooth printer choice, when the choice is one and the
+/// profile still exists and runs here.
 pub(crate) fn profile_of_choice(choice: &str) -> Option<&'static DeviceProfile> {
-    let id = choice.strip_prefix(USB_CHOICE)?;
+    let id = match choice.strip_prefix(BLE_CHOICE) {
+        // A Bluetooth choice without its printer id names no printer.
+        Some(rest) => rest.split_once('|')?.0,
+        None => choice.strip_prefix(USB_CHOICE)?,
+    };
     Catalog::builtin()
         .device(id)
         .filter(|p| driver_supported(&p.driver))
@@ -666,6 +691,66 @@ mod tests {
                     desktop.len()
                 );
             }
+        }
+
+        /// The TSPL lines of one job and the `BITMAP` rows it carries, in order.
+        fn tspl_lines(bytes: &[u8]) -> (Vec<String>, u32) {
+            let (mut lines, mut rows, mut at) = (Vec::new(), 0u32, 0usize);
+            while at < bytes.len() {
+                let rest = &bytes[at..];
+                if rest.starts_with(b"BITMAP ") {
+                    let head_end = rest
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, b)| **b == b',')
+                        .nth(4)
+                        .map(|(i, _)| i + 1)
+                        .expect("BITMAP header");
+                    let head = String::from_utf8_lossy(&rest[..head_end]).into_owned();
+                    let fields: Vec<usize> = head["BITMAP ".len()..]
+                        .split(',')
+                        .take(4)
+                        .map(|f| f.parse().expect("number"))
+                        .collect();
+                    rows += fields[3] as u32;
+                    at += head_end + fields[2] * fields[3] + 2;
+                    lines.push("BITMAP".into());
+                } else {
+                    let end = rest
+                        .iter()
+                        .position(|b| *b == b'\n')
+                        .map_or(rest.len(), |i| i + 1);
+                    lines.push(String::from_utf8_lossy(&rest[..end]).trim().to_string());
+                    at += end;
+                }
+            }
+            (lines, rows)
+        }
+
+        /// The owner's job (2026-12-10): three copies of a 100 x 150 mm label. The Print
+        /// screen sends each copy as its own one-copy job through this path, so every
+        /// copy must carry a whole page: setup, `CLS`, every row of the label, `PRINT 1,1`.
+        #[test]
+        fn every_copy_of_a_100_by_150_label_is_a_whole_page() {
+            let png = label_png(100_000, 150_000);
+            let first = desktop_bytes(&png, 100_000, 150_000, Adjust::default());
+            for _ in 1..3 {
+                let again = desktop_bytes(&png, 100_000, 150_000, Adjust::default());
+                assert!(again == first, "a later copy differs from the first");
+            }
+            let (lines, rows) = tspl_lines(&first);
+            // A status query (`ESC ! ?`, no line end) may precede the first line.
+            let position = |name: &str| lines.iter().position(|l| l.contains(name));
+            let cls = position("CLS").expect("CLS");
+            let bitmap = position("BITMAP").expect("BITMAP");
+            let print = lines.iter().rposition(|l| l == "PRINT 1,1").expect("PRINT");
+            let last_bitmap = lines.iter().rposition(|l| l == "BITMAP").expect("BITMAP");
+            assert!(position("SIZE 100.0 mm,150.0 mm").expect("SIZE") < cls);
+            assert!(cls < bitmap && last_bitmap < print, "{lines:?}");
+            assert_eq!(lines.iter().filter(|l| *l == "CLS").count(), 1);
+            assert_eq!(lines.iter().filter(|l| l.starts_with("PRINT")).count(), 1);
+            // 150 mm at 203 dpi is 1199 dots: every row of the label is sent.
+            assert_eq!(rows, 1199, "{lines:?}");
         }
     }
 }

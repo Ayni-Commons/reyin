@@ -65,6 +65,22 @@ async fn a_missing_subprotocol_gets_400() {
 }
 
 #[tokio::test]
+async fn an_origin_header_gets_403() {
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let accept = tokio::spawn(async move { accept_sync_socket(server).await.map(|_| ()) });
+    let mut browser = request("/sync", Some(SYNC_PROTOCOL));
+    browser
+        .headers_mut()
+        .insert("Origin", "https://page.example".parse().unwrap());
+    match client_async(browser, client).await {
+        Err(WsError::Http(response)) => assert_eq!(response.status().as_u16(), 403),
+        Ok(_) => panic!("a request with an Origin was accepted"),
+        Err(other) => panic!("unexpected client error: {other}"),
+    }
+    assert!(accept.await.unwrap().is_err());
+}
+
+#[tokio::test]
 async fn the_sync_path_and_subprotocol_are_accepted() {
     assert_eq!(handshake_status("/sync", Some(SYNC_PROTOCOL)).await, None);
 }

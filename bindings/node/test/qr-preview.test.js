@@ -180,16 +180,18 @@ describe('qr', () => {
     expect(custom).not.toBe(svg);
   });
 
-  it('reports fits-only-at-l without producing a symbol', () => {
+  // A payload that fits only at level L is a fit at L, not a refusal: the old
+  // `fits-only-at-l` reason is no longer returned. 203 dots with the 4-dot minimum module and the
+  // quiet zone allow version 6: 120 bytes fit there at L (134 bytes) but not at M (106 bytes).
+  it('falls back to level L when M does not fit', () => {
     const fit = reyin.qr.fit(
-      { format: 'text', text: 'a'.repeat(250) },
+      { format: 'text', text: 'a'.repeat(120) },
       { area: { widthDots: 203, heightDots: 203 }, dpi: 203 },
     );
-    expect(fit.fits).toBe(false);
-    expect(fit.reason).toBe('fits-only-at-l');
-    expect(fit.symbol).toBeNull();
-    expect(fit.suggestions.length).toBeGreaterThan(0);
-    expect(fit.suggestions[0]).toHaveProperty('kind');
+    expect(fit.fits).toBe(true);
+    expect(fit.reason).toBeNull();
+    expect(fit.ecc).toBe('l');
+    expect(fit.symbol).not.toBeNull();
   });
 
   it('reports too-large payloads with suggestions', () => {

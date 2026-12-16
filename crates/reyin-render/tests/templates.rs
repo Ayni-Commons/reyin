@@ -117,3 +117,34 @@ fn a_resolved_bold_placeholder_is_drawn_bold() {
     assert_eq!(drawn, draw(&written_out));
     assert_ne!(drawn, draw(&unstyled));
 }
+
+/// A 50-character fingerprint fits the key reference's box in two mono lines at its full size.
+#[test]
+fn a_long_fingerprint_fits_the_key_reference_without_shrinking() {
+    let renderer = Renderer::new(FontSet::bundled());
+    let engine = Engine::new();
+    let id = "builtin:key-reference-40x30";
+    let template = builtin::get(id).unwrap();
+    let mut record = builtin::sample(id).unwrap();
+    record.insert("fingerprint".into(), "0123456789".repeat(5).into());
+    for dpi in [203, 300] {
+        let mut ctx = RenderContext::fixed();
+        let result = engine
+            .resolve(&template, &[record.clone()], &mut ctx)
+            .unwrap();
+        let mut media = media(40, 30, dpi);
+        media.size = builtin::list().iter().find(|i| i.id == id).unwrap().size;
+        let mut target = device(media, dpi);
+        target.dpi = reyin_model::units::Dpi::square(dpi);
+        target.head_width = reyin_model::media::MediaSize {
+            width: reyin_model::units::Um(40_000),
+            length: None,
+        }
+        .width
+        .to_dots(dpi);
+        let layout = renderer
+            .layout(&result.labels[0].document, &NoAssets, &target, ctx.now)
+            .unwrap();
+        assert!(layout.warnings.is_empty(), "{dpi}: {:?}", layout.warnings);
+    }
+}

@@ -21,6 +21,9 @@ pub(crate) const fn help_text(topic: HelpTopic) -> &'static str {
     }
 }
 
+/// The steps behind "How to start it" when the background service cannot be reached.
+pub(crate) const START_SERVICE_STEPS: &str = "The app and the background service cannot both start on the same data folder, so the service has to start first. Quit Reyin, start the service (the command is reyind; docs/guides/daemon.md in the Reyin source explains it), wait a moment, then open Reyin again. Reyin then reaches the service, and Automations opens.";
+
 /// The explanation behind a "show help" action. For "automation is switched off" it also offers
 /// Check again: the switch is a setting of the background service, outside this program, so
 /// once the person has changed it they come back here and ask again.
@@ -91,6 +94,13 @@ pub(crate) fn AvailabilityPanel(
                     })
                 }),
             }
+            // A plain disclosure, not a second action: the panel keeps its one button.
+            if availability == Availability::DaemonNotRunning {
+                details { id: "start-service-help", class: "screen-help",
+                    summary { "How to start it" }
+                    p { "{START_SERVICE_STEPS}" }
+                }
+            }
             if let Some(topic) = help() {
                 HelpNote {
                     topic,
@@ -129,6 +139,53 @@ mod tests {
             let html = dioxus_ssr::render(&dom);
             assert!(html.contains(help_text(topic).split(' ').next().unwrap_or("")));
             assert_eq!(html.contains("Check again"), offers, "{topic:?}: {html}");
+        }
+    }
+
+    #[derive(Props, Clone, PartialEq)]
+    struct Panel {
+        availability: Availability,
+    }
+
+    fn panel(case: Panel) -> Element {
+        rsx! { AvailabilityPanel { heading: "Automations", availability: case.availability, on_action: |_| {} } }
+    }
+
+    #[test]
+    fn a_service_that_cannot_be_reached_names_the_next_step_and_offers_help() {
+        let mut dom = VirtualDom::new_with_props(
+            panel,
+            Panel {
+                availability: Availability::DaemonNotRunning,
+            },
+        );
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(
+            html.contains("quit Reyin, start the service, then open Reyin again"),
+            "{html}"
+        );
+        assert!(html.contains("How to start it"), "{html}");
+        assert!(html.contains("the service has to start first"), "{html}");
+        // The panel still has its one button.
+        assert_eq!(html.matches("<button").count(), 1, "{html}");
+        assert!(html.contains("Check again"), "{html}");
+    }
+
+    #[test]
+    fn the_other_states_have_no_start_help() {
+        for state in [Availability::FeatureOff, Availability::NotOnThisPlatform] {
+            let mut dom = VirtualDom::new_with_props(
+                panel,
+                Panel {
+                    availability: state,
+                },
+            );
+            dom.rebuild_in_place();
+            assert!(
+                !dioxus_ssr::render(&dom).contains("How to start it"),
+                "{state:?}"
+            );
         }
     }
 }

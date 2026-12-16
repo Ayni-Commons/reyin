@@ -70,7 +70,7 @@ fn welcome(root: &SigningKey, signing: &SigningKey, now: i64) -> (Welcome, [u8; 
         seq_base: 0,
         issued_at: now,
     };
-    let signature = welcome.sign(signing);
+    let signature = welcome.sign(signing).unwrap();
     (welcome, signature)
 }
 
@@ -129,7 +129,7 @@ async fn fake_relay_prints_a_raster_job_on_the_simulator() {
         body,
         signature: [0u8; 64],
     };
-    envelope.signature = envelope.signature(&signing);
+    envelope.signature = envelope.signature(&signing).unwrap();
     let body = session.accept(&envelope, now).unwrap();
     let offer = JobOffer::parse(&body).unwrap();
 

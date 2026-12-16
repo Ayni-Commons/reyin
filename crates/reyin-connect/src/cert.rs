@@ -1,7 +1,7 @@
 //! Relay certificates, revocation lists and recovery resets.
 
 use ciborium::Value;
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::codec::{CodecError, canonical};
@@ -99,14 +99,15 @@ impl Certificate {
         }
         let bytes = canonical("reyin connect cert v1", self.value()).map_err(CertError::Codec)?;
         let sig = Signature::from_bytes(signature);
-        root.verify(&bytes, &sig)
+        root.verify_strict(&bytes, &sig)
             .map_err(|_| CertError::Signature)?;
         Ok(key)
     }
 
     /// Encode for transport.
     pub fn encode(&self) -> Vec<u8> {
-        crate::codec::encode(&self.value()).unwrap_or_default()
+        // Five fixed, distinct text keys with scalar values, so encoding cannot fail.
+        crate::codec::encode(&self.value()).expect("a certificate map always encodes")
     }
 }
 
@@ -183,7 +184,7 @@ impl RevocationList {
     ) -> Result<(), CertError> {
         let bytes = canonical("reyin connect crl v1", self.value()).map_err(CertError::Codec)?;
         verifier
-            .verify(&bytes, &Signature::from_bytes(signature))
+            .verify_strict(&bytes, &Signature::from_bytes(signature))
             .map_err(|_| CertError::Signature)
     }
 
@@ -202,7 +203,7 @@ impl RevocationList {
         }
         let bytes = canonical("reyin connect crl v1", self.value()).map_err(CertError::Codec)?;
         verifier
-            .verify(&bytes, &Signature::from_bytes(signature))
+            .verify_strict(&bytes, &Signature::from_bytes(signature))
             .map_err(|_| CertError::Signature)
     }
 }
@@ -335,7 +336,7 @@ impl RecoveryReset {
     /// Verify the root signature.
     pub fn verify(&self, root: &VerifyingKey, signature: &[u8; 64]) -> Result<(), CertError> {
         let bytes = canonical("reyin connect reset v1", self.value()).map_err(CertError::Codec)?;
-        root.verify(&bytes, &Signature::from_bytes(signature))
+        root.verify_strict(&bytes, &Signature::from_bytes(signature))
             .map_err(|_| CertError::Signature)
     }
 

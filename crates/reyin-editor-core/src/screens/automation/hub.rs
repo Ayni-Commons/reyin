@@ -272,13 +272,15 @@ pub enum RunProblem {
     FieldNotExportable,
     /// `decision_expired`.
     DecisionExpired,
+    /// `print_disabled`.
+    PrintDisabled,
     /// A code this version does not know.
     Other,
 }
 
 impl RunProblem {
     /// Every problem, for tests.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::StepFailed,
         Self::Timeout,
         Self::UnsafeDriver,
@@ -290,6 +292,7 @@ impl RunProblem {
         Self::PrintCountUnknown,
         Self::FieldNotExportable,
         Self::DecisionExpired,
+        Self::PrintDisabled,
         Self::Other,
     ];
 
@@ -308,6 +311,7 @@ impl RunProblem {
             "print_count_unknown" => Self::PrintCountUnknown,
             "field_not_exportable" => Self::FieldNotExportable,
             "decision_expired" => Self::DecisionExpired,
+            "print_disabled" => Self::PrintDisabled,
             _ => Self::Other,
         }
     }
@@ -337,6 +341,9 @@ impl RunProblem {
                 "The last run was stopped: a field is not allowed to leave this computer."
             }
             Self::DecisionExpired => "An interrupted run was not decided in time and was ended.",
+            Self::PrintDisabled => {
+                "The last run was stopped: printing from flows is off. Turn on [batch] enabled in the daemon configuration."
+            }
             Self::Other => "The last run failed.",
         }
     }
@@ -1612,6 +1619,7 @@ mod tests {
             "print_count_unknown",
             "field_not_exportable",
             "decision_expired",
+            "print_disabled",
         ] {
             assert_ne!(RunProblem::from_code(code), RunProblem::Other, "{code}");
         }

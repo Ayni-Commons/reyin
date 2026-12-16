@@ -1,23 +1,30 @@
 // The iOS side of the Reyin native host. Rust calls `reyin_host_request` with a request number
 // and a small JSON text; this code answers once through `reyin_host_complete` (any thread).
 // It holds no Reyin state beyond the presentations it has on screen, keyed by Rust's request
-// number, and decides nothing about printing, storage or the queue.
+// number (and, in `Ble.swift`, the live radio sessions), and decides nothing about printing,
+// storage or the queue.
 import UIKit
 import UniformTypeIdentifiers
 
 @_silgen_name("reyin_host_complete")
 private func rustComplete(_ id: UInt64, _ status: Int32, _ json: UnsafePointer<UInt8>?, _ len: Int)
 
+@_silgen_name("reyin_host_notify")
+private func rustNotify(_ connection: UInt64, _ data: UnsafePointer<UInt8>?, _ len: Int)
+
+@_silgen_name("reyin_host_disconnected")
+private func rustLinkDown(_ connection: UInt64)
+
 /// The version of the bridge this code speaks. Rust asks for it at launch (`reyin_host_version`)
 /// and refuses a host that answers another number; nothing here checks it.
 private let bridgeVersion: UInt32 = 1
 
 // Status codes of an answer. Zero is success; the rest are fixed categories.
-private enum Status: Int32 {
+enum Status: Int32 {
     case ok = 0, timeout = 1, gone = 2, busy = 3, permission = 4, cancelled = 5, internalError = 6
 }
 
-private func finish(_ id: UInt64, _ status: Status, _ body: [String: Any] = [:]) {
+func finish(_ id: UInt64, _ status: Status, _ body: Any = [String: Any]()) {
     guard status == .ok,
           let data = try? JSONSerialization.data(withJSONObject: body) else {
         rustComplete(id, status.rawValue, nil, 0)
@@ -193,6 +200,24 @@ private final class Host {
     }
 }
 
+/// The Bluetooth side, over CoreBluetooth. Its radio is made at the first Bluetooth request.
+@MainActor
+private let bluetooth = BleHost(
+    makeRadio: { CoreBluetoothRadio() },
+    reply: finish,
+    notify: { token, data in
+        data.withUnsafeBytes { rustNotify(token, $0.bindMemory(to: UInt8.self).baseAddress, data.count) }
+    },
+    linkDown: rustLinkDown,
+    after: { delay, work in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated(work) }
+    })
+
+private let bluetoothOps: Set<String> = [
+    "scan", "connect", "discover", "subscribe", "unsubscribe", "mtu", "write", "read",
+    "high_priority", "disconnect",
+]
+
 @_cdecl("reyin_host_version")
 public func reyinHostVersion() -> UInt32 { bridgeVersion }
 
@@ -213,8 +238,12 @@ public func reyinHostRequest(_ host: UnsafeMutableRawPointer?, _ id: UInt64,
             case "pick_file": host.pickFile(id, types: body["types"] as? [String] ?? [])
             case "confirm": host.confirm(id, body)
             case "cancel":
-                if let target = (body["target"] as? NSNumber)?.uint64Value { host.cancel(target: target) }
+                if let target = (body["target"] as? NSNumber)?.uint64Value {
+                    host.cancel(target: target)
+                    bluetooth.cancel(target: target)
+                }
             case "open_url": host.openURL(id, body["url"] as? String ?? "")
+            case _ where bluetoothOps.contains(op): bluetooth.handle(id, body)
             default: finish(id, .internalError)
             }
         }

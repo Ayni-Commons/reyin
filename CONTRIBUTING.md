@@ -43,6 +43,15 @@ A security release has no such window. The fix, the advisory, the tag and the bi
 
 Each upcoming release has a pinned tracking issue with a checklist of what it should deliver, and a milestone that groups its issues and outside pull requests. The tracking issue is updated at each milestone and with a short note about every two weeks while one is open. Individual internal changes are not published as they happen; progress shows in those updates and in the releases.
 
+## Write for readers of the public repository
+
+Code comments, documentation, commit messages, pull request text and release notes are read by people who cannot see the maintainers' private planning notes. Do not put private planning references in them: letter-and-number codes for tasks, reviews, findings or risks (the kind that look like a prefix, a dash and a number), names of planning phases, numbers of private issues, or the names of private documents. The release export scans for some of these codes and stops when it finds one; a reviewer catches the rest.
+
+- **Allowed:** the published identifier `T142` and the limit name `AR-1` (both are explained in [KNOWN-ISSUES.md](KNOWN-ISSUES.md)); public issue and pull request numbers on this repository, written as a link; standard names such as RFC and RUSTSEC advisory numbers; names of requirements or constants that a public document defines.
+- **Say it in words instead.** Write what the code does or why, for example "a panic in the renderer fails only that label" in place of a code that points at a private note. If a reader needs more, link to a public guide in `docs/guides/` or describe the rule in one sentence.
+- **Code comments** explain the behaviour and the reason. A comment may keep a short note on how a check was reached, but not a private code or a quote from a private conversation.
+- **Commit and pull request titles** use the conventional form (`fix(crate): what changed`), in plain words.
+
 ## Licence of contributions
 
 Reyin's first-party code is dual licensed. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 licence, shall be dual licensed as MIT OR Apache-2.0, without any additional terms or conditions. This follows section 5 of the Apache License, Version 2.0.

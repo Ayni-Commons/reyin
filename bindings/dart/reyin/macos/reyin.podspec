@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'reyin'
-  s.version          = '0.1.0-alpha.2'
+  s.version          = '0.1.0-alpha.3'
   s.summary          = 'Reyin Flutter plugin'
   s.description      = 'The full Reyin printing API: USB/BLE/SPP/NSD host backends, renderer, templates, QR, IPP server and sync.'
   s.homepage         = 'https://github.com/Ayni-Commons/reyin'

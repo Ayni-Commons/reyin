@@ -320,6 +320,100 @@ mod tests {
         transport.close().await.unwrap();
     }
 
+    /// A printer on the scripted radio that advertises once every `every`.
+    fn slow_printer(every: Duration) -> MockDeviceSpec {
+        let mut spec = MockDeviceSpec::new("slow-1", gatt());
+        spec.advertised_services = vec![NORDIC];
+        spec.advertise_every = Some(every);
+        spec
+    }
+
+    /// Set up a printer that advertises every 3 s (and every 10 s), then print to it
+    /// twice. Each print starts on a platform that has forgotten the printer, as the desktop
+    /// app's fresh adapter per print and the phone's next scan do: the first connect misses it,
+    /// the transport looks for it and connects on its next advertisement.
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_advertiser_is_set_up_then_printed_to_twice() {
+        for every in [Duration::from_secs(3), Duration::from_secs(10)] {
+            let backend = MockBackend::new(vec![slow_printer(every)]);
+            let provider = BleProvider::with_backend(Arc::new(backend.clone()));
+            // A setup look shorter than the interval can miss it; one of 12 s cannot.
+            let found = provider.discover(Duration::from_secs(12)).await.unwrap();
+            assert_eq!(found.len(), 1, "every {every:?}");
+            for print in 1..=2 {
+                backend.forget_seen();
+                // Without the look-and-retry this is where the print failed.
+                assert!(matches!(
+                    backend.connect("slow-1").await.err(),
+                    Some(TransportError::Gone)
+                ));
+                let started = tokio::time::Instant::now();
+                let link = provider
+                    .open_ble(&found[0].address, &TransportTuning::default())
+                    .await
+                    .unwrap_or_else(|e| panic!("print {print} every {every:?}: {e}"));
+                assert!(
+                    started.elapsed() <= crate::core::CONNECT_TIMEOUT * 2 + crate::core::FIND_SCAN
+                );
+                link.write_all(b"label").await.unwrap();
+                link.close().await.unwrap();
+                let sent: Vec<u8> = backend
+                    .recorded_writes("slow-1")
+                    .iter()
+                    .flat_map(|w| w.data.clone())
+                    .collect();
+                assert_eq!(sent, b"label", "print {print} every {every:?}");
+            }
+        }
+    }
+
+    /// A printer the look does not hear (switched off) fails as gone, a retryable transport
+    /// error, after one look: never an internal error.
+    #[tokio::test(start_paused = true)]
+    async fn a_printer_that_never_answers_is_gone_not_internal() {
+        let backend = MockBackend::new(vec![slow_printer(Duration::from_secs(3))]);
+        let provider = BleProvider::with_backend(Arc::new(backend));
+        let address = DeviceAddress {
+            kind: TransportKind::Ble,
+            address: "ble:switched-off".into(),
+        };
+        let error = provider
+            .open_ble(&address, &TransportTuning::default())
+            .await
+            .err()
+            .unwrap();
+        let error = reyin_model::Error::from(error);
+        assert_eq!(error.code, reyin_model::ErrorCode::ETransportGone);
+        assert!(error.retryable);
+    }
+
+    /// A device that does not offer the service its profile expects is refused after the
+    /// connect and before any byte is written; the link is closed, and the error is
+    /// `Unsupported`, never an internal error.
+    #[tokio::test(start_paused = true)]
+    async fn a_device_without_the_profile_service_is_refused_before_writing() {
+        let backend = MockBackend::new(vec![slow_printer(Duration::from_secs(3))]);
+        let provider = BleProvider::with_backend(Arc::new(backend.clone()));
+        let found = provider.discover(Duration::from_secs(12)).await.unwrap();
+        let tuning = TransportTuning {
+            ble: Some(reyin_model::device::BleTuning {
+                service: Some(Uuid::from_u128(0x49535343fe7d4ae58fa99fafd205e455)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let error = provider
+            .open_ble(&found[0].address, &tuning)
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(error, TransportError::Unsupported), "{error:?}");
+        assert!(backend.recorded_writes("slow-1").is_empty());
+        assert!(!backend.is_connected("slow-1"), "the link is closed");
+        let error = reyin_model::Error::from(error);
+        assert_eq!(error.code, reyin_model::ErrorCode::EUnsupportedOption);
+    }
+
     #[tokio::test]
     async fn open_rejects_other_transport_kinds() {
         let backend = Arc::new(MockBackend::new(Vec::new()));

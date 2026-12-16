@@ -49,7 +49,8 @@ const EXEMPT: [&str; 2] = ["tests/no_raw_html.rs", "src/corpus_harness.rs"];
 /// it never rises, and a file that is not listed has none.
 const EVAL_BASELINE: &[(&str, usize)] = &[
     ("actions/mod.rs", 1),
-    ("canvas.rs", 3),
+    // 2: `run_script` (scripts built from numbers and fixed ids) and `canvas_dom` (fixed scripts).
+    ("canvas.rs", 2),
     ("file_bar.rs", 1),
     ("layout.rs", 2),
     // 6: the Inspector section reveal scrolls and focuses a fold body whose id

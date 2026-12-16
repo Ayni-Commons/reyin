@@ -442,6 +442,7 @@ impl Hub {
             stored
                 .record
                 .verify(&hub.config.root_ed25519, &stored.signature)?;
+            crypto::warn_if_weak_device_key(&stored.record);
             roster.insert(stored.record.device, stored);
         }
         *hub.roster.write().expect("roster lock") = roster;
@@ -1713,6 +1714,7 @@ impl Hub {
             ));
         }
         record.verify(&self.config.root_ed25519, &sig)?;
+        crypto::check_device_key(&record.ed25519)?;
         self.store
             .lock()
             .expect("store lock")
@@ -1837,6 +1839,7 @@ impl Hub {
             ));
         }
         record.verify(&self.config.root_ed25519, &sig)?;
+        crypto::check_device_key(&record.ed25519)?;
         if self
             .roster
             .read()
@@ -2540,6 +2543,38 @@ mod tests {
         ] {
             assert!(fixture.hub.handle(&host_session, frame).is_err());
         }
+    }
+
+    #[test]
+    fn roster_put_and_join_sealed_refuse_a_small_order_device_key() {
+        let fixture = fixture();
+        let weak = crate::crypto::IDENTITY;
+        let record = DeviceRecord {
+            workspace: fixture.workspace,
+            device: DeviceId::random(),
+            ed25519: weak,
+            x25519: DeviceKeys::random().x25519_public(),
+            role: Role::Member,
+            added_at: 1_730_000_000,
+        };
+        let (record, sig) = Hub::signed_record(&fixture.root, fixture.workspace, record).unwrap();
+        let admin = session(&fixture, &fixture.admin, &fixture.admin_record);
+        let refused = fixture.hub.handle(
+            &admin,
+            Frame::RosterPut {
+                record: record.clone(),
+                sig,
+            },
+        );
+        assert!(matches!(refused, Err(SyncError::Auth(m)) if m.contains("weak")));
+        let sealed = Frame::JoinSealed {
+            device: record.device,
+            sealed: Vec::new(),
+            record,
+            sig,
+        };
+        let refused = fixture.hub.handle(&admin, sealed);
+        assert!(matches!(refused, Err(SyncError::Auth(m)) if m.contains("weak")));
     }
 
     #[test]

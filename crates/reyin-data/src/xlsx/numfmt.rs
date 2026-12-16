@@ -83,6 +83,9 @@ fn sections(code: &str) -> Vec<(String, bool)> {
                 if matches!(l.as_str(), "h" | "hh" | "m" | "mm" | "s" | "ss") {
                     elapsed = true;
                     if let Some(k) = l.chars().next() {
+                        // The bracket is its own token (ECMA-376 18.8.31): a space keeps its
+                        // letter from joining the text before it into an `AM/PM` marker (F-5).
+                        cur.push(' ');
                         cur.push(k);
                     }
                 }
@@ -298,6 +301,15 @@ mod tests {
             ("h:mm;\"n/a\"", Time),
             ("h:mm;;;@", Time),
             ("yyyy-mm-dd;;", Date),
+            // Fuzz F-2: an empty first section does not hide a temporal later one (the reference
+            // in `fuzz_xlsx_numfmt` once stopped at the first `;`).
+            (";y", Date),
+            (";\ny", Date),
+            // Fuzz F-5: the letter of `[m]` is a token of its own, so `AM/P` and `[m` are not an
+            // `AM/PM` marker (the bracket is unclosed here, as the fuzz input had it).
+            ("Am/P[m", Date),
+            ("Am/P[m]", Date),
+            ("h:mm AM/PM", Time),
             ("[Red]0.00;[Blue]-0.00;0;@", Plain),
             ("0.00;[Red]\\(0.00\\)", Plain),
             ("@;@", Text),

@@ -40,8 +40,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Reyin</string>
-  <key>CFBundleDisplayName</key><string>Reyin</string>
+  <key>CFBundleName</key><string>reyin</string>
+  <key>CFBundleDisplayName</key><string>reyin</string>
   <key>CFBundleExecutable</key><string>Reyin</string>
   <key>CFBundleIconFile</key><string>Reyin</string>
   <key>CFBundleIdentifier</key><string>local.reyin.editor.dev</string>

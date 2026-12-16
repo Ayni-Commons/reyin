@@ -32,6 +32,8 @@ mod app_toolbar;
 mod canvas;
 #[cfg(not(feature = "desktop"))]
 mod capture;
+#[cfg(feature = "desktop")]
+mod close_guard;
 mod context_menu;
 mod file_bar;
 mod fit;
@@ -39,6 +41,9 @@ mod fit;
 pub mod host;
 mod i18n;
 pub mod page;
+mod safe_area;
+#[cfg(not(feature = "desktop"))]
+mod template_url;
 // The screens are native-only, except the print queue list (`screens::queue`), which the
 // web build draws through the same `QueueApi` and view model as the desktop.
 mod screens;
@@ -60,6 +65,8 @@ mod layout;
 mod library;
 mod library_panel;
 mod menu_bar;
+#[cfg(kind_mobile)]
+mod mobile_ble;
 mod mobile_menu;
 #[cfg(kind_mobile)]
 pub mod mobile_native;
@@ -69,6 +76,7 @@ mod mobile_net;
 mod native_menu;
 mod palette;
 mod panel_dock;
+mod panel_resize;
 mod paper_picker;
 mod preview;
 mod print;
@@ -81,6 +89,7 @@ pub fn launch_web() {
     let search = web_sys::window()
         .and_then(|window| window.location().search().ok())
         .unwrap_or_default();
+    template_url::init(&search);
     if capture::init(&search).is_some() {
         // A capture page keeps its queue in memory and takes no lock.
         print::web_queue::launch_without_queue_lock();
@@ -113,10 +122,11 @@ pub(crate) const fn capture_theme() -> Option<ui::tokens::ThemeChoice> {
     None
 }
 
-/// Whether a capture page opens a demo label, which starts on the Design screen.
+/// Whether the page opens a label from its address (a capture demo or `template=`), which starts
+/// on the Design screen.
 #[cfg(not(feature = "desktop"))]
 fn opens_capture_demo() -> bool {
-    capture::demo::opens_demo()
+    capture::demo::opens_demo() || template_url::opens_template()
 }
 
 /// Whether a capture page opens a demo label; the desktop build has no capture mode.
@@ -162,6 +172,8 @@ pub use print::PrintPanel;
 mod web_print;
 #[cfg(not(feature = "desktop"))]
 pub use web_print::WebPrintPanel;
+#[cfg(feature = "desktop")]
+mod network_printer;
 mod print_tab;
 pub mod printer_picker;
 pub mod printer_setup;
@@ -203,7 +215,7 @@ fn sample_document() -> LabelDocument {
             "type": "text",
             "id": "greeting",
             "text": "Hello, {{name}}",
-            "frame": {"x": 1000, "y": 1000, "w": 30000, "h": 5000}
+            "frame": {"x": 3000, "y": 3000, "w": 30000, "h": 5000}
         }))
         .expect("text element parses"),
     ];
@@ -277,6 +289,24 @@ pub(crate) fn capabilities() -> reyin_editor_core::screens::Capabilities {
     #[cfg(not(feature = "native-api"))]
     {
         reyin_editor_core::screens::Capabilities::web()
+    }
+}
+
+/// The Print screen's "Batch print from data" link: it opens Batch where the host
+/// can run it, and is absent otherwise.
+fn batch_link(tab: Signal<Tab>) -> Option<EventHandler<()>> {
+    #[cfg(feature = "native-api")]
+    {
+        let mut tab = tab;
+        capabilities()
+            .batch
+            .is_ready()
+            .then(|| EventHandler::new(move |()| tab.set(Tab::Batch)))
+    }
+    #[cfg(not(feature = "native-api"))]
+    {
+        let _ = tab;
+        None
     }
 }
 
@@ -464,8 +494,10 @@ pub(crate) fn test_label_document(width_um: i32, length_um: i32) -> LabelDocumen
     d
 }
 
-/// The editor with the label resized to `width_mm` x `length_mm` (keeps the
-/// elements; the undo history starts over).
+/// Test helper: the editor with the label resized to `width_mm` x `length_mm`
+/// (keeps the elements; the undo history starts over). An open label is resized
+/// in place (`resize_label`) and keeps its history.
+#[cfg(test)]
 pub(crate) fn resized(editor: &Editor, width_mm: f64, length_mm: f64) -> Option<Editor> {
     // Label properties and printer presets share the resize helper.
     crate::inspector::label::label_size_edit(editor, width_mm, Some(length_mm))
@@ -480,20 +512,19 @@ fn apply_label_size(
     width: f64,
     length: Option<f64>,
 ) {
-    let next = {
-        let ed = editor.read();
-        crate::inspector::label::label_size_edit(&ed, width, length)
-    };
-    match next {
-        Some(next) => {
-            editor.set(next);
-            selected.set(None);
-            note.set(String::new());
-            if REMEMBER_LABEL() {
-                remember_label(&editor.read());
-            }
+    // One undoable step: a size change keeps the undo history.
+    let resized = crate::inspector::label::resize_label_report(&mut editor.write(), width, length);
+    if let Some(pulled) = resized {
+        if let Some(message) = pulled.message() {
+            ui::toast::push(ui::toast::ToastKind::Info, message);
         }
-        None => note.set(size_refusal(length.is_none())),
+        selected.set(None);
+        note.set(String::new());
+        if REMEMBER_LABEL() {
+            remember_label(&editor.read());
+        }
+    } else {
+        note.set(size_refusal(length.is_none()));
     }
 }
 
@@ -629,6 +660,12 @@ fn initial_editor() -> Editor {
     if let Some(demo) = capture::demo::start_editor() {
         return demo;
     }
+    // A `template=` address opens that built-in template the same way: a start-up choice that
+    // adds nothing to the library or the recent files.
+    #[cfg(not(feature = "desktop"))]
+    if let Some(template) = template_url::start_editor() {
+        return template;
+    }
     let base = Editor::new(sample_document());
     match remembered_label() {
         Some((width, length, dpi)) => {
@@ -742,15 +779,29 @@ pub(crate) fn resolve_at(
     editor: &Editor,
     printer_dpi: Option<u16>,
 ) -> Result<reyin_render::ResolvedLabel, String> {
-    let mut resolved = editor
-        .resolve(&reyin_editor_core::DataRecord::new())
-        .map_err(|e| e.to_string())?
-        .document;
-    resolved.media.dpi = reyin_model::media::DpiChoice::Fixed(reyin_editor_core::effective_dpi(
-        resolved.media.dpi,
-        printer_dpi,
-    ));
-    Ok(resolved)
+    Ok(resolve_copies_at(editor, printer_dpi, 1)?.remove(0))
+}
+
+/// The labels of `copies` printed copies, each with its resolution written in. A Counter
+/// advances once per copy (0001, 0002, ...), as it does for every other print path.
+pub(crate) fn resolve_copies_at(
+    editor: &Editor,
+    printer_dpi: Option<u16>,
+    copies: u32,
+) -> Result<Vec<reyin_render::ResolvedLabel>, String> {
+    let (mut labels, _) = editor
+        .resolve_copies(&reyin_editor_core::DataRecord::new(), copies)
+        .map_err(|e| e.to_string())?;
+    Ok(labels
+        .drain(..)
+        .map(|label| {
+            let mut resolved = label.document;
+            resolved.media.dpi = reyin_model::media::DpiChoice::Fixed(
+                reyin_editor_core::effective_dpi(resolved.media.dpi, printer_dpi),
+            );
+            resolved
+        })
+        .collect())
 }
 
 /// The top-level editor application: a Design screen and a Print screen.
@@ -842,14 +893,25 @@ pub fn App() -> Element {
     let toolbar_zoom = 1.0;
     use_effect(move || *menu_bar::DESIGN_OPEN.write() = tab() == Tab::Design);
     title::use_window_title(editor);
+    #[cfg(feature = "desktop")]
+    close_guard::use_close_guard(editor);
     // System menu (desktop): events arrive outside the page, so they are handed over
     // through a signal and run here, inside the app.
     #[cfg(feature = "desktop")]
     {
         let mut incoming = use_signal(Vec::<menu_bar::Cmd>::new);
+        let mut quit_asked = use_signal(|| false);
         dioxus::desktop::use_muda_event_handler(move |event| {
-            if let Some(cmd) = native_menu::cmd_for(event.id().as_ref()) {
+            if event.id().as_ref() == close_guard::QUIT_ID {
+                quit_asked.set(true);
+            } else if let Some(cmd) = native_menu::cmd_for(event.id().as_ref()) {
                 incoming.write().push(cmd);
+            }
+        });
+        use_effect(move || {
+            if quit_asked() {
+                quit_asked.set(false);
+                close_guard::request_quit(editor);
             }
         });
         use_effect(move || {
@@ -926,7 +988,7 @@ pub fn App() -> Element {
             // and the system's spelling check read it. The browser sets it on the document.
             lang: if cfg!(kind_mobile) { Some(i18n::LANGUAGE().key()) } else { None },
             "data-layout": layout_mode().as_str(),
-            style: "--toolbar-zoom:{toolbar_zoom}; --ui-scale:{f64::from(scale) / 100.0}; zoom:{f64::from(scale) / 100.0}",
+            style: "--toolbar-zoom:{toolbar_zoom}; {panel_resize::style()}; --ui-scale:{f64::from(scale) / 100.0}; zoom:{f64::from(scale) / 100.0}",
             tabindex: "0",
             autofocus: true,
             onfocusin: move |_| canvas::flush_text_edit(),
@@ -1048,6 +1110,7 @@ pub fn App() -> Element {
                             library,
                             on_edit_design: move |_| tab.set(Tab::Design),
                             on_done: move |_| tab.set(Tab::Design),
+                            on_batch: batch_link(tab),
                         }
                     }
                 }
@@ -1293,8 +1356,9 @@ fn DesignTab(
     let bar_room = toolbar_layout::room(
         layout::effective_width_now(),
         layout_mode().rail_docked(),
-        layout_mode().rail_docked() && shell::dock_occupied(Location::Left),
-        right_column,
+        (layout_mode().rail_docked() && shell::left_zone_open())
+            .then(|| panel_resize::shown_width(panel_resize::Side::Left)),
+        right_column.then(|| panel_resize::shown_width(panel_resize::Side::Right)),
         u8::from(!cfg!(feature = "desktop") && !layout::full_header_now())
             + u8::from(!layout_mode().rail_docked()),
     );
@@ -1469,6 +1533,8 @@ fn DesignTab(
             }
             // The right dock shares the remaining width when it is open.
             if right_column {
+                // In the grid, not in the canvas box (which clips): see `.panel-resizer.right`.
+                panel_resize::Separator { side: panel_resize::Side::Right }
                 shell::DockSlot { location: Location::Right, editor, selected, draft, view }
             }
             if has_bottom {
@@ -1509,6 +1575,15 @@ pub(crate) fn LabelSettings(
         )
     };
     let continuous = length_mm.is_none();
+    // The tip names "Calibrate for this roll" when the chosen printer offers it.
+    // Desktop only: the browser build has no calibration action.
+    #[cfg(feature = "desktop")]
+    let calibrate_button = try_consume_context::<PrinterChoice>().is_some_and(|choice| {
+        let kind = editor.read().document().media.kind;
+        print::calibrate::tracking_for(&choice.0.read(), kind).is_some()
+    });
+    #[cfg(not(feature = "desktop"))]
+    let calibrate_button = false;
     let current_key = size_key(w_mm, length_mm);
     // The fixed length the label had before it was made continuous (this session).
     // It belongs to one document: another label must not inherit it.
@@ -1559,13 +1634,18 @@ pub(crate) fn LabelSettings(
             }
             fieldset { class: "label-settings-section",
                 legend { "Size" }
-                inspector::fields::SegmentedField {
+                inspector::fields::RadioField {
                     id: "label-stock-kind",
                     label: "Stock",
                     value: if continuous { "continuous" } else { "fixed" },
                     options: vec![
-                        ("fixed".to_string(), "Separate labels".to_string()),
-                        ("continuous".to_string(), "Continuous roll".to_string()),
+                        // Plain words for what the printer tracks: a gap-sensing printer that
+                        // is not calibrated for the roll stops after one label.
+                        (
+                            "fixed".to_string(),
+                            "Separate labels — gap or black mark between them".to_string(),
+                        ),
+                        ("continuous".to_string(), "Continuous roll — no gap".to_string()),
                     ],
                     on_select: move |value: String| {
                         let to_continuous = value == "continuous";
@@ -1577,14 +1657,21 @@ pub(crate) fn LabelSettings(
                             None
                         } else {
                             // Back to the length it had; a label that was always
-                            // continuous starts square.
+                            // continuous gets a common length, not a square.
                             let remembered = last_fixed()
                                 .filter(|(id, _)| *id == document_id)
                                 .map(|(_, length)| length);
-                            Some(remembered.unwrap_or(w_mm).clamp(5.0, 1000.0))
+                            Some(inspector::label::separate_length(remembered))
                         };
                         apply_label_size(editor, selected, note, w_mm, length);
                     },
+                }
+                if !continuous {
+                    // A native disclosure: keyboard and screen-reader friendly, never hover-only.
+                    details { id: "label-stock-help", class: "field-hint",
+                        summary { "Printer stops after the first label?" }
+                        p { {inspector::label::calibrate_advice(calibrate_button)} }
+                    }
                 }
                 div { key: "{size_row_key}", class: "label-size-row",
                     ui::field::TextField {
@@ -1636,10 +1723,14 @@ pub(crate) fn LabelSettings(
                             "{text}"
                         }
                     }
+                    // The chips are shortcuts: this says the size is none of them.
+                    if current_key == inspector::label::CUSTOM_SIZE {
+                        span { id: "label-size-custom", class: "chip on custom", "{inspector::label::CUSTOM_SIZE_TEXT}" }
+                    }
                 }
                 p { class: "field-hint",
                     if continuous { "The label ends just after the last item (10 to 300 mm long). " }
-                    "A size change starts the undo history over."
+                    "A size change can be undone."
                 }
             }
             if !note().is_empty() {

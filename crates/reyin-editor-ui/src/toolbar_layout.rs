@@ -139,8 +139,24 @@ impl Item {
 
     /// The order in which items leave the bar for the More menu: lowest first.
     /// Zoom and Panels never move (below the docked-rail width the zoom is
-    /// already a menu of its own).
-    fn collapse_rank(self) -> Option<u8> {
+    /// already a menu of its own). On a `narrow` bar (a phone, or a foldable
+    /// closed) the rarely used view tools and 1:1 leave first, and Undo and
+    /// Redo stay.
+    fn collapse_rank(self, narrow: bool) -> Option<u8> {
+        if narrow {
+            return match self {
+                Item::ViewRulers => Some(0),
+                Item::ViewGuides => Some(1),
+                Item::ViewGrid => Some(2),
+                Item::ViewSnap => Some(3),
+                Item::ZoomActual => Some(4),
+                Item::Batch => Some(5),
+                Item::PrintTarget => Some(6),
+                Item::SaveTemplate => Some(7),
+                Item::Save => Some(8),
+                Item::UndoRedo | Item::Zoom | Item::Panels => None,
+            };
+        }
         match self {
             Item::Batch => Some(0),
             Item::PrintTarget => Some(1),
@@ -252,6 +268,8 @@ impl ToolbarConfig {
             .filter(|i| batch_ready || *i != Item::Batch)
             .collect();
         let full = core_width(self.compact);
+        // Not even the core controls fit on one row: a narrow bar.
+        let narrow = room < CORE_WIDTH - CAPTION_WIDTH;
         let needed = full + items.iter().map(width).sum::<f64>();
         let short_caption = self.compact || needed > room;
         let core = if short_caption {
@@ -269,7 +287,7 @@ impl ToolbarConfig {
             let Some(at) = shown
                 .iter()
                 .enumerate()
-                .filter_map(|(at, i)| i.collapse_rank().map(|rank| (rank, at)))
+                .filter_map(|(at, i)| i.collapse_rank(narrow).map(|rank| (rank, at)))
                 .min()
                 .map(|(_, at)| at)
             else {
@@ -284,18 +302,21 @@ impl ToolbarConfig {
             more,
             short_caption,
             fits,
+            narrow,
         }
     }
 }
 
 impl Fit {
     /// The bar's classes: `short-caption` hides the label caption, and
-    /// `may-wrap` lets the bar wrap when even the fixed controls do not fit.
+    /// `may-wrap` lets the bar wrap when even the fixed controls do not fit,
+    /// and `narrow-bar` (then) shows the paper as its colour alone.
     pub(crate) fn bar_class(&self) -> &'static str {
-        match (self.short_caption, self.fits) {
-            (false, true) => "canvas-toolbar design-toolbar",
-            (true, true) => "canvas-toolbar design-toolbar short-caption",
-            (_, false) => "canvas-toolbar design-toolbar short-caption may-wrap",
+        match (self.short_caption, self.fits, self.narrow) {
+            (false, true, _) => "canvas-toolbar design-toolbar",
+            (true, true, _) => "canvas-toolbar design-toolbar short-caption",
+            (_, false, false) => "canvas-toolbar design-toolbar short-caption may-wrap",
+            (_, false, true) => "canvas-toolbar design-toolbar short-caption may-wrap narrow-bar",
         }
     }
 }
@@ -313,6 +334,8 @@ pub(crate) struct Fit {
     /// Panels do not fit (a very narrow window), the bar may wrap rather than
     /// cut Print off.
     pub(crate) fits: bool,
+    /// The bar has less room than the core controls need on one row.
+    pub(crate) narrow: bool,
 }
 
 /// The zoom as its own small menu (below the docked-rail width) and its gap.
@@ -386,8 +409,8 @@ pub(crate) fn reset() {
 pub(crate) fn room(
     effective_width: f64,
     rail: bool,
-    left_dock: bool,
-    right_dock: bool,
+    left_panel: Option<u32>,
+    right_panel: Option<u32>,
     leading_buttons: u8,
 ) -> f64 {
     if cfg!(feature = "desktop") {
@@ -397,11 +420,9 @@ pub(crate) fn room(
     if rail {
         room -= RAIL_WIDTH;
     }
-    if left_dock {
-        room -= LEFT_DOCK_WIDTH;
-    }
-    if right_dock {
-        room -= RIGHT_DOCK_WIDTH;
+    // A side panel takes the width the person gave it, and the gap beside it.
+    for width in [left_panel, right_panel].into_iter().flatten() {
+        room -= f64::from(width) + PANEL_GAP;
     }
     room -= f64::from(leading_buttons) * MENU_BUTTON_WIDTH;
     room
@@ -409,11 +430,12 @@ pub(crate) fn room(
 
 /// What the columns beside the toolbar take, with the gaps between them, as
 /// measured on the web build: the page edges, the rail (24 px in, 92 px wide)
-/// and the two side docks (`workspace.css`: 240 px left, 340 px right).
+/// and the gap beside each side panel. The panels are as wide as the person set
+/// them (`panel_resize`, 240 px left and 340 px right by default), and the left
+/// one holds the dock and every open flyout, Variables included.
 const EDGES: f64 = 50.0;
 const RAIL_WIDTH: f64 = 104.0;
-const LEFT_DOCK_WIDTH: f64 = 252.0;
-const RIGHT_DOCK_WIDTH: f64 = 352.0;
+const PANEL_GAP: f64 = 12.0;
 /// Each text button the bar can start with: the web Menu button below the
 /// full-header width, and Tools when the rail is not docked.
 const MENU_BUTTON_WIDTH: f64 = 74.0;
@@ -489,11 +511,7 @@ mod tests {
         assert!(fit.more.contains(&Item::Batch) && !fit.shown.contains(&Item::Batch));
         let fit = all.split(100.0);
         assert!(!fit.fits);
-        assert!(
-            fit.bar_class().ends_with(" may-wrap"),
-            "{}",
-            fit.bar_class()
-        );
+        assert!(fit.bar_class().contains(" may-wrap"), "{}", fit.bar_class());
         assert!(!all.split(5000.0).bar_class().contains("may-wrap"));
         // A zoom menu takes less room; Batch takes none where it is not ready.
         let tight = all.split_for(1200.0, false, true);
@@ -503,8 +521,9 @@ mod tests {
             "{roomier:?} {tight:?}"
         );
         assert!(!roomier.shown.contains(&Item::Batch) && !roomier.more.contains(&Item::Batch));
-        assert_eq!(fit.shown, [Item::Zoom, Item::Panels]);
-        assert_eq!(fit.more.len(), 10);
+        // On a narrow bar Undo and Redo stay with Zoom and Panels.
+        assert_eq!(fit.shown, [Item::Zoom, Item::Panels, Item::UndoRedo]);
+        assert_eq!(fit.more.len(), 9);
         // The More menu keeps the bar's order.
         assert_eq!(fit.more[0], Item::ViewSnap);
         // Compact mode needs less room.
@@ -523,22 +542,47 @@ mod tests {
         let defaults = ToolbarConfig::default();
         // Measured on the web build at 1440 x 940: the bar is 934 px wide with
         // the rail and the right dock open, and 1286 px with the dock closed.
-        let docked = room(1440.0, true, false, true, 0);
+        let docked = room(1440.0, true, None, Some(340), 0);
         assert!((docked - 934.0).abs() < 1.0, "{docked}");
-        assert!((room(1440.0, true, false, false, 0) - 1286.0).abs() < 1.0);
+        assert!((room(1440.0, true, None, None, 0) - 1286.0).abs() < 1.0);
         // With the dock open the bar fits by dropping the caption and moving
         // Rulers and Guides into More; with it closed nothing moves.
         let fit = defaults.split(docked);
         assert!(fit.short_caption && fit.fits, "{fit:?}");
         assert_eq!(fit.more, [Item::ViewGuides, Item::ViewRulers]);
-        let fit = defaults.split(room(1440.0, true, false, false, 0));
+        let fit = defaults.split(room(1440.0, true, None, None, 0));
         assert!(!fit.short_caption && fit.more.is_empty(), "{fit:?}");
         // At 1000 px the web bar also starts with the Menu button (measured
         // 846 px wide with it): Print still fits.
-        let narrow = room(1000.0, true, false, false, 1);
+        let narrow = room(1000.0, true, None, None, 1);
         assert!(narrow <= 846.0 - 66.0, "{narrow}");
         let fit = defaults.split(narrow);
         assert!(fit.more.len() >= 4, "{fit:?}");
+    }
+
+    #[test]
+    fn an_open_side_panel_takes_its_own_width_from_the_bar() {
+        if cfg!(feature = "desktop") {
+            return;
+        }
+        let none = room(1280.0, true, None, None, 0);
+        // The Variables panel in the left zone is as wide as the person set it.
+        assert_eq!(none - room(1280.0, true, Some(240), None, 0), 252.0);
+        assert_eq!(none - room(1280.0, true, Some(360), None, 0), 372.0);
+        // With the panel open at 1280 the bar gets 874 px, and the one row that
+        // holds Print is what the fit keeps: the core controls, Zoom and Panels.
+        let open = room(1280.0, true, Some(240), None, 0);
+        assert!((open - 874.0).abs() < 1.0, "{open}");
+        let fit = ToolbarConfig::default().split_for(open, false, true);
+        assert!(fit.fits && fit.shown.contains(&Item::Panels), "{fit:?}");
+        // Both panels open at 1440 leave less than one row needs: the bar wraps
+        // rather than cutting Print off.
+        let both = room(1440.0, true, Some(240), Some(340), 0);
+        let fit = ToolbarConfig::default().split_for(both, false, true);
+        assert!(
+            !fit.fits && fit.bar_class().ends_with(" may-wrap"),
+            "{fit:?}"
+        );
     }
 
     #[test]
@@ -567,5 +611,69 @@ mod tests {
         let mut dom = VirtualDom::new(reset_app);
         dom.rebuild_in_place();
         assert_eq!(crate::storage::read_setting(SETTING), None);
+    }
+
+    #[test]
+    fn a_narrow_bar_moves_the_rarely_used_items_first_and_keeps_undo() {
+        let all = Item::ALL
+            .into_iter()
+            .fold(ToolbarConfig::default(), |c, i| c.with(i, true));
+        let narrow_order = [
+            Item::ViewRulers,
+            Item::ViewGuides,
+            Item::ViewGrid,
+            Item::ViewSnap,
+            Item::ZoomActual,
+            Item::Batch,
+            Item::PrintTarget,
+            Item::SaveTemplate,
+            Item::Save,
+        ];
+        let ranks: Vec<_> = narrow_order
+            .iter()
+            .map(|i| i.collapse_rank(true).expect("movable"))
+            .collect();
+        assert!(ranks.windows(2).all(|w| w[0] < w[1]), "{ranks:?}");
+        for pinned in [Item::UndoRedo, Item::Zoom, Item::Panels] {
+            assert_eq!(pinned.collapse_rank(true), None, "{pinned:?}");
+        }
+        // 375 px wide, the foldable closed: every item but the pinned ones is
+        // in More, the paper is a colour alone, and the bar may wrap.
+        let fit = all.split_for(room(375.0, false, None, None, 2), true, true);
+        assert!(fit.narrow && fit.shown == [Item::Zoom, Item::Panels, Item::UndoRedo]);
+        assert!(
+            fit.bar_class().ends_with(" narrow-bar"),
+            "{}",
+            fit.bar_class()
+        );
+        // The default bar (no Undo) keeps Zoom and Panels, and the view tools
+        // and 1:1 are all in More.
+        let fit = ToolbarConfig::default().split_for(room(375.0, false, None, None, 2), true, true);
+        assert_eq!(fit.shown, [Item::Zoom, Item::Panels]);
+        assert_eq!(
+            fit.more,
+            [
+                Item::ViewSnap,
+                Item::ViewGrid,
+                Item::ViewGuides,
+                Item::ViewRulers,
+                Item::ZoomActual
+            ]
+        );
+    }
+
+    #[test]
+    fn the_priorities_at_wide_widths_do_not_change() {
+        let all = Item::ALL
+            .into_iter()
+            .fold(ToolbarConfig::default(), |c, i| c.with(i, true));
+        // At a width where the core controls fit, Undo still leaves after Save
+        // and before the view tools, as before.
+        let fit = all.split(900.0);
+        assert!(!fit.narrow && fit.fits, "{fit:?}");
+        assert!(!fit.shown.contains(&Item::Save));
+        assert!(fit.more.contains(&Item::Save));
+        assert!(Item::UndoRedo.collapse_rank(false) < Item::ViewRulers.collapse_rank(false));
+        assert!(!fit.bar_class().contains("narrow-bar"));
     }
 }

@@ -188,3 +188,58 @@ fn unknown_job_and_printer_tokens_do_not_dereference_caller_addresses() {
     );
     assert_eq!(reyin_printer_free(std::ptr::null_mut()), 14);
 }
+
+/// Submit `vector_2x1in.pdf` to the simulator through a manager built from
+/// `config`; returns the submit status and, on success, the waited job state.
+fn submit_pdf(config: serde_json::Value) -> (i32, Option<serde_json::Value>) {
+    let config = CString::new(config.to_string()).unwrap();
+    let mut manager = std::ptr::null_mut();
+    // SAFETY: test-owned immutable inputs and aligned writable output slots; every
+    // token is freed before return.
+    unsafe {
+        assert_eq!(reyin_manager_new(config.as_ptr(), &mut manager), 0);
+        let mut json = std::ptr::null_mut();
+        assert_eq!(reyin_manager_discover_sync(manager, 100, &mut json), 0);
+        let id = CString::new(take_json(json)[0]["id"].as_str().unwrap()).unwrap();
+        let mut printer = std::ptr::null_mut();
+        assert_eq!(reyin_manager_printer(manager, id.as_ptr(), &mut printer), 0);
+        let data = reyin_fixtures::input("vector_2x1in.pdf");
+        let descriptor = cr#"{"format":"pdf"}"#;
+        let options = cr#"{"mediaSize":{"width":51000,"length":25000}}"#;
+        let mut job = std::ptr::null_mut();
+        let status = reyin_printer_submit_sync(
+            printer,
+            descriptor.as_ptr(),
+            data.as_ptr(),
+            data.len(),
+            options.as_ptr(),
+            &mut job,
+        );
+        let info = (status == 0).then(|| {
+            assert_eq!(reyin_job_wait_sync(job, &mut json), 0);
+            assert_eq!(reyin_job_free(job), 0);
+            take_json(json)
+        });
+        if status != 0 {
+            let error = CStr::from_ptr(reyin_last_error_json()).to_string_lossy();
+            assert!(error.contains("PDF input is off"), "{error}");
+        }
+        assert_eq!(reyin_printer_free(printer), 0);
+        assert_eq!(reyin_manager_free(manager), 0);
+        (status, info)
+    }
+}
+
+/// PDF input is off unless the config sets `pdf_input`; then the PDF renders.
+#[test]
+fn pdf_input_is_off_by_default_and_renders_when_turned_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = serde_json::json!({"data_dir": dir.path(), "mode": "simulator"});
+    let (status, _) = submit_pdf(base.clone());
+    assert_eq!(status, 13, "E_UNSUPPORTED_FORMAT");
+    let dir = tempfile::tempdir().unwrap();
+    let on = serde_json::json!({"data_dir": dir.path(), "mode": "simulator", "pdf_input": true});
+    let (status, info) = submit_pdf(on);
+    assert_eq!(status, 0);
+    assert_eq!(info.unwrap()["state"], "completed");
+}

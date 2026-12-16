@@ -32,6 +32,21 @@ const HANDLE_SCREEN_PX: f64 = 8.0;
 const ROTATION_HANDLE_SCREEN_PX: f64 = 16.0;
 /// The rotation handle sits 24 px above the selection's top edge.
 const ROTATION_GAP_SCREEN_PX: f64 = 24.0;
+/// Where the rotation handle's top edge sits, relative to the element's own top (layer pixels).
+/// Normally it is [`ROTATION_GAP_SCREEN_PX`] above the element; an element so near the top of the
+/// label that the handle would sit under the ruler or off the label puts it the same distance
+/// below instead, where it does not cover the text (MO-5L, L5).
+fn rotation_handle_top(frame_y: f64, frame_h: f64, page_h: f64, zoom: f64) -> f64 {
+    let half = ROTATION_HANDLE_SCREEN_PX / 2.0;
+    let need = (ROTATION_GAP_SCREEN_PX + half) / zoom;
+    let room_below = page_h - (frame_y + frame_h);
+    if frame_y < need && room_below >= need {
+        frame_h + (ROTATION_GAP_SCREEN_PX - half) / zoom
+    } else {
+        -(ROTATION_GAP_SCREEN_PX + half) / zoom
+    }
+}
+
 /// How far an element may be moved before a press counts as a drag.
 const DRAG_START_PX: f64 = 2.0;
 
@@ -89,10 +104,14 @@ pub(crate) fn flush_text_edit() {
 pub(crate) static TEXT_EDIT: GlobalSignal<Option<String>> = Signal::global(|| None);
 
 /// What a double-click on a canvas element does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum DoubleClick {
     /// A text element: type into it in place.
     EditText(usize),
+    /// A text element that prints a variable: the words that matter are the
+    /// variable's value, so open it in the Variables panel instead of showing
+    /// the `{{...}}` template to the person.
+    EditValue { index: usize, key: String },
     /// Any other element: open the Inspector at its content section, or at its
     /// top when the kind has no editable content.
     ShowContent {
@@ -101,19 +120,41 @@ pub(crate) enum DoubleClick {
     },
 }
 
-/// The action of a double-click on the element at `index`. Text types in place
-/// unless the layer is locked (locked is read-only, so it opens the Inspector
+/// The action of a double-click on the element at `index`. `shown` are the
+/// declared variables a text prints. Text types in place (or, when it prints a
+/// variable, opens that variable's value) unless the layer is locked (locked is read-only, so it opens the Inspector
 /// instead); every other kind opens the Inspector, at its content section when
 /// it has one and at its top otherwise (a group, a picture, a 2D code or raw
 /// printer commands).
-pub(crate) fn double_click_action(index: usize, element: &LabelElement) -> Option<DoubleClick> {
+pub(crate) fn double_click_action(
+    index: usize,
+    element: &LabelElement,
+    shown: &[String],
+) -> Option<DoubleClick> {
     match element {
-        LabelElement::Text(t) if !t.common.locked => Some(DoubleClick::EditText(index)),
+        LabelElement::Text(t) if !t.common.locked => Some(match shown.first() {
+            Some(key) => DoubleClick::EditValue {
+                index,
+                key: key.clone(),
+            },
+            None => DoubleClick::EditText(index),
+        }),
         other => Some(DoubleClick::ShowContent {
             index,
             fold: crate::inspector::content_fold(other),
         }),
     }
+}
+
+/// The double-click action for the element at `index` of `editor`'s label, with the
+/// variables its text really prints (the ones the Variables panel can set).
+pub(crate) fn double_click_for(editor: &Editor, index: usize) -> Option<DoubleClick> {
+    let element = editor.document().elements.get(index)?;
+    let shown = match element {
+        LabelElement::Text(t) => crate::variables::values_of_text(editor, &t.text),
+        _ => Vec::new(),
+    };
+    double_click_action(index, element, &shown)
 }
 
 /// Position and cursor of a resize handle whose half-size is half label pixels
@@ -213,6 +254,7 @@ fn zoom_for_ui(zoom: f64) -> f64 {
 /// The name a screen reader reads for one label element: its kind, its id, the
 /// text of a text element, its place in the layer stack and whether it is locked.
 pub(crate) fn element_accessible_name(
+    editor: &reyin_editor_core::Editor,
     element: &LabelElement,
     index: usize,
     total: usize,
@@ -221,7 +263,8 @@ pub(crate) fn element_accessible_name(
     let common = element.common();
     let mut name = format!("{} {}", crate::layers_panel::kind_name(element), common.id);
     if let LabelElement::Text(text) = element {
-        let flat: String = text.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        // Words and variable names, never the raw `{{...}}` template.
+        let flat = editor.plain_template_text(&text.text);
         if !flat.is_empty() {
             let shown: String = flat.chars().take(40).collect();
             let more = if flat.chars().count() > 40 { "..." } else { "" };
@@ -313,10 +356,16 @@ fn list_entry_id(index: usize) -> String {
 }
 
 fn focus_list_entry(index: usize) {
-    let _ = document::eval(&format!(
+    run_script(&format!(
         "(() => {{ const el = document.getElementById('{}'); if (el) el.focus({{ preventScroll: true }}); }})()",
         list_entry_id(index)
     ));
+}
+
+/// Run a script built here from numbers and fixed ids only (no document text), ignoring its result.
+/// The one place besides [`canvas_dom`] that calls `document::eval` in this file.
+fn run_script(script: &str) {
+    let _ = document::eval(script);
 }
 
 /// One canvas overlay: where an element draws on the label picture.
@@ -387,6 +436,17 @@ fn focus_canvas() {
     let _ = canvas_dom(CanvasDom::Focus);
 }
 
+/// The scripts that place the popovers: the shared placement functions come first,
+/// because the page evaluates each script on its own.
+const PLACE_TEXT_PALETTE: &str = concat!(
+    include_str!("canvas/popover_place.js"),
+    include_str!("canvas/text_palette.js")
+);
+const PLACE_QUICK_EDITOR: &str = concat!(
+    include_str!("canvas/popover_place.js"),
+    include_str!("canvas/quick_edit.js")
+);
+
 enum CanvasDom {
     Focus,
     PlaceTextPalette,
@@ -398,8 +458,8 @@ fn canvas_dom(operation: CanvasDom) -> document::Eval {
         CanvasDom::Focus => {
             "(() => { const el = document.getElementById('reyin-canvas'); if (el) el.focus({ preventScroll: true }); })()"
         }
-        CanvasDom::PlaceTextPalette => include_str!("canvas/text_palette.js"),
-        CanvasDom::PlaceQuickEditor => include_str!("canvas/quick_edit.js"),
+        CanvasDom::PlaceTextPalette => PLACE_TEXT_PALETTE,
+        CanvasDom::PlaceQuickEditor => PLACE_QUICK_EDITOR,
     })
 }
 
@@ -411,7 +471,7 @@ fn scroll_workspace(dx: f64, dy: f64, ui_scale: f64) {
         dx / ui_scale,
         dy / ui_scale
     );
-    let _ = document::eval(&script);
+    run_script(&script);
 }
 
 /// Keep the point under the pointer fixed while the zoom changes.
@@ -439,7 +499,7 @@ fn anchor_zoom(client: Option<(f64, f64)>) {
             }}));
         }})()"
     );
-    let _ = document::eval(&script);
+    run_script(&script);
 }
 
 /// The zoom presets, smallest first.
@@ -735,7 +795,7 @@ fn text_edit_index(editor: &Editor, id: &str) -> Option<usize> {
 }
 
 /// What one key in the in-place text field means. Enter applies, Shift+Enter
-/// adds a line, Escape keeps the old text; an input method mid-composition owns
+/// adds a line (on a phone Return adds it and leaving the box applies), Escape keeps the old text; an input method mid-composition owns
 /// the key until it finishes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TextEditKey {
@@ -751,7 +811,9 @@ pub(crate) fn text_edit_key(key: &str, shift: bool, composing: bool) -> TextEdit
         "Escape" if !composing => TextEditKey::Cancel,
         "Enter" if composing => TextEditKey::Ignore,
         "Enter" if shift => TextEditKey::Newline,
-        "Enter" => TextEditKey::Apply,
+        "Enter" if crate::inspector::fields::ENTER_APPLIES => TextEditKey::Apply,
+        // A phone keyboard has no Shift+Enter: Return adds a line and leaving the box applies.
+        "Enter" => TextEditKey::Newline,
         _ => TextEditKey::Ignore,
     }
 }
@@ -1037,7 +1099,6 @@ pub fn Canvas(
     let border = 1.0 / zoom;
     let badge_px = 12.0 / zoom;
     let rotation_size = ROTATION_HANDLE_SCREEN_PX / zoom;
-    let rotation_top = -(ROTATION_GAP_SCREEN_PX / zoom) - rotation_size / 2.0;
     let rotation_margin = -rotation_size / 2.0;
     let px_per_mm = mm_to_px(1.0) * zoom;
     let selected_indices = selection::SELECTION();
@@ -1105,7 +1166,7 @@ pub fn Canvas(
                 Some(Overlay {
                     index,
                     id: common.id.clone(),
-                    name: element_accessible_name(element, index, total, failure.as_deref()),
+                    name: element_accessible_name(&ed, element, index, total, failure.as_deref()),
                     frame: FramePx::from_rect(footprint),
                     origin: common.frame,
                     selected: selection.contains(index),
@@ -1358,7 +1419,7 @@ pub fn Canvas(
                         }
                         if let Some(label) = &tick.label {
                             span {
-                                class: "ruler-label",
+                                class: "ruler-label{tick.edge.class()}",
                                 style: "position:absolute; left:{tick.pos_px}px; top:2px;",
                                 "{label}"
                             }
@@ -1384,7 +1445,7 @@ pub fn Canvas(
                             }
                             if let Some(label) = &tick.label {
                                 span {
-                                    class: "ruler-label vertical",
+                                    class: "ruler-label vertical{tick.edge.class()}",
                                     style: "position:absolute; top:{tick.pos_px}px; left:4px;",
                                     "{label}"
                                 }
@@ -1521,6 +1582,11 @@ pub fn Canvas(
                                                         )
                                                     })
                                                     .collect();
+                                                // The margin is a wall: the moving set stops there.
+                                                crate::safe_area::slide_together(
+                                                    editor.read().document(),
+                                                    &mut state.live_frames,
+                                                );
                                                 offset.guides
                                             }
                                             DragMode::Resize(handle) => {
@@ -1561,6 +1627,16 @@ pub fn Canvas(
                                                         threshold,
                                                     )
                                                     .to_rect();
+                                                }
+                                                // A resize stops at the margin too.
+                                                if let Some(element) =
+                                                    editor.read().document().elements.get(index)
+                                                {
+                                                    frame = crate::safe_area::clip_frame(
+                                                        editor.read().document(),
+                                                        element,
+                                                        frame,
+                                                    );
                                                 }
                                                 state.live_frames = vec![(index, frame)];
                                                 Vec::new()
@@ -1630,11 +1706,15 @@ pub fn Canvas(
                                         // the handle must not create an undo step.
                                         if state.moved
                                             && let Some(index) = selection::SELECTION.peek().primary()
-                                        {
-                                            crate::actions::canvas::rotate_element(
+                                            && let Err(why) = crate::actions::canvas::turn(
                                                 &mut editor.write(),
                                                 index,
                                                 state.rotation,
+                                            )
+                                        {
+                                            crate::ui::toast::push(
+                                                crate::ui::toast::ToastKind::Warning,
+                                                why,
                                             );
                                         }
                                     }
@@ -1829,13 +1909,12 @@ pub fn Canvas(
                                     ondoubleclick: move |e: MouseEvent| {
                                         e.prevent_default();
                                         e.stop_propagation();
-                                        let action = editor
-                                            .read()
-                                            .document()
-                                            .elements
-                                            .get(index)
-                                            .and_then(|element| double_click_action(index, element));
+                                        let action = double_click_for(&editor.read(), index);
                                         match action {
+                                            Some(DoubleClick::EditValue { index, key }) => {
+                                                publish_selection(selected, Selection::single(index));
+                                                crate::variables::show_value(&key);
+                                            }
                                             Some(DoubleClick::EditText(index)) => {
                                                 let id = editor
                                                     .read()
@@ -1934,7 +2013,7 @@ pub fn Canvas(
                                         div {
                                             class: "canvas-rotate",
                                             title: "Rotate in 90 degree steps (the label model stores quarter turns only)",
-                                            style: "position:absolute; left:50%; top:{rotation_top}px; margin-left:{rotation_margin}px; width:{rotation_size}px; height:{rotation_size}px; cursor:grab;",
+                                            style: "position:absolute; left:50%; top:{rotation_handle_top(frame.y, frame.h, page_h, zoom)}px; margin-left:{rotation_margin}px; width:{rotation_size}px; height:{rotation_size}px; cursor:grab;",
                                             ondoubleclick: move |e: MouseEvent| e.stop_propagation(),
                                             onpointerdown: move |e: PointerEvent| {
                                                 e.stop_propagation();
@@ -2278,7 +2357,171 @@ mod tests {
         assert!(!frame_rules.is_empty());
         assert!(frame_rules.iter().all(|line| !line.contains("z-index")));
     }
+
+    /// The quick controls, the text palette and the text-editor layer that holds it
+    /// use one layer token, above the sticky rulers (z-index 8 to 10).
+    #[test]
+    fn popovers_use_one_layer_above_the_rulers() {
+        let css = include_str!("styles/canvas.css");
+        for selector in [
+            ".canvas-quick-editor {",
+            ".canvas-text-palette {",
+            ".canvas-text-editor {",
+        ] {
+            let start = css.find(selector).expect("the popover rule");
+            let rule = &css[start..start + css[start..].find('}').expect("end of rule")];
+            assert!(
+                rule.contains("z-index: var(--z-popover)")
+                    || rule.contains("z-index:var(--z-popover)"),
+                "{selector} uses the popover layer token"
+            );
+        }
+        let tokens = include_str!("styles/tokens.css");
+        let line = tokens
+            .lines()
+            .find(|line| line.trim_start().starts_with("--z-popover:"))
+            .expect("the token");
+        let z: u32 = line
+            .split(':')
+            .nth(1)
+            .and_then(|v| v.trim().trim_end_matches(';').parse().ok())
+            .expect("a number");
+        assert!(z > 10, "above the corner ruler (z-index 10)");
+    }
+
+    /// Run JavaScript under node and parse the JSON it prints. Node is required: a
+    /// missing node fails the test instead of skipping it.
+    fn node_json(script: &str) -> serde_json::Value {
+        let out = std::process::Command::new("node")
+            .arg("-e")
+            .arg(script)
+            .output()
+            .expect("node is required to run the popover placement tests");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("json")
+    }
+
+    /// Run `body` (JavaScript that prints JSON) after the shared placement functions.
+    fn run_placement(body: &str) -> serde_json::Value {
+        let script = format!(
+            "{}\nconst host = freeAreaOf({{ left: 0, top: 0, right: 400, bottom: 300 }}, 24, 24);\n{}",
+            include_str!("canvas/popover_place.js"),
+            body
+        );
+        node_json(&script)
+    }
+
+    /// The popover goes above when there is room in the free area, flips below when
+    /// the ruler band is all that lies above, and is clamped (and falls back to the
+    /// below spot) when nothing fits. The rulers' band is never used.
+    #[test]
+    fn placement_flips_below_near_the_rulers_and_clamps_when_nothing_fits() {
+        let result = run_placement(
+            "const order = ['above', 'below', 'right', 'left'];
+             const pick = (anchor, w, h) => { const spots = spotsAround(anchor, host, w, h, 8, 8, order);
+                 return pickSpot(spots, host, w, h, 1); };
+             console.log(JSON.stringify({
+                 free: [host.left, host.top],
+                 above: pick({ left: 100, top: 200, right: 200, bottom: 230 }, 120, 60),
+                 near_top: pick({ left: 100, top: 40, right: 200, bottom: 70 }, 120, 60),
+                 nothing: pick({ left: 0, top: 24, right: 400, bottom: 300 }, 300, 280),
+                 clamped_x: spotsAround({ left: 380, top: 200, right: 400, bottom: 230 }, host, 120, 60, 8, 8, ['below'])[0],
+             }));",
+        );
+        assert_eq!(result["free"], serde_json::json!([24, 24]));
+        // Room above: placed above the element.
+        assert_eq!(result["above"], serde_json::json!({ "x": 100, "y": 132 }));
+        // Above would run into the ruler band: flipped below the element.
+        assert_eq!(result["near_top"], serde_json::json!({ "x": 100, "y": 78 }));
+        // Nothing fits: the below spot (the area scrolls to it).
+        assert_eq!(result["nothing"], serde_json::json!({ "x": 32, "y": 308 }));
+        // Along the element the position is clamped inside the free area.
+        assert_eq!(
+            result["clamped_x"],
+            serde_json::json!({ "x": 272, "y": 238 })
+        );
+    }
+
+    /// The page evaluates each popover script on its own, so the composed script
+    /// (shared functions first) must run end to end on stand-in page objects and show
+    /// the popover. A missing helper is a ReferenceError and fails here.
+    #[test]
+    fn the_composed_popover_scripts_run_and_show_the_popover() {
+        let harness = r#"
+const rect = { left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300 };
+const node = (extra = {}) => Object.assign({
+    getBoundingClientRect: () => ({ ...rect }), offsetWidth: 400, offsetHeight: 300,
+    clientLeft: 0, clientTop: 0, isConnected: true, dataset: { inverseZoom: '1' }, style: {},
+    querySelector: () => null, addEventListener() {}, removeEventListener() {},
+    scrollIntoView() {}, focus() {}, setSelectionRange() {}, closest: () => null,
+    value: '', selectionStart: 0, selectionEnd: 0, scrollTop: 0, scrollLeft: 0,
+}, extra);
+const workspace = node();
+const canvas = node();
+const element = node({ getBoundingClientRect: () => ({ left: 100, top: 60, right: 200, bottom: 90, width: 100, height: 30 }) });
+const toolbar = node({ closest: (q) => ({ '.canvas-element': element, '.workspace': workspace, '.canvas': canvas })[q] ?? null });
+const box = node({ closest: () => workspace });
+const editor = node({ closest: (q) => (q === '.canvas-text-editor' ? box : q === '.workspace' ? workspace : canvas) });
+const palette = node({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 120, bottom: 60, width: 120, height: 60 }) });
+const ids = { 'canvas-quick-editor': toolbar, 'canvas-text-edit': editor, 'canvas-text-palette': palette };
+const document = { getElementById: (id) => ids[id] ?? null, body: node(), activeElement: editor,
+    addEventListener() {}, removeEventListener() {} };
+class Observer { observe() {} disconnect() {} }
+const run = new Function('document', 'dioxus', 'ResizeObserver', 'MutationObserver',
+    'requestAnimationFrame', 'cancelAnimationFrame', 'navigator',
+    `return (() => { ${SCRIPT} })();`);
+run(document, { send() {} }, Observer, Observer, () => 0, () => {}, { platform: 'test' });
+console.log(JSON.stringify({ quick: toolbar.style.visibility, palette: palette.style.visibility }));
+"#;
+        for (script, key) in [
+            (PLACE_QUICK_EDITOR, "quick"),
+            (PLACE_TEXT_PALETTE, "palette"),
+        ] {
+            let source = format!(
+                "const SCRIPT = {};\n{}",
+                serde_json::to_string(script).expect("a string"),
+                harness
+            );
+            let result = node_json(&source);
+            assert_eq!(result[key], "visible", "the {key} popover is shown");
+        }
+    }
+
+    /// The popover scripts use the shared functions and measure the workspace scale
+    /// from the whole workspace, not from the free area.
+    #[test]
+    fn the_popover_scripts_use_the_shared_placement() {
+        for script in [
+            include_str!("canvas/quick_edit.js"),
+            include_str!("canvas/text_palette.js"),
+        ] {
+            assert!(script.contains("freeAreaOf(") && script.contains("pickSpot("));
+            assert!(script.contains("'.canvas-ruler-h'"));
+        }
+        assert!(
+            include_str!("canvas/quick_edit.js")
+                .contains("workspace.getBoundingClientRect().width / workspace.offsetWidth")
+        );
+    }
     use super::*;
+
+    /// MO-5L (L5): the rotation handle sits above the element, and below it when the element is
+    /// too near the top for the handle to clear the ruler.
+    #[test]
+    fn the_rotation_handle_goes_below_an_element_at_the_top() {
+        // Room above: 24 px gap, handle centre 24 px above the top edge (zoom 1: top at -32).
+        assert_eq!(rotation_handle_top(100.0, 30.0, 400.0, 1.0), -32.0);
+        // At the top edge: below the element, centre 24 px under its bottom edge.
+        assert_eq!(rotation_handle_top(2.0, 30.0, 400.0, 1.0), 30.0 + 16.0);
+        // At the top of a label too short for either side: above, as before.
+        assert_eq!(rotation_handle_top(2.0, 30.0, 40.0, 1.0), -32.0);
+        // The distances are screen pixels, so they shrink with the zoom.
+        assert_eq!(rotation_handle_top(100.0, 30.0, 400.0, 2.0), -16.0);
+    }
     use reyin_model::label::Element as LabelElement;
     use reyin_model::units::Um;
 
@@ -2456,7 +2699,7 @@ mod tests {
         };
         let (index, text) = find("t1");
         assert_eq!(
-            double_click_action(index, text),
+            double_click_action(index, text, &[]),
             Some(DoubleClick::EditText(index)),
             "text enters in-place typing"
         );
@@ -2476,7 +2719,7 @@ mod tests {
         ] {
             let (index, element) = find(id);
             assert_eq!(
-                double_click_action(index, element),
+                double_click_action(index, element, &[]),
                 Some(DoubleClick::ShowContent { index, fold }),
                 "{id}"
             );
@@ -2485,12 +2728,91 @@ mod tests {
         // Inspector's (disabled) Content section instead.
         let (index, locked) = find("locked-text");
         assert_eq!(
-            double_click_action(index, locked),
+            double_click_action(index, locked, &[]),
             Some(DoubleClick::ShowContent {
                 index,
                 fold: Some("insp-text")
             })
         );
+    }
+
+    /// The editor the double-click wiring reads: real declarations, real texts.
+    pub(super) fn variable_texts_editor() -> Editor {
+        use reyin_model::label::{VariableDecl, VariableKind};
+        let mut doc = crate::test_label_document(50_000, 30_000);
+        for (id, text) in [
+            ("lone", "{{number price \"#,##0.00\"}}"),
+            ("words", "Total {{price}}"),
+            ("pair", "{{concat first price}}"),
+            ("secret", "{{pin}}"),
+            ("undeclared", "{{today}}"),
+            ("plain", "Hello"),
+        ] {
+            doc.elements.push(
+                serde_json::from_value(serde_json::json!({
+                    "type": "text", "id": id, "text": text,
+                    "frame": {"x": 1000, "y": 1000, "w": 30000, "h": 5000}
+                }))
+                .expect("text parses"),
+            );
+        }
+        let decl = |key: &str, kind| VariableDecl {
+            key: key.into(),
+            kind,
+            label: key.into(),
+            required: false,
+            default: None,
+        };
+        let mut editor = Editor::new(doc);
+        let kinds = [
+            decl("price", VariableKind::Number { pattern: None }),
+            decl("first", VariableKind::Text { max_len: None }),
+            decl("pin", VariableKind::Secret { multiline: false }),
+        ];
+        for (i, mut v) in kinds.into_iter().enumerate() {
+            v.default = match v.key.as_str() {
+                "price" => Some(serde_json::json!(8.99)),
+                "first" => Some(serde_json::json!("x")),
+                _ => None,
+            };
+            editor.add_variable(v, i).expect("declared");
+        }
+        editor
+    }
+
+    /// The canvas handler's own function, on a real label: only a text that is one
+    /// variable tag opens the value, and only when the panel has a box for it.
+    #[test]
+    fn a_double_click_opens_the_value_of_a_lone_variable_only() {
+        let editor = variable_texts_editor();
+        let at = |id: &str| {
+            let index = editor
+                .document()
+                .elements
+                .iter()
+                .position(|e| e.common().id == id)
+                .expect(id);
+            double_click_for(&editor, index).map(|a| (index, a))
+        };
+        let value = |id: &str, key: &str| {
+            let (index, _) = at(id).expect(id);
+            Some((
+                index,
+                DoubleClick::EditValue {
+                    index,
+                    key: key.into(),
+                },
+            ))
+        };
+        assert_eq!(at("lone"), value("lone", "price"));
+        // Two variables: the one that comes first in the text.
+        assert_eq!(at("pair"), value("pair", "first"));
+        // Words around the tag, a Secret (no value box), a tag naming no
+        // variable and plain words all keep typing in place.
+        for id in ["words", "secret", "undeclared", "plain"] {
+            let (index, action) = at(id).expect(id);
+            assert_eq!(action, DoubleClick::EditText(index), "{id}");
+        }
     }
 
     #[test]
@@ -2556,7 +2878,13 @@ mod tests {
     #[test]
     fn text_edit_keys_apply_cancel_and_add_lines() {
         use TextEditKey::*;
-        assert_eq!(text_edit_key("Enter", false, false), Apply);
+        // Plain Enter applies on a computer; on a phone it adds a line (MO-5L).
+        let plain_enter = if crate::inspector::fields::ENTER_APPLIES {
+            Apply
+        } else {
+            Newline
+        };
+        assert_eq!(text_edit_key("Enter", false, false), plain_enter);
         assert_eq!(text_edit_key("Enter", true, false), Newline);
         assert_eq!(text_edit_key("Escape", false, false), Cancel);
         // The input method owns the key while it is composing.
@@ -2761,13 +3089,14 @@ mod tests {
     #[test]
     fn an_element_is_named_by_kind_id_text_and_place() {
         let doc = double_click_document();
+        let ed = Editor::new(doc.clone());
         let total = doc.elements.len();
         let text_index = doc
             .elements
             .iter()
             .position(|e| e.common().id == "t1")
             .expect("text element");
-        let name = element_accessible_name(&doc.elements[text_index], text_index, total, None);
+        let name = element_accessible_name(&ed, &doc.elements[text_index], text_index, total, None);
         assert!(name.starts_with("Text t1: Reyin printer test"), "{name}");
         assert!(
             name.contains(&format!("layer {} of {total}", text_index + 1)),
@@ -2778,7 +3107,7 @@ mod tests {
             .iter()
             .position(|e| e.common().id == "rect")
             .expect("rect element");
-        let name = element_accessible_name(&doc.elements[rect], rect, total, Some("too big"));
+        let name = element_accessible_name(&ed, &doc.elements[rect], rect, total, Some("too big"));
         assert!(name.starts_with("Rectangle rect, layer"), "{name}");
         assert!(name.ends_with("cannot be drawn"), "{name}");
         let locked = doc
@@ -2787,9 +3116,46 @@ mod tests {
             .position(|e| e.common().id == "locked-text")
             .expect("locked element");
         assert!(
-            element_accessible_name(&doc.elements[locked], locked, total, None)
+            element_accessible_name(&ed, &doc.elements[locked], locked, total, None)
                 .contains(", locked")
         );
+    }
+
+    #[test]
+    fn a_text_with_variables_is_named_by_words_never_by_its_template_or_values() {
+        let ed = variable_texts_editor();
+        let name_of = |id: &str| {
+            let i = ed
+                .document()
+                .elements
+                .iter()
+                .position(|e| e.common().id == id)
+                .expect("element");
+            element_accessible_name(&ed, &ed.document().elements[i], i, 9, None)
+        };
+        let place = |id: &str| {
+            let i = ed
+                .document()
+                .elements
+                .iter()
+                .position(|e| e.common().id == id)
+                .expect("element");
+            format!(", layer {} of 9", i + 1)
+        };
+        let exact = |id: &str, words: &str| {
+            let suffix = if words.is_empty() {
+                String::new()
+            } else {
+                format!(": {words}")
+            };
+            format!("Text {id}{suffix}{}", place(id))
+        };
+        assert_eq!(name_of("lone"), exact("lone", "Price"));
+        assert_eq!(name_of("words"), exact("words", "Total Price"));
+        assert_eq!(name_of("pair"), exact("pair", "First Price"));
+        assert_eq!(name_of("secret"), exact("secret", "Pin"));
+        assert_eq!(name_of("undeclared"), exact("undeclared", ""));
+        assert_eq!(name_of("plain"), exact("plain", "Hello"));
     }
 
     #[test]
@@ -2799,7 +3165,13 @@ mod tests {
             "text": "a  very\nlong text that goes on and on and on past forty characters"
         }))
         .expect("text element");
-        let name = element_accessible_name(&element, 0, 1, None);
+        let name = element_accessible_name(
+            &Editor::new(crate::test_label_document(10_000, 10_000)),
+            &element,
+            0,
+            1,
+            None,
+        );
         assert!(
             name.contains("a very long text that goes on and on and..."),
             "{name}"

@@ -8,13 +8,21 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = []
+# The wire between the transport core and a native Bluetooth host, written once for the C ABI
+# and the phone app (`host_codec`).
+host-codec = ["dep:serde", "dep:serde_json"]
+
 [dependencies]
 async-trait = "0.1"
 futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 regex-lite = "0.1"
 reyin-model.workspace = true
-reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.2" }
+reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.3" }
+serde = { version = "1", optional = true, features = ["derive"] }
+serde_json = { version = "1", optional = true }
 tokio = { version = "1", default-features = false, features = ["macros", "rt", "sync", "time"] }
 tracing = "0.1"
 uuid = "1"

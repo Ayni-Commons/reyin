@@ -21,6 +21,7 @@
 //! [`readable_list`]. The JSON handling is pure; only the functions that say
 //! so touch storage.
 
+use dioxus::prelude::{GlobalSignal, Signal};
 use serde_json::{Map, Value, json};
 
 use crate::print::options::OptionsDraft;
@@ -596,7 +597,22 @@ pub(crate) fn dismiss_list_notice() -> Result<(), String> {
 /// whose read failed is not written over at all.
 fn write_list(list: &PrinterList) -> Result<(), String> {
     keep_unreadable_copy()?;
-    crate::storage::try_write_setting(PRINTER_SETTINGS_SETTING, &list_to_json(list))
+    crate::storage::try_write_setting(PRINTER_SETTINGS_SETTING, &list_to_json(list))?;
+    printers_changed();
+    Ok(())
+}
+
+/// Counts the changes to the printer list and to the printer used last. A view
+/// that shows "the printer" (the toolbar chip) reads it, so it redraws at once.
+pub(crate) static PRINTER_CHANGES: GlobalSignal<u32> = Signal::global(|| 0);
+
+/// Tell the views that the printer list or the printer used last changed.
+/// Storage writes also run in tests and tools with no running page: nothing
+/// to redraw there.
+fn printers_changed() {
+    if dioxus::core::Runtime::try_current().is_some() {
+        *PRINTER_CHANGES.write() += 1;
+    }
 }
 
 /// The remembered driver settings of the chosen printer, or the defaults.
@@ -719,6 +735,7 @@ pub(crate) fn forget_printer(key: &str) -> Result<Forgotten, String> {
                 "The printer was removed from the list, but it is still the printer Reyin starts with: {e}"
             )
         })?;
+        printers_changed();
     }
     Ok(Forgotten {
         was_default,
@@ -832,6 +849,9 @@ pub(crate) fn save_last_printer(choice: &str) -> bool {
         return false;
     }
     let kept = crate::storage::try_write_setting(LAST_PRINTER_SETTING, choice).is_ok();
+    if kept {
+        printers_changed();
+    }
     let key = printer_key(choice);
     if kept && !key.is_empty() {
         let mut list = known_printers();

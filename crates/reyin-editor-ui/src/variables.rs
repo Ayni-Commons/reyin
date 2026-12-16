@@ -22,8 +22,18 @@ use serde_json::Value;
 use crate::inspector::fields::{TextAreaField, parse_num};
 use crate::ui::field::{SelectField, TextField};
 
+/// The hint under a multi-line default value: which keys apply it and which add a line.
+const MULTILINE_DEFAULT_HINT: &str = if crate::inspector::fields::ENTER_APPLIES {
+    "Several lines are kept; Enter applies, Shift+Enter adds a line."
+} else {
+    "Several lines are kept; Return adds a line, tapping outside applies."
+};
+
 /// The most characters of a variable label the panel shows.
 const MAX_SHOWN_LABEL: usize = 64;
+
+/// The id prefix of the Variables panel in the rail, where a text's value is set.
+pub(crate) const RAIL_ID_PREFIX: &str = "rail-variables";
 
 /// What the browser's panel says about filling variables from a file: the desktop app has the
 /// Batch job for it, the browser has no such screen.
@@ -366,6 +376,8 @@ pub(crate) enum ValueInput {
     Number,
     /// True or false.
     Boolean,
+    /// A secret, masked; `true` when it may hold several lines. Kept in memory only.
+    Secret(bool),
     /// The value is assigned by the template or batch, never typed here.
     Hidden,
 }
@@ -376,9 +388,8 @@ pub(crate) fn value_input(kind: &VariableKind) -> ValueInput {
         VariableKind::Number { .. } => ValueInput::Number,
         VariableKind::Boolean => ValueInput::Boolean,
         VariableKind::Multiline { .. } => ValueInput::Multiline,
-        VariableKind::Secret { .. } | VariableKind::Counter { .. } | VariableKind::Qr => {
-            ValueInput::Hidden
-        }
+        VariableKind::Secret { multiline } => ValueInput::Secret(*multiline),
+        VariableKind::Counter { .. } | VariableKind::Qr => ValueInput::Hidden,
         _ => ValueInput::Text,
     }
 }
@@ -407,17 +418,120 @@ pub(crate) fn value_from_text(kind: &VariableKind, text: &str) -> Result<Option<
                 Err("Enter one of the options.".into())
             }
         }
-        VariableKind::Secret { .. } | VariableKind::Counter { .. } | VariableKind::Qr => {
+        VariableKind::Secret { multiline: false } if text.contains(['\n', '\r']) => {
+            Err("A password is one line; remove the line breaks.".into())
+        }
+        VariableKind::Counter { .. } | VariableKind::Qr => {
             Err("This value is filled by its template or batch.".into())
         }
         _ => Ok(Some(Value::String(text.to_string()))),
     }
 }
 
+/// The value box of a Secret variable: masked, with a Show/Hide button, kept away from the
+/// browser's autofill and from password managers. The value lives in the editor's memory
+/// only: the label file holds the document, and a saved template drops secret values, so
+/// reopening asks again. A multi-line secret (a key file) is not drawn at all until Show is
+/// pressed: a text area cannot be a password box, and masking it by style does not work in
+/// every browser.
+#[component]
+fn SecretValueBox(
+    id: String,
+    value: String,
+    multiline: bool,
+    on_change: EventHandler<FormEvent>,
+) -> Element {
+    let mut shown = use_signal(|| false);
+    let hint_id = format!("{id}-hint");
+    let toggle_id = if multiline && !shown() {
+        id.clone()
+    } else {
+        format!("{id}-show")
+    };
+    rsx! {
+        if multiline && shown() {
+            textarea {
+                id: "{id}",
+                rows: "3",
+                autocomplete: "off",
+                spellcheck: "false",
+                "data-1p-ignore": "true",
+                "data-lpignore": "true",
+                "data-bwignore": "true",
+                "data-form-type": "other",
+                "aria-describedby": "{hint_id}",
+                value: "{value}",
+                onchange: move |e| on_change.call(e),
+            }
+        } else if multiline {
+            p { class: "field-hint",
+                if value.is_empty() { "Empty. Press Show to type it." } else { "Hidden. Press Show to see or change it." }
+            }
+        } else {
+            input {
+                id: "{id}",
+                r#type: if shown() { "text" } else { "password" },
+                autocomplete: "new-password",
+                spellcheck: "false",
+                "data-1p-ignore": "true",
+                "data-lpignore": "true",
+                "data-bwignore": "true",
+                "data-form-type": "other",
+                "aria-describedby": "{hint_id}",
+                value: "{value}",
+                onchange: move |e| on_change.call(e),
+            }
+        }
+        button {
+            id: "{toggle_id}",
+            r#type: "button",
+            class: "text-button",
+            "aria-pressed": "{shown()}",
+            onclick: move |_| shown.toggle(),
+            if shown() { "Hide" } else { "Show" }
+        }
+        p { id: "{hint_id}", class: "field-hint", "{SECRET_HINT}" }
+    }
+}
+
+/// What a Secret value box says about where the value goes.
+pub(crate) const SECRET_HINT: &str = "Not saved in the file. It is kept only while this label is open, for the preview and printing; after you reopen the file, type it again. A batch can fill it too.";
+
 /// The DOM id of a variable input; the prefix keeps the rail flyout and any
 /// other test or preview mount distinct.
 pub(crate) fn variable_dom_id(prefix: &str, key: &str) -> String {
     format!("{prefix}-{key}")
+}
+
+/// Keep the keys whose variable has a value box in the Variables panel; a
+/// Secret or a kind the form does not offer has none to go to.
+fn with_value_box(editor: &Editor, keys: Vec<String>) -> Vec<String> {
+    let has_box = |key: &String| {
+        (editor.document().variables.iter())
+            .find(|v| v.key == *key)
+            .is_some_and(|v| KindChoice::from_decl(&v.kind).is_some())
+    };
+    keys.into_iter().filter(has_box).collect()
+}
+
+/// The variables a text is nothing but (one tag, with optional formatting) that
+/// can be set in the panel, first in the text first: the text is edited through
+/// them, never as a template.
+pub(crate) fn values_of_text(editor: &Editor, text: &str) -> Vec<String> {
+    with_value_box(editor, editor.variables_shown_alone(text))
+}
+
+/// The variables a text prints anywhere, words around them included, that can
+/// be set in the panel.
+pub(crate) fn values_in_text(editor: &Editor, text: &str) -> Vec<String> {
+    with_value_box(editor, editor.variables_shown_by(text))
+}
+
+/// Show the Variables panel with the value box of `key` focused: where a text
+/// that prints the variable is edited (the panel's own id prefix is the rail's).
+pub(crate) fn show_value(key: &str) {
+    crate::shell::show_variables();
+    crate::library_panel::focus_when_present(&variable_dom_id(RAIL_ID_PREFIX, key));
 }
 
 /// Append `{{key}}` to the selected text element, as one undoable edit. A
@@ -610,7 +724,11 @@ pub(crate) fn VariableTable(
     rsx! {
         div { class: "variable-panel",
             p { class: "field-hint",
-                "A variable is filled in wherever a text prints {{{{name}}}}. The value set here is used in the preview."
+                if cfg!(kind_mobile) {
+                    "A variable is filled in wherever a text prints it. Use Insert variable in a text's panel to add one. The value set here is used in the preview."
+                } else {
+                    "A variable is filled in wherever a text prints {{{{name}}}}. The value set here is used in the preview."
+                }
             }
             if !cfg!(feature = "native-api") {
                 p { class: "field-hint", id: "variable-data-note", "{DATA_FILE_NOTE}" }
@@ -700,7 +818,7 @@ pub(crate) fn VariableTable(
                                 id: format!("{id_prefix}-form-default"),
                                 label: "Default value",
                                 value: draft.read().default.clone(),
-                                hint: "Several lines are kept; Enter applies, Shift+Enter adds a line.",
+                                hint: MULTILINE_DEFAULT_HINT,
                                 on_apply: move |value: String| {
                                     draft.write().default = value;
                                     Ok(())
@@ -850,11 +968,16 @@ pub(crate) fn VariableTable(
                                                     name: input_key.clone(),
                                                     value,
                                                 }).ok();
+                                                note.set(String::new());
                                             }
                                             Err(error) => note.set(error),
                                         }
                                     };
-                                    if input == ValueInput::Multiline {
+                                    if let ValueInput::Secret(multiline) = input {
+                                        rsx! {
+                                            SecretValueBox { id: control_id.clone(), value: current.clone(), multiline, on_change }
+                                        }
+                                    } else if input == ValueInput::Multiline {
                                         // A single-line box drops the line breaks.
                                         rsx! {
                                             textarea {
@@ -946,7 +1069,7 @@ pub(crate) fn VariableTable(
                 }
             }
             if has_rows {
-                p { class: "field-hint", "Press Enter or click away to update the label." }
+                p { class: "field-hint", {if cfg!(kind_mobile) { "Press Return or tap outside the box to update the label." } else { "Press Enter or click away to update the label." }} }
                 {crate::native_use_with_data()}
             }
         }
@@ -1194,7 +1317,17 @@ mod tests {
         );
         assert_eq!(
             value_input(&VariableKind::Secret { multiline: false }),
-            ValueInput::Hidden
+            ValueInput::Secret(false)
+        );
+        assert_eq!(
+            value_from_text(&VariableKind::Secret { multiline: false }, "pa;ss:word")
+                .expect("secret"),
+            Some(Value::String("pa;ss:word".into()))
+        );
+        assert!(value_from_text(&VariableKind::Secret { multiline: false }, "a\nb").is_err());
+        assert_eq!(
+            value_from_text(&VariableKind::Secret { multiline: true }, "a\nb").expect("key"),
+            Some(Value::String("a\nb".into()))
         );
         assert_eq!(
             value_input(&VariableKind::Number { pattern: None }),
@@ -1230,6 +1363,44 @@ mod tests {
             .resolve(&reyin_editor_core::DataRecord::new())
             .expect("resolves");
         assert_eq!(resolved.text_of("greeting"), Some("12.5"));
+    }
+
+    /// A hidden multi-line secret draws no text area and no value, only a hint, until Show
+    /// is pressed (some browsers do not mask a text area).
+    #[test]
+    fn a_hidden_multiline_secret_is_not_drawn_until_show_is_pressed() {
+        use crate::inspector_tests::{click_event, element_id, install_test_converter};
+        install_test_converter();
+        fn app() -> Element {
+            rsx! {
+                SecretValueBox {
+                    id: "rail-variables-key",
+                    value: "line-one-secret\nline-two-secret",
+                    multiline: true,
+                    on_change: |_| {},
+                }
+            }
+        }
+        let mut dom = VirtualDom::new(app);
+        let edits = dom.rebuild_to_vec();
+        let hidden = dioxus_ssr::render(&dom);
+        assert!(!hidden.contains("<textarea"), "{hidden}");
+        assert!(!hidden.contains("line-one-secret"), "{hidden}");
+        assert!(hidden.contains("Hidden. Press Show"), "{hidden}");
+        assert!(hidden.contains("aria-pressed=\"false\""), "{hidden}");
+        // While hidden, the Show button carries the control id, so a "Go to" lands on it.
+        dom.runtime().handle_event(
+            "click",
+            click_event(),
+            element_id(&edits, "rail-variables-key"),
+        );
+        dom.process_events();
+        dom.render_immediate_to_vec();
+        let shown = dioxus_ssr::render(&dom);
+        assert!(shown.contains("<textarea"), "{shown}");
+        assert!(shown.contains("line-one-secret"), "{shown}");
+        assert!(shown.contains("id=\"rail-variables-key-show\""), "{shown}");
+        assert!(shown.contains("aria-pressed=\"true\""), "{shown}");
     }
 
     #[test]
@@ -1316,6 +1487,44 @@ mod tests {
             html.contains("This value is filled by its template or batch."),
             "a hidden value says why there is no box: {html}"
         );
+        // A secret has a masked box that says it stays out of the file.
+        assert!(html.contains(r#"type="password""#), "{html}");
+        assert!(html.contains(r#"autocomplete="new-password""#), "{html}");
+        assert!(html.contains(r#"data-1p-ignore="true""#), "{html}");
+        assert!(html.contains("Not saved in the file."), "{html}");
+    }
+
+    #[test]
+    fn a_typed_secret_stays_out_of_the_saved_file_and_is_no_unsaved_edit() {
+        let mut document = doc("Hello");
+        document.variables = vec![VariableDecl {
+            key: "code".into(),
+            kind: VariableKind::Secret { multiline: false },
+            label: "Code".into(),
+            required: false,
+            default: None,
+        }];
+        let mut editor = Editor::new(document);
+        let saved_print = crate::file_bar::fingerprint(&editor);
+        let value = value_from_text(&VariableKind::Secret { multiline: false }, "hunter2-secret")
+            .expect("secret");
+        editor
+            .apply(Command::SetVariable {
+                name: "code".into(),
+                value,
+            })
+            .expect("set");
+        assert_eq!(
+            crate::file_bar::fingerprint(&editor),
+            saved_print,
+            "Save would write nothing new"
+        );
+        let saved = reyin_editor_core::store::label_to_json(editor.document());
+        assert!(!saved.contains("hunter2-secret"), "{saved}");
+        // Reopening the saved file asks again: no value comes back.
+        let reopened =
+            Editor::new(reyin_editor_core::store::label_from_json(&saved).expect("opens"));
+        assert!(reopened.variables().get("code").is_none());
     }
 
     #[test]

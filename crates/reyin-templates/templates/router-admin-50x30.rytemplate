@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "router-admin-50x30",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 30000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "device",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Device",
+      "required": true
+    },
+    {
+      "key": "address",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Admin address",
+      "required": false
+    },
+    {
+      "key": "username",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Admin user name",
+      "required": false
+    },
+    {
+      "key": "admin_key",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Admin password",
+      "required": true
+    },
+    {
+      "key": "notes",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Notes",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "device-line",
+      "frame": {
+        "x": 2500,
+        "y": 2400,
+        "w": 45000,
+        "h": 4800
+      },
+      "text": "{{device}}",
+      "sizePt": 9,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "line",
+      "id": "title-rule",
+      "frame": {
+        "x": 2500,
+        "y": 7900,
+        "w": 45000,
+        "h": 200
+      },
+      "x2": 45000,
+      "y2": 0,
+      "thicknessUm": 200
+    },
+    {
+      "type": "text",
+      "id": "address-line",
+      "frame": {
+        "x": 2500,
+        "y": 9200,
+        "w": 45000,
+        "h": 3800
+      },
+      "text": "Address: {{address}}",
+      "sizePt": 7.5,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "text",
+      "id": "user-line",
+      "frame": {
+        "x": 2500,
+        "y": 13200,
+        "w": 45000,
+        "h": 3800
+      },
+      "text": "User: {{username}}",
+      "sizePt": 7.5,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "text",
+      "id": "password-line",
+      "frame": {
+        "x": 2500,
+        "y": 17400,
+        "w": 45000,
+        "h": 4600
+      },
+      "text": "Password: {{admin_key}}",
+      "sizePt": 8.5,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink",
+      "font": "Noto Sans Mono"
+    },
+    {
+      "type": "text",
+      "id": "notes-line",
+      "frame": {
+        "x": 2500,
+        "y": 22600,
+        "w": 45000,
+        "h": 3600
+      },
+      "printIf": "notes",
+      "text": "{{default notes \"\"}}",
+      "sizePt": 6.5,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink",
+      "italic": true
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

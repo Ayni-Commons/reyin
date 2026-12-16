@@ -1,0 +1,230 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "shared-account-40x30",
+  "media": {
+    "size": {
+      "width": 40000,
+      "length": 30000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "service",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Account or service",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "username",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "User name",
+      "required": false,
+      "default": null
+    },
+    {
+      "key": "shared_key",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Password",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "owner",
+      "kind": {
+        "type": "text",
+        "maxLen": 30
+      },
+      "label": "Who looks after it",
+      "required": false,
+      "default": null
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "service-line",
+      "frame": {
+        "x": 2500,
+        "y": 2400,
+        "w": 35000,
+        "h": 4800
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Account or service",
+      "font": null,
+      "sizePt": 9.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "line",
+      "id": "title-rule",
+      "frame": {
+        "x": 2500,
+        "y": 7900,
+        "w": 35000,
+        "h": 200
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "x2": 35000,
+      "y2": 0,
+      "thicknessUm": 200
+    },
+    {
+      "type": "text",
+      "id": "user-line",
+      "frame": {
+        "x": 2500,
+        "y": 9200,
+        "w": 35000,
+        "h": 3600
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "User: User name",
+      "font": null,
+      "sizePt": 7.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "password-label",
+      "frame": {
+        "x": 2500,
+        "y": 13000,
+        "w": 35000,
+        "h": 3200
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Password",
+      "font": null,
+      "sizePt": 6.5,
+      "weight": 400,
+      "italic": true,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "password-line",
+      "frame": {
+        "x": 2500,
+        "y": 16200,
+        "w": 35000,
+        "h": 4800
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Shared password",
+      "font": "Noto Sans Mono",
+      "sizePt": 9.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "owner-line",
+      "frame": {
+        "x": 2500,
+        "y": 22000,
+        "w": 35000,
+        "h": 3400
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Kept by Name",
+      "font": null,
+      "sizePt": 6.5,
+      "weight": 400,
+      "italic": true,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    }
+  ],
+  "printDefaults": {
+    "labelMode": null,
+    "tearOffset": null,
+    "mediaTracking": null,
+    "mediaTopOffset": null,
+    "mediaLeftOffset": null,
+    "darknessPct": null,
+    "resolution": null,
+    "roll": null,
+    "speedIpsX10": null,
+    "mediaSize": null,
+    "printMethod": null,
+    "copies": null,
+    "cutEvery": null,
+    "dither": null,
+    "scaling": null,
+    "orientation": null
+  },
+  "lengthMode": {
+    "mode": "fixed"
+  },
+  "repeat": null,
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

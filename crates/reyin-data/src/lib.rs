@@ -186,7 +186,7 @@ pub use table::{
 };
 pub use typing::{
     CellIssue, LocaleRequired, Parsed, TypeTarget, Typed, TypedColumn, TypingError, TypingOptions,
-    parse_cell, type_column,
+    json_text_cell, parse_cell, type_column,
 };
 pub use validate::{
     AssetIndex, DEFAULT_UNTRUSTED_MAX_LEN, DUPLICATE_CHECK_MAX_ROWS, FitHint,

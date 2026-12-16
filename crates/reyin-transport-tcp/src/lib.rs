@@ -15,7 +15,9 @@
 //! network path can read every label (names, addresses, order numbers, key material on
 //! key labels) and alter the job, and anyone who can reach the port can print, flood the
 //! printer or read its status. This is a recorded exception of the channel policy, not
-//! something this crate mitigates: use a dedicated network segment.
+//! something this crate mitigates: use a dedicated network segment. The connect step
+//! does limit where a connection can go: it connects only to local addresses (private,
+//! link-local, and loopback on a printer port), never to a public one.
 //!
 //! ```no_run
 //! use std::time::Duration;

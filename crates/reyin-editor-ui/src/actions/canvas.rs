@@ -5,7 +5,7 @@
 
 use crate::canvas::geometry::{FramePx, footprint_px, px_to_um};
 use crate::canvas::selection::CanvasClipboard;
-use reyin_editor_core::{Command, EditError, Editor, ElementPatch};
+use reyin_editor_core::{Command, EditError, Editor};
 use reyin_model::geometry::{Rect, Rotation};
 use reyin_model::label::Element as LabelElement;
 use reyin_model::units::Um;
@@ -36,9 +36,10 @@ pub(crate) enum Distribute {
     Vertical,
 }
 
-/// Move the element at index by (dx, dy) micrometres. A locked element does not
-/// move (the editor refuses it); the return value says whether it changed.
+/// Move the element at index by (dx, dy) micrometres, stopping at the margin. A locked element
+/// does not move (the editor refuses it); the return value says whether it changed.
 pub(crate) fn nudge(ed: &mut Editor, index: usize, dx: i32, dy: i32) -> bool {
+    let (dx, dy) = crate::safe_area::stop_at_margin(ed.document(), &[index], dx, dy);
     ed.nudge_element(index, dx, dy).is_ok()
 }
 
@@ -49,8 +50,10 @@ pub(crate) fn clear_selection(sel: &mut Option<usize>) -> bool {
     false
 }
 
-/// Move every selected, unlocked element by (dx, dy) micrometres.
+/// Move every selected, unlocked element by (dx, dy) micrometres; the selection stops at the
+/// margin as one.
 pub(crate) fn nudge_selection(ed: &mut Editor, indices: &[usize], dx: i32, dy: i32) -> bool {
+    let (dx, dy) = crate::safe_area::stop_at_margin(ed.document(), indices, dx, dy);
     let mut changed = false;
     for index in indices {
         if ed.nudge_element(*index, dx, dy).unwrap_or(false) {
@@ -125,6 +128,10 @@ pub(crate) fn paste_selection(ed: &mut Editor, clip: &mut CanvasClipboard) -> Ve
         return Vec::new();
     }
     let pastes = clip.pastes.saturating_add(1);
+    // The copies land inside the margins as a group, so their layout is kept.
+    let offset = reyin_editor_core::PASTE_OFFSET_UM
+        .saturating_mul(i32::try_from(pastes).unwrap_or(i32::MAX));
+    let copies = crate::safe_area::placed_together(ed.document(), &clip.elements, offset);
     if !clip.images.is_empty() {
         let mut document = ed.document().clone();
         reyin_editor_core::store::prune_embedded_images(&mut document);
@@ -140,10 +147,11 @@ pub(crate) fn paste_selection(ed: &mut Editor, clip: &mut CanvasClipboard) -> Ve
             document.schema_version = document.schema_version.max(EMBEDDED_IMAGE_SCHEMA_VERSION);
             let mut working = Editor::new(document);
             let mut indices = Vec::new();
-            for element in &clip.elements {
+            for element in &copies {
                 let Ok(index) = working.paste_element(element, pastes) else {
                     return Vec::new();
                 };
+                crate::fit::keep_inside(&mut working, index);
                 indices.push(index);
             }
             if ed.apply_image_edit(working.document().clone()).is_ok() {
@@ -153,11 +161,13 @@ pub(crate) fn paste_selection(ed: &mut Editor, clip: &mut CanvasClipboard) -> Ve
             return Vec::new();
         }
     }
-    let elements = clip.elements.clone();
     let mut indices = Vec::new();
-    for element in elements {
+    for element in copies {
         match ed.paste_element(&element, pastes) {
-            Ok(index) => indices.push(index),
+            Ok(index) => {
+                crate::fit::keep_inside(ed, index);
+                indices.push(index);
+            }
             Err(EditError::IndexOutOfBounds { .. }) => break,
             Err(_) => break,
         }
@@ -211,6 +221,7 @@ pub(crate) fn duplicate_selection(ed: &mut Editor, indices: &[usize]) -> Vec<usi
             .is_some_and(|element| !element.common().locked)
             && let Ok(new_index) = ed.duplicate(index)
         {
+            crate::fit::keep_inside(ed, new_index);
             new_indices.push(new_index);
         }
     }
@@ -222,19 +233,27 @@ pub(crate) fn duplicate_selection(ed: &mut Editor, indices: &[usize]) -> Vec<usi
     new_indices
 }
 
-/// Rotate the element to `rotation`; false when it is missing or unchanged.
-pub(crate) fn rotate_element(ed: &mut Editor, index: usize, rotation: Rotation) -> bool {
+/// Turn the element to `rotation`, keeping it inside the margins: `Ok(false)` when it is missing,
+/// locked or already turned that way, `Err` when it would be too big to fit once turned.
+pub(crate) fn turn(
+    ed: &mut Editor,
+    index: usize,
+    rotation: Rotation,
+) -> Result<bool, &'static str> {
     let Some(element) = ed.document().elements.get(index) else {
-        return false;
+        return Ok(false);
     };
     if element.common().locked || element.common().rotation == rotation {
-        return false;
+        return Ok(false);
     }
-    ed.apply(Command::PatchElement {
-        index,
-        patch: ElementPatch::Rotation { rotation },
-    })
-    .is_ok()
+    let element = crate::safe_area::turned(ed.document(), element, rotation)?;
+    Ok(ed.apply(Command::UpdateElement { index, element }).is_ok())
+}
+
+#[cfg(test)]
+/// Rotate the element to `rotation`; false when it is missing, unchanged or too big to turn.
+pub(crate) fn rotate_element(ed: &mut Editor, index: usize, rotation: Rotation) -> bool {
+    turn(ed, index, rotation).unwrap_or(false)
 }
 
 /// The rotation of the element at `index`, if it exists.
@@ -270,7 +289,7 @@ pub(crate) fn align_selection(ed: &mut Editor, indices: &[usize], align: Align) 
             None => return false,
         }
     } else {
-        FramePx::from_rect(label_frame(ed))
+        FramePx::from_rect(align_area(ed))
     };
     let mut changed = false;
     for index in selected {
@@ -293,6 +312,7 @@ pub(crate) fn align_selection(ed: &mut Editor, indices: &[usize], align: Align) 
         let mut next = frame;
         next.x = Um(frame.x.0.saturating_add(px_to_um(dx).0));
         next.y = Um(frame.y.0.saturating_add(px_to_um(dy).0));
+        next = crate::safe_area::slide_frame(ed.document(), element, next);
         if next != frame && ed.set_frame(index, next).is_ok() {
             changed = true;
         }
@@ -353,6 +373,7 @@ pub(crate) fn distribute_selection(ed: &mut Editor, indices: &[usize], axis: Dis
                     .saturating_add(px_to_um(center - footprint.center_y()).0));
             }
         }
+        next = crate::safe_area::slide_frame(ed.document(), element, next);
         if next != frame && ed.set_frame(*index, next).is_ok() {
             changed = true;
         }
@@ -370,16 +391,14 @@ pub(crate) fn can_modify_selection(ed: &Editor, indices: &[usize]) -> bool {
     })
 }
 
-/// The label rectangle in micrometres (length falls back to the width for a
-/// continuous label).
-fn label_frame(ed: &Editor) -> Rect {
-    let size = &ed.document().media.size;
-    Rect {
-        x: Um(0),
-        y: Um(0),
-        w: size.width,
-        h: size.length.unwrap_or(size.width),
+/// What a single element aligns to: the safe area (a continuous label is as deep as it is wide).
+fn align_area(ed: &Editor) -> Rect {
+    let doc = ed.document();
+    let mut area = crate::safe_area::area_of(doc);
+    if doc.media.size.length.is_none() {
+        area.h = Um((doc.media.size.width.0 - 2 * area.y.0).max(1));
     }
+    area
 }
 
 /// Unique, ascending indices.
@@ -471,6 +490,7 @@ pub(crate) fn perform_selection(
 mod tests {
     use super::*;
     use crate::canvas::geometry::um_to_px;
+    use reyin_editor_core::ElementPatch;
 
     fn rect(id: &str, x: i32, y: i32, w: i32, h: i32) -> LabelElement {
         serde_json::from_value(serde_json::json!({
@@ -593,11 +613,11 @@ mod tests {
 
     #[test]
     fn alignment_uses_the_selection_bounds_or_the_label() {
-        // Left: the union's left edge is 0.
+        // Left: the union's left edge is 0, which is past the 3 mm margin, so they stop there.
         let mut ed = editor();
         assert!(align_selection(&mut ed, &[0, 1, 2], Align::Left));
         for index in 0..3 {
-            assert_eq!(frame(&ed, index).x.0, 0);
+            assert_eq!(frame(&ed, index).x.0, 3_000);
         }
         // Right: the union's right edge is 50_000, so every left edge becomes
         // 40_000 (the frames are 10 mm wide).
@@ -608,7 +628,11 @@ mod tests {
         }
         // A single element aligns against the label (60 mm wide).
         assert!(align_selection(&mut ed, &[0], Align::Right));
-        assert_eq!(frame(&ed, 0).x.0, 50_000);
+        assert_eq!(
+            frame(&ed, 0).x.0,
+            47_000,
+            "the right margin, not the label edge"
+        );
         assert!(align_selection(&mut ed, &[0], Align::Middle));
         assert_eq!(frame(&ed, 0).y.0, 17_500);
         // Locked elements do not move.
@@ -713,10 +737,11 @@ mod tests {
             .expect("add");
         assert!(align_selection(&mut ed, &[0], Align::Left));
         let footprint = footprint_px(&ed.document().elements[0]);
-        assert!((footprint.left()).abs() < 2.0, "{footprint:?}");
+        let margin = um_to_px(Um(3_000));
+        assert!((footprint.left() - margin).abs() < 2.0, "{footprint:?}");
         assert!(align_selection(&mut ed, &[0], Align::Right));
         let footprint = footprint_px(&ed.document().elements[0]);
-        assert!((footprint.right() - 60000.0 / 25_400.0 * 203.0).abs() < 3.0);
+        assert!((footprint.right() - (um_to_px(Um(60_000)) - margin)).abs() < 3.0);
     }
 
     #[test]

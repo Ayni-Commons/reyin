@@ -31,6 +31,41 @@ pub(crate) const DEFAULT_MTU_TARGET: u16 = 185;
 pub(crate) const DEFAULT_CHUNK_DELAY_MS: u16 = 10;
 /// How long `open` and `soft_reset` allow for establishing a session.
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a printer that did not answer the first connect is looked for before the one
+/// retry. Some printers advertise only every 3 s or so, and a platform connects only to a
+/// device it has seen lately; 12 s hears at least three advertisements of a 3 s printer and
+/// one of a 10 s printer.
+pub(crate) const FIND_SCAN: Duration = Duration::from_secs(12);
+
+/// Connect to the saved identifier `device_id`, allowing at most [`CONNECT_TIMEOUT`].
+async fn connect_once(
+    backend: &Arc<dyn BleBackend>,
+    device_id: &str,
+) -> Result<Arc<dyn BleConnection>, TransportError> {
+    tokio::time::timeout(CONNECT_TIMEOUT, backend.connect(device_id))
+        .await
+        .map_err(|_| TransportError::Timeout)?
+}
+
+/// Connect to the saved identifier `device_id`. A printer that is gone or silent on the first
+/// try is often a slow advertiser the platform has not seen lately (a new adapter, an app
+/// restart, a scan that forgot it): look for it over [`FIND_SCAN`] and, when it was heard,
+/// try once more. Any other failure, and a printer the scan did not hear, ends here.
+async fn connect_by_id(
+    backend: &Arc<dyn BleBackend>,
+    device_id: &str,
+) -> Result<Arc<dyn BleConnection>, TransportError> {
+    let error = match connect_once(backend, device_id).await {
+        Err(error @ (TransportError::Gone | TransportError::Timeout)) => error,
+        done => return done,
+    };
+    tracing::debug!(?error, "BLE connect missed the printer; looking for it");
+    let heard = backend.scan(&[], FIND_SCAN).await?;
+    if !heard.iter().any(|peripheral| peripheral.id == device_id) {
+        return Err(error);
+    }
+    connect_once(backend, device_id).await
+}
 
 /// Per-link facts that change when the session is (re)established.
 #[derive(Clone, Debug)]
@@ -48,10 +83,25 @@ pub(crate) async fn establish(
     device_id: &str,
     transport_tuning: &TransportTuning,
 ) -> Result<(Arc<dyn BleConnection>, LinkParams, Vec<GattService>), TransportError> {
+    let connection = connect_by_id(backend, device_id).await?;
+    // A device that does not offer the profile's channel is refused before any byte is
+    // written, and the link it opened is closed rather than left held.
+    match prepare(&connection, transport_tuning).await {
+        Ok((params, services)) => Ok((connection, params, services)),
+        Err(error) => {
+            let _ = connection.disconnect().await;
+            Err(error)
+        }
+    }
+}
+
+/// Discover the GATT table of a fresh connection, check it offers the profile's channel,
+/// subscribe and negotiate the MTU.
+async fn prepare(
+    connection: &Arc<dyn BleConnection>,
+    transport_tuning: &TransportTuning,
+) -> Result<(LinkParams, Vec<GattService>), TransportError> {
     let tuning = transport_tuning.ble.clone().unwrap_or_default();
-    let connection = tokio::time::timeout(CONNECT_TIMEOUT, backend.connect(device_id))
-        .await
-        .map_err(|_| TransportError::Timeout)??;
     let services = connection.discover().await?;
     let channel = select_channel(&services, &tuning)?;
     if let Some(notify) = channel.notify {
@@ -86,7 +136,6 @@ pub(crate) async fn establish(
         .map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX));
     let chunk = tuned.unwrap_or(mtu_payload).min(mtu_payload).max(1);
     Ok((
-        connection,
         LinkParams {
             channel,
             mtu_payload,

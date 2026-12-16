@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "recovery-codes-50x30",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 30000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "service",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Service",
+      "required": true
+    },
+    {
+      "key": "code_1",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Code group 1",
+      "required": true
+    },
+    {
+      "key": "code_2",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Code group 2",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "service-line",
+      "frame": {
+        "x": 2500,
+        "y": 2400,
+        "w": 45000,
+        "h": 5200
+      },
+      "text": "{{service}}",
+      "sizePt": 10,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "text",
+      "id": "subtitle-line",
+      "frame": {
+        "x": 2500,
+        "y": 7800,
+        "w": 45000,
+        "h": 3400
+      },
+      "text": "Two-step recovery codes",
+      "sizePt": 6.5,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none",
+      "italic": true
+    },
+    {
+      "type": "line",
+      "id": "title-rule",
+      "frame": {
+        "x": 2500,
+        "y": 11800,
+        "w": 45000,
+        "h": 200
+      },
+      "x2": 45000,
+      "y2": 0,
+      "thicknessUm": 200
+    },
+    {
+      "type": "text",
+      "id": "code-1",
+      "frame": {
+        "x": 2500,
+        "y": 13400,
+        "w": 45000,
+        "h": 6200
+      },
+      "text": "{{code_1}}",
+      "sizePt": 13,
+      "weight": 700,
+      "align": "center",
+      "valign": "top",
+      "fit": "shrink",
+      "font": "Noto Sans Mono"
+    },
+    {
+      "type": "text",
+      "id": "code-2",
+      "frame": {
+        "x": 2500,
+        "y": 20000,
+        "w": 45000,
+        "h": 6200
+      },
+      "text": "{{code_2}}",
+      "sizePt": 13,
+      "weight": 700,
+      "align": "center",
+      "valign": "top",
+      "fit": "shrink",
+      "font": "Noto Sans Mono"
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

@@ -1623,6 +1623,11 @@ async fn run_status(a: Arc<Automation>, call: Call) -> Result<Reply, HandlerErro
         "batches": batch_views(&a, &info).await,
         "seq": seq,
     });
+    // A fixed sentence per failure code, never a value (`FailureCode::message`).
+    if let Some(f) = &info.failure {
+        reply["failure"] =
+            json!({"code": snake(&format!("{:?}", f.code)), "message": f.code.message()});
+    }
     // What a confirmation would release: only identifiers and a count, read from the
     // engine's memory; absent unless the run waits and the engine holds it.
     if info.state == reyin_flow::RunState::AwaitingConfirmation

@@ -352,6 +352,9 @@ pub enum FailureCode {
     /// The run was `Interrupted` and nobody decided within 24 hours, so `prune` ended it and
     /// deleted its stored context.
     DecisionExpired,
+    /// A print step ran on a host without a batch service: the setting that turns it on is
+    /// named in the message.
+    PrintDisabled,
 }
 
 impl FailureCode {
@@ -371,6 +374,9 @@ impl FailureCode {
             Self::PrintCountUnknown => "the number of labels to print is unknown",
             Self::FieldNotExportable => "a field may not leave this machine",
             Self::DecisionExpired => "nobody decided on the interrupted run in time",
+            Self::PrintDisabled => {
+                "batch printing is off: set [batch] enabled = true in the daemon configuration"
+            }
         }
     }
 }

@@ -1,7 +1,14 @@
 // Layout acceptance check for the Reyin editor (design-system rule 10).
 //
-// Run it in the browser console (or the built-in browser's JavaScript tool) on a
-// page of the web build, for example `dx serve --web`:
+// It loads the editor in same-origin iframes, so the page it runs on must allow
+// frames. The shipped page does not: `index.html` carries a Content-Security-Policy
+// <meta> element with `frame-src 'none'`, and `dx serve --web` serves that same
+// `index.html`, so it fails too. The build that works is a copy of the
+// `dx build --web --release` output (the `public` folder) whose `index.html` has
+// that <meta> element removed, served from any static server. Run it either by
+// pasting this file into that page's console (or the built-in browser's JavaScript
+// tool), or by adding `<script src="ui-layout-check.js"></script>` to the copy's
+// `index.html` (with the file in the same folder). Then:
 //
 //   await window.reyinLayoutCheck()                 // the six audited sizes x scales 80..150
 //   await window.reyinLayoutCheck({sizes:[[1000,640]], scales:[100]})
@@ -10,11 +17,17 @@
 // of that size, opens Design, and asserts: no two controls overlap, no control is
 // clipped by the window or by an ancestor that hides overflow, and the page does
 // not scroll sideways. It resolves to {checked, violations}; an empty
-// `violations` list is a pass. It changes the remembered interface scale in
+// `violations` list is a pass. It then repeats the check at 1024, 1280 and 1440 px wide
+// (100%) with each side panel open: the Variables panel on the left, the right dock, and both.
+// There the Queue and Print buttons must stay inside the toolbar. Pass `{sidePanels:false}`
+// to skip those runs, or `{sizes:[...]}` to check only the sizes you name. It changes the remembered interface scale in
 // localStorage and restores it at the end.
 (function () {
   const SIZES = [[1920, 1080], [1440, 900], [1000, 640], [820, 640], [560, 640], [390, 844]];
   const SCALES = [80, 90, 100, 110, 125, 150];
+  const PANEL_SIZES = [[1024, 768], [1280, 900], [1440, 900]];
+  const PANEL_STATES = ['variables', 'right dock', 'variables + right dock'];
+  const PINS_KEY = 'reyin.design-pinned-flyouts';
   const SCALE_KEY = 'reyin.ui-scale';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const CONTROLS = 'button, input:not([type=file]), select, textarea, a[href], [role=button], label.file-open';
@@ -97,6 +110,14 @@
     f.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px;border:0;z-index:99999;background:#fff`;
     f.src = location.origin + '/?layout-check=' + Date.now();
     document.body.appendChild(f);
+    // A page that forbids frames (the shipped policy) leaves no readable document.
+    await sleep(500);
+    let readable = false;
+    try { readable = !!f.contentDocument; } catch (e) { /* blocked frame */ }
+    if (!readable) {
+      f.remove();
+      throw new Error('layout check: the page forbids frames (frame-src); run it on a build without the Content-Security-Policy meta element, see the top of ui-layout-check.js');
+    }
     const doc = () => f.contentDocument;
     // The old top row (.mode-row) is gone; wait for the shell and its layout mode.
     for (let i = 0; i < 100 && !(doc().querySelector('.app') && doc().documentElement.dataset.layout); i++) await sleep(100);
@@ -115,10 +136,50 @@
     return f;
   }
 
+  const shownButton = (doc, test) => [...doc.querySelectorAll('button')].find((b) => b.getBoundingClientRect().width > 0 && test(b));
+
+  // Open the side panels a state names, the way a person does: the rail's Variables
+  // button, and the right dock's chevron.
+  // Returns what went wrong: a click that opened nothing (a pinned panel would be toggled
+  // closed, for example) must not pass as "the panel is open".
+  async function openPanels(doc, state, label) {
+    const out = [];
+    if (state.includes('variables')) {
+      const v = shownButton(doc, (b) => b.textContent.trim() === 'Variables');
+      if (v) v.click();
+    }
+    if (state.includes('right dock')) {
+      const d = shownButton(doc, (b) => b.getAttribute('aria-label') === 'Expand right dock');
+      if (d) d.click();
+    }
+    await sleep(500);
+    if (state.includes('variables') && !doc.querySelector('#flyout-stack .flyout')) out.push(`${label}: the Variables panel did not open`);
+    // Below the width where the right dock is docked it has no chevron and nothing to open.
+    const dockable = !!doc.querySelector('.right-dock-toggle');
+    if (state.includes('right dock') && dockable && !doc.querySelector('.right-stack')) out.push(`${label}: the right dock did not open`);
+    return out;
+  }
+
+  // Queue and Print are the main actions: with a panel open both must be inside the toolbar.
+  function mainActions(doc, label) {
+    const out = [];
+    const bar = doc.querySelector('.design-toolbar');
+    const b = bar && bar.getBoundingClientRect();
+    for (const [what, test] of [['Print', (x) => x.textContent.trim() === 'Print'], ['Print queue', (x) => (x.getAttribute('aria-label') || '').startsWith('Print queue')]]) {
+      const el = bar && shownButton(bar.ownerDocument, (x) => bar.contains(x) && test(x));
+      const r = el && el.getBoundingClientRect();
+      if (!r) out.push(`${label}: "${what}" is not on the toolbar`);
+      else if (r.right > b.right + 1 || r.left < b.left - 1) out.push(`${label}: "${what}" is outside the toolbar`);
+      else if (r.right > doc.defaultView.innerWidth + 1) out.push(`${label}: "${what}" is outside the window`);
+    }
+    return out;
+  }
+
   window.reyinLayoutCheck = async function (opts) {
     const sizes = (opts && opts.sizes) || SIZES;
     const scales = (opts && opts.scales) || SCALES;
     const saved = localStorage.getItem(SCALE_KEY);
+    const savedPins = localStorage.getItem(PINS_KEY);
     const violations = [];
     let checked = 0;
     try {
@@ -141,7 +202,29 @@
           f.remove();
         }
       }
+      if (!opts || opts.sidePanels !== false) {
+        localStorage.setItem(SCALE_KEY, '100');
+        // No pinned panel: a pinned one starts open and the click would close it.
+        localStorage.removeItem(PINS_KEY);
+        for (const [w, h] of (opts && opts.sizes) || PANEL_SIZES) {
+          for (const state of PANEL_STATES) {
+            const f = await open(w, h);
+            const label = `${w}x${h} @100% with ${state}`;
+            const dw = f.contentDocument.querySelector('.design-workspace');
+            if (!dw || dw.closest('[hidden]') || dw.getBoundingClientRect().width <= 0) {
+              violations.push(`${label}: the Design workspace did not load`);
+            } else {
+              const opened = await openPanels(f.contentDocument, state, label);
+              violations.push(...opened);
+              if (!opened.length) violations.push(...inspect(f.contentDocument, label), ...mainActions(f.contentDocument, label));
+            }
+            checked += 1;
+            f.remove();
+          }
+        }
+      }
     } finally {
+      if (savedPins === null) localStorage.removeItem(PINS_KEY); else localStorage.setItem(PINS_KEY, savedPins);
       if (saved === null) localStorage.removeItem(SCALE_KEY); else localStorage.setItem(SCALE_KEY, saved);
     }
     return { checked, violations };

@@ -76,7 +76,7 @@ menu Label data
 menu Help
   Welcome []
   Keyboard shortcuts []
-  About Reyin []
+  About reyin []
 welcome
   Open | Open a label file from your computer. | Cmd/Ctrl+O | enabled=true
   Templates | Start from a ready-made label, filtered for your printer. |  | enabled=true

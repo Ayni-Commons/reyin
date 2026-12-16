@@ -1,11 +1,13 @@
 //! Pure-Rust PDF backend using the hayro rasterizer.
 //!
-//! Memory-safe (hayro's render/interpreter crates forbid unsafe code),
-//! supports Standard-handler encryption via Pdf::new_with_password, and renders
-//! banded 8-bit grey at device resolution. Opt-in behind the 'hayro' feature
-//! until its acceptance gates pass; PDFium stays the default and the
-//! fallback for features hayro does not cover (blending/isolation, knockout
-//! groups, colour-key masking).
+//! Not fully memory-safe: `hayro-interpret` turns on `hayro-syntax`'s `unsafe`
+//! feature, and its JPEG, image-scaling and colour-management dependencies use
+//! `unsafe` and SIMD code on the document's bytes (SE-3 M1).
+//!
+//! Supports Standard-handler encryption via `Pdf::new_with_password`, and
+//! renders banded 8-bit grey at device resolution. hayro is the default engine;
+//! PDFium is a developer-build fallback for features hayro does not cover
+//! (blending/isolation, knockout groups, colour-key masking).
 
 use bytes::Bytes;
 use hayro::hayro_interpret::{InterpreterSettings, TransformExt};

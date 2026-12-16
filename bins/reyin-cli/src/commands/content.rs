@@ -40,7 +40,9 @@ pub(crate) async fn render(global: &Global, sub: &ArgMatches) -> Result<ExitCode
         ))
     })?;
     let records = match sub.get_one::<PathBuf>("data") {
-        Some(data) => parse::records_from_csv(data)?,
+        Some(data) => {
+            parse::type_number_cells(&parse::records_from_csv(data)?, &document.variables)?
+        }
         None => vec![serde_json::Map::new()],
     };
     let (dpi, head_width, media_size, capabilities, language) =
@@ -156,7 +158,7 @@ pub(crate) async fn render(global: &Global, sub: &ArgMatches) -> Result<ExitCode
         output::json_document(&document);
     } else {
         for page in &pages {
-            println!("{}", page["out"].as_str().unwrap_or(""));
+            outln!("{}", page["out"].as_str().unwrap_or(""));
             if let Some(warnings) = page["warnings"].as_array() {
                 for warning in warnings {
                     eprintln!("warning: {}", warning.as_str().unwrap_or(""));
@@ -434,7 +436,7 @@ pub(crate) fn qr(global: &Global, sub: &ArgMatches) -> Result<ExitCode, reyin::E
             "warnings": warnings,
         }));
     } else {
-        println!(
+        outln!(
             "qr {} v{} ecc {} {} dots/module at {} dpi",
             format,
             version,
@@ -443,7 +445,7 @@ pub(crate) fn qr(global: &Global, sub: &ArgMatches) -> Result<ExitCode, reyin::E
             dpi
         );
         if let Some(out) = &out {
-            println!("wrote {out}");
+            outln!("wrote {out}");
         }
         for warning in &warnings {
             eprintln!("warning: {warning}");
@@ -570,7 +572,7 @@ pub(crate) fn profile(global: &Global, sub: &ArgMatches) -> Result<ExitCode, rey
                     eprintln!("warning: {}: {}", issue.path.display(), issue.message);
                 }
                 for media in catalog.media() {
-                    println!(
+                    outln!(
                         "{}\t{}\t{:.1}x{:.1} mm",
                         media.id.0,
                         media.name,
@@ -586,9 +588,12 @@ pub(crate) fn profile(global: &Global, sub: &ArgMatches) -> Result<ExitCode, rey
                     eprintln!("warning: {}: {}", issue.path.display(), issue.message);
                 }
                 for device in catalog.devices() {
-                    println!(
+                    outln!(
                         "{}\t{} {}\t{}",
-                        device.id, device.vendor, device.model, device.driver
+                        device.id,
+                        device.vendor,
+                        device.model,
+                        device.driver
                     );
                 }
             }
@@ -675,7 +680,7 @@ fn print_profile(global: &Global, value: &Value) {
     if global.json {
         output::json_document(value);
     } else {
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(value).unwrap_or_default()
         );
@@ -725,7 +730,7 @@ fn report_issues(
             eprintln!("{}: {}", issue.path.display(), issue.message);
         }
         if ok {
-            println!("ok");
+            outln!("ok");
         }
     }
     Ok(if ok {
@@ -844,7 +849,7 @@ fn import_profile(global: &Global, args: &ArgMatches) -> Result<ExitCode, reyin:
             "ok": true,
         }));
     } else {
-        println!("imported {}", destination.display());
+        outln!("imported {}", destination.display());
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -996,12 +1001,12 @@ fn export_profile(
         if global.json {
             output::json_document(&json!({"out": path.display().to_string()}));
         } else {
-            println!("wrote {}", path.display());
+            outln!("wrote {}", path.display());
         }
     } else if global.json {
         output::json_document(&value);
     } else {
-        println!("{text}");
+        outln!("{text}");
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -1044,7 +1049,7 @@ pub(crate) fn template(global: &Global, sub: &ArgMatches) -> Result<ExitCode, re
                 output::json_document(&json!({"templates": templates}));
             } else {
                 for info in reyin::templates::builtin::list() {
-                    println!(
+                    outln!(
                         "{}\t{}\t{:.1}x{:.1} mm",
                         info.id,
                         info.name,
@@ -1101,7 +1106,7 @@ fn new_template(global: &Global, args: &ArgMatches) -> Result<ExitCode, reyin::E
         if global.json {
             output::json_document(&json!({"out": path.display().to_string()}));
         } else {
-            println!("wrote {}", path.display());
+            outln!("wrote {}", path.display());
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -1115,7 +1120,7 @@ fn print_document(global: &Global, document: &reyin::LabelDocument) -> Result<()
     if global.json {
         output::json_document(&value);
     } else {
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&value).unwrap_or_default()
         );

@@ -407,6 +407,13 @@ mod imp {
             }
             lines.push(line);
         }
+        if let Some(code) = r["failure"]["code"].as_str() {
+            lines.push(format!(
+                "failure\t{}\t{}",
+                safe::clean(code, 60),
+                s(&r["failure"]["message"])
+            ));
+        }
         for b in r["batches"].as_array().into_iter().flatten() {
             lines.push(format!("batch\t{}\t{}", s(&b["batch_id"]), s(&b["state"])));
         }
@@ -485,7 +492,7 @@ mod imp {
                     .as_array()
                     .and_then(|t| t.first())
                     .map_or_else(|| "-".to_owned(), |t| s(&t["kind"]));
-                println!(
+                outln!(
                     "{}\trevision\t{}\tenabled\t{}\ttrigger\t{}\tupdated\t{}{}",
                     s(&f["flow_id"]),
                     f["revision"].as_u64().unwrap_or(0),
@@ -496,7 +503,7 @@ mod imp {
                 );
             }
             if let Some(next) = r["next_cursor"].as_str() {
-                println!("next-cursor\t{next}");
+                outln!("next-cursor\t{next}");
             }
         });
         Ok(ExitCode::SUCCESS)
@@ -512,19 +519,19 @@ mod imp {
         let mut client = control::open(global, Need::Flow).await?;
         let result = client.call("flow.get", Value::Object(params)).await?;
         emit_whole(global, result, |r| {
-            println!("flow\t{}", safe::clean(&id, 64));
-            println!("state\t{}", s(&r["state"]));
-            println!("revision\t{}", r["revision"].as_u64().unwrap_or(0));
-            println!("enabled\t{}", yes_no(&r["enabled"]));
-            println!("approved\t{}", yes_no(&r["approved"]));
+            outln!("flow\t{}", safe::clean(&id, 64));
+            outln!("state\t{}", s(&r["state"]));
+            outln!("revision\t{}", r["revision"].as_u64().unwrap_or(0));
+            outln!("enabled\t{}", yes_no(&r["enabled"]));
+            outln!("approved\t{}", yes_no(&r["approved"]));
             if let Some(h) = r["approval_hash"].as_str() {
-                println!("approval-hash\t{}", safe::clean(h, 80));
+                outln!("approval-hash\t{}", safe::clean(h, 80));
             }
             for line in summary_lines(&r["summary"]) {
-                println!("{line}");
+                outln!("{line}");
             }
             if let Some(held) = r["held"].as_object() {
-                println!(
+                outln!(
                     "held\trevision\t{}\tawaiting approval: reyin flow approve {id} --bind ...",
                     held.get("revision").and_then(Value::as_u64).unwrap_or(0)
                 );
@@ -532,11 +539,11 @@ mod imp {
                 // the bindings applied; without, the file's own.
                 if let Some(summary) = held.get("summary") {
                     for line in summary_lines(summary) {
-                        println!("held\t{line}");
+                        outln!("held\t{line}");
                     }
                 }
             }
-            println!("(the whole document: reyin flow export {id}, or --json)");
+            outln!("(the whole document: reyin flow export {id}, or --json)");
         });
         Ok(ExitCode::SUCCESS)
     }
@@ -550,16 +557,16 @@ mod imp {
             .await?;
         let valid = result["valid"].as_bool().unwrap_or(false);
         emit(global, result, |r| {
-            println!("valid\t{}", yes_no(&r["valid"]));
+            outln!("valid\t{}", yes_no(&r["valid"]));
             if r["valid"].as_bool() == Some(true) {
-                println!("bound\t{}", yes_no(&r["bound"]));
-                println!("runnable\t{}", yes_no(&r["runnable"]));
+                outln!("bound\t{}", yes_no(&r["bound"]));
+                outln!("runnable\t{}", yes_no(&r["runnable"]));
             }
             for c in r["required_connections"].as_array().into_iter().flatten() {
-                println!("requires-connection\t{}\t{}", s(&c["alias"]), s(&c["kind"]));
+                outln!("requires-connection\t{}\t{}", s(&c["alias"]), s(&c["kind"]));
             }
             for i in r["issues"].as_array().into_iter().flatten() {
-                println!(
+                outln!(
                     "issue\t{}\t{}\t{}\t{}",
                     s(&i["severity"]),
                     s(&i["path"]),
@@ -595,18 +602,18 @@ mod imp {
             let id = s(&r["flow_id"]);
             let revision = r["revision"].as_u64().unwrap_or(0);
             if r["state"].as_str() == Some("imported_inactive") {
-                println!("held\t{id}\trevision\t{revision}\timported_inactive");
-                println!(
+                outln!("held\t{id}\trevision\t{revision}\timported_inactive");
+                outln!(
                     "this content is held: it is not active and nothing runs from it; the revision that runs, if any, is unchanged"
                 );
-                println!(
+                outln!(
                     "review it with `reyin flow get {id} --bind ...` and approve it with `reyin flow approve {id} --bind ...`"
                 );
                 for line in running_lines(r) {
-                    println!("{line}");
+                    outln!("{line}");
                 }
                 for line in summary_lines(&r["report"]["summary"]) {
-                    println!("{line}");
+                    outln!("{line}");
                 }
                 for i in r["report"]["issues"]
                     .as_array()
@@ -614,7 +621,7 @@ mod imp {
                     .flatten()
                     .take(20)
                 {
-                    println!(
+                    outln!(
                         "issue\t{}\t{}\t{}",
                         s(&i["path"]),
                         s(&i["code"]),
@@ -622,9 +629,9 @@ mod imp {
                     );
                 }
             } else {
-                println!("stored\t{id}\trevision\t{revision}\t{}", s(&r["state"]));
+                outln!("stored\t{id}\trevision\t{revision}\t{}", s(&r["state"]));
                 if r["reenable_failed"].as_bool() == Some(true) {
-                    println!(
+                    outln!(
                         "the flow stayed disabled: enable it again with `reyin flow enable {id}`"
                     );
                 }
@@ -643,18 +650,18 @@ mod imp {
         let result = client.mutate("flow.import", params, &key).await?;
         emit(global, result, |r| {
             let id = s(&r["flow_id"]);
-            println!(
+            outln!(
                 "held\t{id}\trevision\t{}\timported_inactive",
                 r["revision"].as_u64().unwrap_or(0)
             );
-            println!(
+            outln!(
                 "this flow is held: nothing is stored and nothing runs from it; review it with `reyin flow get {id} --bind ...` and approve it with `reyin flow approve {id} --bind ...`"
             );
             for line in running_lines(r) {
-                println!("{line}");
+                outln!("{line}");
             }
             for line in summary_lines(&r["summary"]) {
-                println!("{line}");
+                outln!("{line}");
             }
         });
         Ok(ExitCode::SUCCESS)
@@ -689,7 +696,7 @@ mod imp {
                 error
             })?;
         emit(global, result, |r| {
-            println!(
+            outln!(
                 "{}\t{}",
                 s(&r["flow_id"]),
                 if r["enabled"].as_bool() == Some(true) {
@@ -726,7 +733,7 @@ mod imp {
                 if global.json {
                     output::json_document(&json!({"out": shown}));
                 } else {
-                    println!("exported\t{id}\t{shown}");
+                    outln!("exported\t{id}\t{shown}");
                 }
             }
             None if global.json => {
@@ -738,7 +745,7 @@ mod imp {
                 }
                 output::json_document(&result);
             }
-            None => print!("{text}"),
+            None => out!("{text}"),
         }
         Ok(ExitCode::SUCCESS)
     }
@@ -773,9 +780,9 @@ mod imp {
             .mutate("flow.run", Value::Object(params), &key)
             .await?;
         emit(global, result, |r| {
-            println!("run\t{}", s(&r["run_id"]));
-            println!("mode\t{}", if live { "live" } else { "dry" });
-            println!("state\t{}", s(&r["state"]));
+            outln!("run\t{}", s(&r["run_id"]));
+            outln!("mode\t{}", if live { "live" } else { "dry" });
+            outln!("state\t{}", s(&r["state"]));
         });
         if !live && !global.json {
             eprintln!("reyin: dry run: nothing is sent to a printer; add --live to print");
@@ -796,7 +803,7 @@ mod imp {
             .await?;
         emit(global, result, |r| {
             for line in status_lines(r) {
-                println!("{line}");
+                outln!("{line}");
             }
         });
         Ok(ExitCode::SUCCESS)
@@ -809,9 +816,9 @@ mod imp {
         let params = json!({"run_id": run, "idempotency_key": key});
         let result = client.mutate("flow.cancel_run", params, &key).await?;
         emit(global, result, |r| {
-            println!("{}\t{}", s(&r["run_id"]), s(&r["state"]));
+            outln!("{}\t{}", s(&r["run_id"]), s(&r["state"]));
             if r["batches_untouched"].as_bool() == Some(true) {
-                println!(
+                outln!(
                     "batches the run made are untouched: a pending or running batch still needs `reyin batch` to release or cancel it"
                 );
             }
@@ -846,6 +853,7 @@ mod imp {
         let result = client.call("flow.history", Value::Object(params)).await?;
         let kept = history_only(&result);
         emit(global, kept, |r| {
+            let mut lines = Vec::new();
             for row in r["runs"].as_array().into_iter().flatten() {
                 let mut line = format!(
                     "{}\t{}\t{}\tstarted\t{}\tended\t{}",
@@ -861,11 +869,12 @@ mod imp {
                 if let Some(excerpt) = shown_excerpt(&row["excerpt"]) {
                     line.push_str(&format!("\texcerpt\t{excerpt}"));
                 }
-                println!("{line}");
+                lines.push(line);
             }
             if let Some(next) = r["next_cursor"].as_str() {
-                println!("next-cursor\t{next}");
+                lines.push(format!("next-cursor\t{next}"));
             }
+            crate::output::write_lines(&lines);
         });
         Ok(ExitCode::SUCCESS)
     }
@@ -1056,19 +1065,19 @@ mod imp {
                         error
                     })?;
                 emit(global, result, |r| {
-                    println!(
+                    outln!(
                         "approved\t{}\trevision\t{}\tstored disabled",
                         s(&r["flow_id"]),
                         r["revision"].as_u64().unwrap_or(0)
                     );
                     for c in r["renamed_connections"].as_array().into_iter().flatten() {
-                        println!(
+                        outln!(
                             "renamed-connection\t{}\tbecomes\t{}",
                             s(&c["alias"]),
                             s(&c["host"])
                         );
                     }
-                    println!("enable it with `reyin flow enable {id}`");
+                    outln!("enable it with `reyin flow enable {id}`");
                 });
                 Ok(ExitCode::SUCCESS)
             }
@@ -1125,9 +1134,7 @@ mod imp {
         let mut client = control::open(global, Need::Flow).await?;
         let params = json!({"flow_id": id, "idempotency_key": key});
         let result = client.mutate("flow.delete", params, &key).await?;
-        emit(global, result, |r| {
-            println!("deleted\t{}", s(&r["flow_id"]))
-        });
+        emit(global, result, |r| outln!("deleted\t{}", s(&r["flow_id"])));
         Ok(ExitCode::SUCCESS)
     }
 
@@ -1173,7 +1180,7 @@ mod imp {
                 let params = json!({"run_id": run, "idempotency_key": key});
                 let result = send_confirm_run(&mut client, proof, params, &key).await?;
                 emit(global, result, |r| {
-                    println!("{}\t{}", s(&r["run_id"]), s(&r["state"]));
+                    outln!("{}\t{}", s(&r["run_id"]), s(&r["state"]));
                 });
                 Ok(ExitCode::SUCCESS)
             }
@@ -1240,9 +1247,9 @@ mod imp {
                 );
                 let result = client.mutate("flow.resolve_run", params, &key).await?;
                 emit(global, result, |r| {
-                    println!("{}\t{}", s(&r["run_id"]), s(&r["state"]));
+                    outln!("{}\t{}", s(&r["run_id"]), s(&r["state"]));
                     if r["batches_untouched"].as_bool() == Some(true) {
-                        println!("a batch the skipped step made is untouched");
+                        outln!("a batch the skipped step made is untouched");
                     }
                 });
                 Ok(ExitCode::SUCCESS)

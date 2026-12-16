@@ -43,6 +43,12 @@ pub(crate) fn remember(id: &str) {
     *RECENT.write() = next;
 }
 
+/// Forget every recently used preset (Settings > Data).
+pub(crate) fn clear() {
+    crate::storage::write_setting(SETTING, "");
+    RECENT.write().clear();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

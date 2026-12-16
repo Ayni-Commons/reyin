@@ -440,4 +440,19 @@ mod tests {
         // centred: nothing is written to storage.
         assert!(!DRAG_SCRIPT.contains("Storage"));
     }
+
+    /// S21: a finger moves a dialog like a mouse does. The script no longer skips
+    /// touch pointers, and the header tells the browser not to take the touch for
+    /// a scroll.
+    #[test]
+    fn a_dialog_can_be_dragged_by_touch() {
+        assert!(!DRAG_SCRIPT.contains("pointerType"), "touch is not skipped");
+        assert!(DRAG_SCRIPT.contains("!event.isPrimary || event.button !== 0"));
+        let css = include_str!("../styles/shell.css");
+        let rule = css
+            .lines()
+            .find(|line| line.starts_with(".dialog-head[data-dialog-drag] {"))
+            .expect("the header rule");
+        assert!(rule.contains("touch-action:none"), "{rule}");
+    }
 }

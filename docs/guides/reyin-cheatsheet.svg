@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="980" height="1120" viewBox="0 0 980 1120" font-family="Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
 <rect width="100%" height="100%" fill="#eef1f6"/>
 <rect width="100%" height="96" fill="#141d33"/>
-<text x="24" y="40" font-size="26" font-weight="700" fill="#ffffff">Reyin</text>
+<text x="24" y="40" font-size="26" font-weight="700" fill="#ffffff">reyin</text>
 <text x="24" y="68" font-size="15" fill="#aeb8d0">Thermal label printing toolkit — CLI, Rust library, bindings, daemon</text>
 <text x="956" y="40" font-size="13" fill="#8b96ad" text-anchor="end">prepared, not published</text>
 <text x="956" y="68" font-size="13" fill="#8b96ad" text-anchor="end">simulator-first</text>

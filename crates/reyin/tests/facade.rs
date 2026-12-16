@@ -2,6 +2,19 @@
 #![allow(clippy::unwrap_used)]
 
 #[test]
+fn only_the_two_bluetooth_transports_need_the_permission() {
+    use reyin::{TransportKind, Transports};
+    assert!(Transports::is_bluetooth(TransportKind::Ble));
+    assert!(Transports::is_bluetooth(TransportKind::BtClassic));
+    assert!(!Transports::is_bluetooth(TransportKind::Usb));
+    assert!(!Transports::is_bluetooth(TransportKind::Tcp));
+    assert!(!Transports::is_bluetooth(TransportKind::Sim));
+    // Construction is lazy; neither builder starts a provider here.
+    let _with = reyin::manager_with(true);
+    let _without = reyin::manager_with(false);
+}
+
+#[test]
 fn registrations_match_enabled_implemented_features() {
     let drivers = reyin::Drivers::all();
     let expected = [

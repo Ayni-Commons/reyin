@@ -15,14 +15,17 @@
     "line_items": [
       {
         "sku": "SYN-A",
+        "price": "9.90",
         "name": "Sample widget"
       },
       {
         "sku": "SYN-B",
+        "price": "14.50",
         "name": "Sample gadget"
       },
       {
         "sku": "SYN-C",
+        "price": "3.25",
         "name": "Sample gizmo"
       }
     ]

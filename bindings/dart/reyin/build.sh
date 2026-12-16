@@ -5,15 +5,17 @@ set -eu
 cd "$(dirname "$0")"
 cd ../../..
 cargo build --locked -p reyin-dart-glue
+# CARGO_TARGET_DIR, when set, is where cargo wrote the library.
+OUT="${CARGO_TARGET_DIR:-target}/debug"
 rm -f bindings/dart/reyin/libreyin_dart.dylib \
       bindings/dart/reyin/libreyin_dart.so \
       bindings/dart/reyin/reyin_dart.dll
-if [ -f target/debug/libreyin_dart.dylib ]; then
-  cp target/debug/libreyin_dart.dylib bindings/dart/reyin/libreyin_dart.dylib
-elif [ -f target/debug/libreyin_dart.so ]; then
-  cp target/debug/libreyin_dart.so bindings/dart/reyin/libreyin_dart.so
-elif [ -f target/debug/reyin_dart.dll ]; then
-  cp target/debug/reyin_dart.dll bindings/dart/reyin/reyin_dart.dll
+if [ -f "$OUT/libreyin_dart.dylib" ]; then
+  cp "$OUT/libreyin_dart.dylib" bindings/dart/reyin/libreyin_dart.dylib
+elif [ -f "$OUT/libreyin_dart.so" ]; then
+  cp "$OUT/libreyin_dart.so" bindings/dart/reyin/libreyin_dart.so
+elif [ -f "$OUT/reyin_dart.dll" ]; then
+  cp "$OUT/reyin_dart.dll" bindings/dart/reyin/reyin_dart.dll
 else
   echo "reyin-dart-glue cdylib not found" >&2
   exit 1

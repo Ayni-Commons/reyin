@@ -10,14 +10,14 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-reyin-channel = { path = "../../crates/reyin-channel", version = "0.1.0-alpha.2" }
-reyin-fake = { path = "../../crates/reyin-fake", version = "0.1.0-alpha.2" }
-reyin-sim = { path = "../../crates/reyin-sim", version = "0.1.0-alpha.2" }
+reyin-channel = { path = "../../crates/reyin-channel", version = "0.1.0-alpha.3" }
+reyin-fake = { path = "../../crates/reyin-fake", version = "0.1.0-alpha.3" }
+reyin-sim = { path = "../../crates/reyin-sim", version = "0.1.0-alpha.3" }
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
 
 [dev-dependencies]
 reyin-fixtures = { workspace = true }

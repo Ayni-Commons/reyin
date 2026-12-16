@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6K",
+  "name": "pt-asset-tag",
+  "media": {
+    "size": {
+      "width": 12000,
+      "length": 40000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 0,
+    "right": 0,
+    "bottom": 0,
+    "left": 0
+  },
+  "variables": [
+    {
+      "key": "asset_id",
+      "kind": {
+        "type": "text",
+        "maxLen": 11
+      },
+      "label": "Asset id",
+      "required": true
+    },
+    {
+      "key": "owner",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Owner",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "barcode",
+      "id": "asset-barcode",
+      "frame": {
+        "x": -10050,
+        "y": 19500,
+        "w": 30000,
+        "h": 8000
+      },
+      "rotation": 90,
+      "symbology": "code128",
+      "data": "{{asset_id}}",
+      "moduleUm": 180,
+      "heightUm": 6000,
+      "humanReadable": "none"
+    },
+    {
+      "type": "text",
+      "id": "owner-line",
+      "frame": {
+        "x": 0,
+        "y": 1000,
+        "w": 9800,
+        "h": 6000
+      },
+      "text": "{{default owner \"Unassigned\"}}",
+      "sizePt": 6,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "test"
+    ],
+    "template": true
+  }
+}

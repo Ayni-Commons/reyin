@@ -17,7 +17,7 @@ use reyin_connect::message::CrlPush;
 use reyin_connect::offer::{JobKind, JobOffer, OfferError};
 use reyin_connect::payload::{PayloadError, seal_payload};
 use reyin_connect::session::{Envelope, SessionError, SignedCertificate, Welcome};
-use reyin_connect::state::{ConnectorState, StateError};
+use reyin_connect::state::{ConnectorState, MAX_SEQUENCE_STEP, StateError};
 use reyin_model::driver::Driver;
 use std::path::Path;
 
@@ -116,7 +116,7 @@ fn signed_welcome(
         seq_base,
         issued_at: now,
     };
-    let signature = welcome.sign(signer);
+    let signature = welcome.sign(signer).unwrap();
     (welcome, signature)
 }
 
@@ -127,7 +127,8 @@ async fn c1_a_root_signed_reset_actually_applies() {
     let mut connector = open(dir.path(), &fixture).await;
     let signing_cert = fixture.signed_cert(&fixture.signing, CertRole::Signing, NOW);
     let status_cert = fixture.signed_cert(&fixture.status, CertRole::Status, NOW);
-    let revoked = signing_cert.cert.key_id.clone();
+    // The reset must leave the welcome's own signer trusted (SE-4 M2).
+    let revoked = "sha256:old-signing".to_string();
     let (crl, crl_signature) = fixture.signed_crl(6, NOW - 100, NOW + 3_600, &[]);
     let reset = RecoveryReset {
         epoch: 3,
@@ -319,7 +320,7 @@ async fn f1_a_welcome_crl_revokes_the_signing_key_for_the_session() {
         body: policy_body(&server_policy("printer")),
         signature: [0u8; 64],
     };
-    message.signature = message.signature(&fixture.signing);
+    message.signature = message.signature(&fixture.signing).unwrap();
     assert_eq!(
         connector.accept_control(&message, NOW).await,
         Err(ConnectError::Session(SessionError::Signature)),
@@ -504,7 +505,7 @@ async fn h2_expired_certificates_stop_being_accepted_after_the_welcome() {
         body: policy_body,
         signature: [0u8; 64],
     };
-    message.signature = message.signature(&signing);
+    message.signature = message.signature(&signing).unwrap();
     assert_eq!(
         connector.accept_control(&message, late).await,
         Err(ConnectError::Session(SessionError::Signature)),
@@ -662,7 +663,7 @@ async fn m1_sequence_is_a_per_connector_floor_across_key_rotation() {
         body: policy_body.clone(),
         signature: [0u8; 64],
     };
-    message.signature = message.signature(&first_key);
+    message.signature = message.signature(&first_key).unwrap();
     connector.accept_control(&message, NOW).await.unwrap();
     assert_eq!(connector.state().sequence_floor, 5);
 
@@ -710,7 +711,7 @@ async fn m1_sequence_is_a_per_connector_floor_across_key_rotation() {
         body: policy_body.clone(),
         signature: [0u8; 64],
     };
-    low.signature = low.signature(&second_key);
+    low.signature = low.signature(&second_key).unwrap();
     assert_eq!(
         connector.accept_control(&low, NOW + 60).await,
         Err(ConnectError::Replay),
@@ -718,7 +719,7 @@ async fn m1_sequence_is_a_per_connector_floor_across_key_rotation() {
     );
     let mut next = low.clone();
     next.seq = 6;
-    next.signature = next.signature(&second_key);
+    next.signature = next.signature(&second_key).unwrap();
     connector.accept_control(&next, NOW + 60).await.unwrap();
 
     // A welcome that lowers seq_base below the persisted floor is a replay.
@@ -758,6 +759,386 @@ async fn m1_sequence_is_a_per_connector_floor_across_key_rotation() {
         Err(ConnectError::Session(SessionError::Replay)),
         "a lower seq_base closes the session"
     );
+}
+
+fn policy_message(fixture: &Fixture, signer: &SigningKey, seq: u64, exp: i64) -> Envelope {
+    let mut message = Envelope {
+        connector_id: fixture.connector_id.clone(),
+        account: fixture.account.clone(),
+        kind: "policy".into(),
+        key_id: key_id(&signer.verifying_key().to_bytes()),
+        seq,
+        exp,
+        body: policy_body(&server_policy("printer")),
+        signature: [0u8; 64],
+    };
+    message.signature = message.signature(signer).unwrap();
+    message
+}
+
+/// SE-4 M2: a stolen signing key raises the floor; the root-signed reset that
+/// revokes it lowers the floor again, so the relay's next key is accepted.
+#[tokio::test]
+async fn se4_m2_a_recovery_reset_lowers_a_floor_raised_by_a_stolen_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = Fixture::new();
+    let mut connector = open(dir.path(), &fixture).await;
+    let stolen = &fixture.signing;
+    let stolen_id = key_id(&stolen.verifying_key().to_bytes());
+    let fresh = SigningKey::from_bytes(&[62u8; 32]);
+    let status_cert = fixture.signed_cert(&fixture.status, CertRole::Status, NOW);
+    let status_key_id = status_cert.cert.key_id.clone();
+    let stolen_cert = fixture.signed_cert(stolen, CertRole::Signing, NOW);
+    let fresh_cert = custom_cert(&fixture, &fresh, CertRole::Signing, NOW - 10, NOW + 100_000);
+    let (crl, crl_signature) = fixture.signed_crl(1, NOW, NOW + 3_600, &[]);
+    let (welcome, signature) = signed_welcome(
+        &fixture,
+        [1u8; 32],
+        NOW,
+        vec![stolen_cert.clone(), status_cert.clone()],
+        crl,
+        crl_signature,
+        None,
+        3,
+        stolen,
+        server_policy("printer"),
+    );
+    connector
+        .apply_welcome(&welcome, &signature, &[1u8; 32], NOW)
+        .await
+        .unwrap();
+
+    // The thief signs as far as the bound allows, twice: the floor is now far
+    // above anything the honest relay will allocate.
+    let jump = 3 + MAX_SEQUENCE_STEP;
+    for seq in [jump, jump + MAX_SEQUENCE_STEP] {
+        let message = policy_message(&fixture, stolen, seq, NOW + 60);
+        connector.accept_control(&message, NOW).await.unwrap();
+    }
+    let honest = |nonce: u8, crl_seq: u64, reset: Option<(RecoveryReset, [u8; 64])>| {
+        let epoch = reset.as_ref().map_or(0, |(reset, _)| reset.epoch);
+        let revoked = if epoch == 0 {
+            vec![]
+        } else {
+            vec![stolen_id.as_str()]
+        };
+        let (crl, crl_signature) =
+            signed_crl_custom(&fixture.status, crl_seq, epoch, NOW, NOW + 3_600, &revoked);
+        signed_welcome(
+            &fixture,
+            [nonce; 32],
+            NOW + 60,
+            vec![stolen_cert.clone(), fresh_cert.clone(), status_cert.clone()],
+            crl,
+            crl_signature,
+            reset,
+            7,
+            &fresh,
+            server_policy("printer"),
+        )
+    };
+    let (blocked, blocked_signature) = honest(2, 2, None);
+    assert_eq!(
+        connector
+            .apply_welcome(&blocked, &blocked_signature, &[2u8; 32], NOW + 60)
+            .await,
+        Err(ConnectError::Session(SessionError::Replay)),
+        "without a reset the honest relay is locked out"
+    );
+
+    let reset = RecoveryReset {
+        epoch: 1,
+        issued_at: NOW + 60,
+        connector_id: Some(fixture.connector_id.clone()),
+        floor: NOW,
+        revoked_key_ids: vec![stolen_id.clone()],
+        highest_seq: vec![(status_key_id, 2)],
+    };
+    let reset_signature = sign_reset(&fixture, &reset);
+    let (recovered, recovered_signature) = honest(3, 3, Some((reset, reset_signature)));
+    connector
+        .apply_welcome(&recovered, &recovered_signature, &[3u8; 32], NOW + 60)
+        .await
+        .expect("the reset revoking the stolen key lowers the floor");
+    assert_eq!(connector.state().last_sequence(), 7);
+    let message = policy_message(&fixture, &fresh, 8, NOW + 120);
+    connector.accept_control(&message, NOW + 60).await.unwrap();
+    assert_eq!(connector.state().last_sequence(), 8);
+}
+
+/// SE-4 M2 review: the honest relay adopted a floor the thief raised, the reset
+/// revokes every recorded key and drops the floor to 0, and the relay's next
+/// `seq_base` from a fresh key G is more than 2^32 above it: the welcome that
+/// applied the reset must still be accepted.
+#[tokio::test]
+async fn se4_m2_the_welcome_applying_a_reset_is_not_bound_by_two_to_the_32() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = Fixture::new();
+    let mut connector = open(dir.path(), &fixture).await;
+    let stolen = &fixture.signing;
+    let honest_f = SigningKey::from_bytes(&[63u8; 32]);
+    let fresh_g = SigningKey::from_bytes(&[64u8; 32]);
+    let id = |key: &SigningKey| key_id(&key.verifying_key().to_bytes());
+    let status_cert = fixture.signed_cert(&fixture.status, CertRole::Status, NOW);
+    let status_key_id = status_cert.cert.key_id.clone();
+    let certs = vec![
+        fixture.signed_cert(stolen, CertRole::Signing, NOW),
+        custom_cert(
+            &fixture,
+            &honest_f,
+            CertRole::Signing,
+            NOW - 10,
+            NOW + 100_000,
+        ),
+        custom_cert(
+            &fixture,
+            &fresh_g,
+            CertRole::Signing,
+            NOW - 10,
+            NOW + 100_000,
+        ),
+        status_cert,
+    ];
+    let welcome_from = |nonce: u8, crl_seq: u64, seq_base: u64, signer: &SigningKey| {
+        let (crl, crl_signature) = fixture.signed_crl(crl_seq, NOW, NOW + 3_600, &[]);
+        signed_welcome(
+            &fixture,
+            [nonce; 32],
+            NOW,
+            certs.clone(),
+            crl,
+            crl_signature,
+            None,
+            seq_base,
+            signer,
+            server_policy("printer"),
+        )
+    };
+    let (w1, s1) = welcome_from(1, 1, 3, stolen);
+    connector
+        .apply_welcome(&w1, &s1, &[1u8; 32], NOW)
+        .await
+        .unwrap();
+    let just_under = 3 + MAX_SEQUENCE_STEP - 1;
+    let message = policy_message(&fixture, stolen, just_under, NOW + 60);
+    connector.accept_control(&message, NOW).await.unwrap();
+    // The honest relay adopts the reported last_seq and allocates above it.
+    let relay_counter = just_under + 1;
+    let (w2, s2) = welcome_from(2, 2, relay_counter, &honest_f);
+    connector
+        .apply_welcome(&w2, &s2, &[2u8; 32], NOW)
+        .await
+        .unwrap();
+    let message = policy_message(
+        &fixture,
+        stolen,
+        relay_counter + MAX_SEQUENCE_STEP,
+        NOW + 60,
+    );
+    connector.accept_control(&message, NOW).await.unwrap();
+
+    let reset = RecoveryReset {
+        epoch: 1,
+        issued_at: NOW,
+        connector_id: Some(fixture.connector_id.clone()),
+        floor: NOW,
+        revoked_key_ids: vec![id(stolen), id(&honest_f)],
+        highest_seq: vec![(status_key_id, 2)],
+    };
+    let reset_signature = sign_reset(&fixture, &reset);
+    let revoked = [id(stolen), id(&honest_f)];
+    let revoked: Vec<&str> = revoked.iter().map(String::as_str).collect();
+    let (crl, crl_signature) = signed_crl_custom(&fixture.status, 3, 1, NOW, NOW + 3_600, &revoked);
+    let (w3, s3) = signed_welcome(
+        &fixture,
+        [3u8; 32],
+        NOW,
+        certs.clone(),
+        crl,
+        crl_signature,
+        Some((reset, reset_signature)),
+        relay_counter + 1,
+        &fresh_g,
+        server_policy("printer"),
+    );
+    connector
+        .apply_welcome(&w3, &s3, &[3u8; 32], NOW)
+        .await
+        .expect("the welcome applying the reset accepts the relay's seq_base");
+    assert_eq!(connector.state().last_sequence(), relay_counter + 1);
+    let message = policy_message(&fixture, &fresh_g, relay_counter + 2, NOW + 60);
+    connector.accept_control(&message, NOW).await.unwrap();
+}
+
+/// SE-4 M2 lead check: a thief carries the genuine reset that revokes its own
+/// key inside a welcome it signs; the welcome is refused and nothing persists,
+/// and the same reset then recovers through a welcome from a fresh key G.
+#[tokio::test]
+async fn se4_m2_a_welcome_signed_by_a_key_its_reset_revokes_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = Fixture::new();
+    let mut connector = open(dir.path(), &fixture).await;
+    let stolen = &fixture.signing;
+    let stolen_id = key_id(&stolen.verifying_key().to_bytes());
+    let fresh_g = SigningKey::from_bytes(&[65u8; 32]);
+    let status_cert = fixture.signed_cert(&fixture.status, CertRole::Status, NOW);
+    let status_key_id = status_cert.cert.key_id.clone();
+    let certs = vec![
+        fixture.signed_cert(stolen, CertRole::Signing, NOW),
+        custom_cert(
+            &fixture,
+            &fresh_g,
+            CertRole::Signing,
+            NOW - 10,
+            NOW + 100_000,
+        ),
+        status_cert,
+    ];
+    let (crl, crl_signature) = fixture.signed_crl(1, NOW, NOW + 3_600, &[]);
+    let (w1, s1) = signed_welcome(
+        &fixture,
+        [1u8; 32],
+        NOW,
+        certs.clone(),
+        crl,
+        crl_signature,
+        None,
+        3,
+        stolen,
+        server_policy("printer"),
+    );
+    connector
+        .apply_welcome(&w1, &s1, &[1u8; 32], NOW)
+        .await
+        .unwrap();
+
+    let reset = RecoveryReset {
+        epoch: 1,
+        issued_at: NOW,
+        connector_id: Some(fixture.connector_id.clone()),
+        floor: NOW,
+        revoked_key_ids: vec![stolen_id.clone()],
+        highest_seq: vec![(status_key_id, 1)],
+    };
+    let reset_signature = sign_reset(&fixture, &reset);
+    let (crl, crl_signature) = signed_crl_custom(
+        &fixture.status,
+        2,
+        1,
+        NOW,
+        NOW + 3_600,
+        &[stolen_id.as_str()],
+    );
+    let carrying = |nonce: u8, seq_base: u64, signer: &SigningKey| {
+        signed_welcome(
+            &fixture,
+            [nonce; 32],
+            NOW,
+            certs.clone(),
+            crl.clone(),
+            crl_signature,
+            Some((reset.clone(), reset_signature)),
+            seq_base,
+            signer,
+            server_policy("printer"),
+        )
+    };
+    let (hostile, hostile_signature) = carrying(2, u64::MAX, stolen);
+    assert_eq!(
+        connector
+            .apply_welcome(&hostile, &hostile_signature, &[2u8; 32], NOW)
+            .await,
+        Err(ConnectError::Session(SessionError::Signature))
+    );
+    assert_eq!(
+        connector.state().last_sequence(),
+        3,
+        "the floor does not move"
+    );
+    assert_eq!(
+        connector.state().reset_epoch,
+        0,
+        "the reset is not consumed"
+    );
+    let reloaded = ConnectorState::load(&dir.path().join("state"))
+        .await
+        .unwrap();
+    assert_eq!(reloaded.last_sequence(), 3);
+    assert_eq!(reloaded.reset_epoch, 0);
+
+    let (recovered, recovered_signature) = carrying(3, 10, &fresh_g);
+    connector
+        .apply_welcome(&recovered, &recovered_signature, &[3u8; 32], NOW)
+        .await
+        .expect("the same reset recovers through a trusted key");
+    assert_eq!(connector.state().reset_epoch, 1);
+    assert_eq!(connector.state().last_sequence(), 10);
+}
+
+/// SE-4 M2: a `seq_base` or `seq` more than 2^32 above the floor is refused
+/// and the floor does not move.
+#[tokio::test]
+async fn se4_m2_a_sequence_jump_over_two_to_the_32_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = Fixture::new();
+    let mut connector = open(dir.path(), &fixture).await;
+    let certs = || {
+        vec![
+            fixture.signed_cert(&fixture.signing, CertRole::Signing, NOW),
+            fixture.signed_cert(&fixture.status, CertRole::Status, NOW),
+        ]
+    };
+    let (crl, crl_signature) = fixture.signed_crl(1, NOW, NOW + 3_600, &[]);
+    let (poisoned, poisoned_signature) = signed_welcome(
+        &fixture,
+        [1u8; 32],
+        NOW,
+        certs(),
+        crl.clone(),
+        crl_signature,
+        None,
+        u64::MAX,
+        &fixture.signing,
+        server_policy("printer"),
+    );
+    assert_eq!(
+        connector
+            .apply_welcome(&poisoned, &poisoned_signature, &[1u8; 32], NOW)
+            .await,
+        Err(ConnectError::Session(SessionError::SequenceJump))
+    );
+    assert_eq!(connector.state().last_sequence(), 0);
+
+    let (welcome, signature) = signed_welcome(
+        &fixture,
+        [2u8; 32],
+        NOW,
+        certs(),
+        crl,
+        crl_signature,
+        None,
+        5,
+        &fixture.signing,
+        server_policy("printer"),
+    );
+    connector
+        .apply_welcome(&welcome, &signature, &[2u8; 32], NOW)
+        .await
+        .unwrap();
+    for seq in [u64::MAX, 5 + MAX_SEQUENCE_STEP + 1] {
+        let message = policy_message(&fixture, &fixture.signing, seq, NOW + 60);
+        assert_eq!(
+            connector.accept_control(&message, NOW).await,
+            Err(ConnectError::Session(SessionError::SequenceJump))
+        );
+        assert_eq!(
+            connector.state().last_sequence(),
+            5,
+            "the floor does not move"
+        );
+    }
+    let edge = policy_message(&fixture, &fixture.signing, 5 + MAX_SEQUENCE_STEP, NOW + 60);
+    connector.accept_control(&edge, NOW).await.unwrap();
 }
 
 #[tokio::test]
@@ -1143,5 +1524,38 @@ fn l6_the_embedded_payload_ephemeral_must_equal_the_signed_field() {
     assert_eq!(
         tampered.decrypt(&keys, &fixture.connector_id),
         Err(OfferError::Payload(PayloadError::KeyExchange))
+    );
+}
+
+/// Fuzz F-1 (`connect_frame` timeout): a 237-byte frame of maps nested as map
+/// keys made the canonical key sort re-encode subtrees inside its comparator, so
+/// the decoder ran for over 10 s. It must now be decoded or refused at once.
+#[test]
+fn fz1_nested_map_keys_are_refused_quickly() {
+    const FRAME: [u8; 237] = [
+        0xd0, 0xa2, 0x60, 0xa2, 0x00, 0x60, 0xa2, 0x00, 0xa2, 0x00, 0x00, 0x00, 0x00, 0x2c, 0xa3,
+        0x00, 0x00, 0x00, 0x2c, 0xa2, 0x60, 0xa2, 0x00, 0x00, 0x00, 0x2c, 0xa3, 0x00, 0x00, 0x00,
+        0x2c, 0xa2, 0x60, 0xa2, 0x00, 0xa2, 0x00, 0x00, 0x2c, 0xa2, 0x00, 0x60, 0xa2, 0x00, 0x00,
+        0x00, 0x2c, 0xa3, 0x00, 0x00, 0xa2, 0x00, 0x00, 0x00, 0x2c, 0xa3, 0x00, 0x2c, 0xa2, 0x60,
+        0xa2, 0x00, 0x00, 0x00, 0x2c, 0xa3, 0x00, 0x00, 0x00, 0x2c, 0xa2, 0x60, 0xa2, 0x00, 0xa2,
+        0x00, 0x00, 0x00, 0x2c, 0xa2, 0x60, 0xa2, 0x00, 0x00, 0x00, 0x2c, 0xa3, 0x00, 0x00, 0x00,
+        0x2c, 0xa2, 0x60, 0xa2, 0x00, 0x00, 0x00, 0x2c, 0xa3, 0x00, 0x00, 0x00, 0x2c, 0xa2, 0x60,
+        0xa2, 0x00, 0xa2, 0x00, 0x00, 0x00, 0x00, 0x2c, 0xa3, 0x00, 0x00, 0x00, 0x2c, 0xa2, 0x60,
+        0xa2, 0x00, 0x00, 0x00, 0x2c, 0xa3, 0x00, 0x00, 0x00, 0x2c, 0xa2, 0x60, 0xa2, 0x00, 0x00,
+        0x00, 0x2c, 0xa2, 0x60, 0xa2, 0x00, 0x00, 0x2c, 0xa2, 0x60, 0xa2, 0x00, 0x00, 0x00, 0x2c,
+        0xa3, 0x00, 0x00, 0x00, 0x2c, 0xa2, 0x60, 0xa2, 0x00, 0xa2, 0x00, 0x00, 0x00, 0x00, 0x2c,
+        0xa3, 0x00, 0x00, 0x00, 0x2c, 0xa2, 0x60, 0xa2, 0x00, 0x00, 0x00, 0x2c, 0xa3, 0x00, 0x00,
+        0x00, 0x2c, 0xa2, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f,
+        0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f,
+        0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f,
+        0x0f, 0x00, 0x00, 0x2c, 0xa2, 0x60, 0xa2, 0x00, 0x00, 0x2c, 0xa2, 0x60,
+    ];
+    let started = std::time::Instant::now();
+    let decoded = reyin_connect::wire::decode_frame(&FRAME);
+    let elapsed = started.elapsed();
+    assert!(decoded.is_err(), "the frame has no text `t` field");
+    assert!(
+        elapsed < std::time::Duration::from_secs(1),
+        "took {elapsed:?}"
     );
 }

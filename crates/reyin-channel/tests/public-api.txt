@@ -1,6 +1,7 @@
 destination: enum LocalKind variant LinkLocal
 destination: enum LocalKind variant Loopback
 destination: enum LocalKind variant Private
+destination: pub const LOOPBACK_PRINTER_PORTS: [u16; 12]
 destination: pub enum LocalKind
 destination: pub fn classify_local(ip: IpAddr) -> Option<LocalKind>
 destination: pub fn embedded_v4_any(ip: Ipv6Addr) -> Option<Ipv4Addr>

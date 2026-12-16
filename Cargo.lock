@@ -6772,9 +6772,10 @@ dependencies = [
 
 [[package]]
 name = "reyin"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "bytes",
+ "core-foundation",
  "libc",
  "reyin-batch",
  "reyin-core",
@@ -6806,6 +6807,7 @@ dependencies = [
  "reyin-transport-usb",
  "rusqlite",
  "rustix 1.1.6",
+ "security-framework",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -6818,11 +6820,11 @@ dependencies = [
 
 [[package]]
 name = "reyin-alloc-probe"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 
 [[package]]
 name = "reyin-batch"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "bytes",
@@ -6865,7 +6867,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-channel"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "der",
  "rcgen",
@@ -6883,7 +6885,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-cli"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -6914,7 +6916,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-connect"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "chacha20poly1305",
  "ciborium",
@@ -6948,7 +6950,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-core"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "atomicwrites",
@@ -6988,7 +6990,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-dart-glue"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -7022,7 +7024,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-data"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "calamine",
  "csv",
@@ -7047,7 +7049,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-brother-pt"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "bytes",
  "reyin-fixtures",
@@ -7058,7 +7060,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-brother-ql"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "bytes",
  "reyin-fixtures",
@@ -7069,11 +7071,11 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-catprinter"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 
 [[package]]
 name = "reyin-driver-cpcl"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "bytes",
  "reyin-fixtures",
@@ -7085,7 +7087,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-dymo"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "bytes",
  "reyin-fixtures",
@@ -7097,7 +7099,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-epl"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "reyin-fixtures",
  "reyin-model",
@@ -7108,7 +7110,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-escpos"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "bytes",
  "reyin-fixtures",
@@ -7120,7 +7122,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-niimbot"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "bytes",
  "reyin-fixtures",
@@ -7131,7 +7133,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-tspl"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "bytes",
  "reyin-fixtures",
@@ -7144,7 +7146,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-zpl"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -7158,7 +7160,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-e2e-batch-automation"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -7186,7 +7188,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-editor-core"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -7211,7 +7213,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-editor-ui"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -7252,6 +7254,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -7261,7 +7264,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-fake"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "reyin",
  "reyin-fixtures",
@@ -7269,7 +7272,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-ffi"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -7287,7 +7290,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-fixtures"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -7296,7 +7299,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-flow"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "proptest",
  "reyin-alloc-probe",
@@ -7312,7 +7315,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-formats"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "fast_image_resize",
  "image",
@@ -7324,7 +7327,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-hooks"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -7359,7 +7362,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-ipp"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -7383,7 +7386,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-local-origin"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -7391,15 +7394,23 @@ dependencies = [
 
 [[package]]
 name = "reyin-mobile-host"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
+ "async-trait",
+ "futures-core",
+ "futures-util",
+ "reyin-model",
  "reyin-target",
+ "reyin-transport-ble",
+ "serde",
  "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
 name = "reyin-model"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -7421,7 +7432,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-node"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "napi",
  "napi-build",
@@ -7437,7 +7448,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-pdf"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "bytes",
  "hayro",
@@ -7456,7 +7467,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-profiles"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "include_dir",
  "regex-lite",
@@ -7470,7 +7481,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-python"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "pyo3",
  "reyin",
@@ -7483,7 +7494,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-qr"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "bech32",
  "bs58",
@@ -7505,7 +7516,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-queue-conformance"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "bytes",
@@ -7516,7 +7527,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-raster"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "ciborium",
  "png 0.18.1",
@@ -7527,7 +7538,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-render"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "anyd",
  "bwipp-rs",
@@ -7553,7 +7564,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-server"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "http-body-util",
  "hyper",
@@ -7569,7 +7580,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-sim"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "flate2",
@@ -7585,12 +7596,13 @@ dependencies = [
 
 [[package]]
 name = "reyin-sync"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "automerge",
  "chacha20poly1305",
  "ciborium",
  "ed25519-dalek",
+ "flate2",
  "futures-util",
  "hex",
  "hkdf",
@@ -7621,11 +7633,11 @@ dependencies = [
 
 [[package]]
 name = "reyin-target"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 
 [[package]]
 name = "reyin-templates"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "icu_calendar",
  "icu_datetime",
@@ -7651,7 +7663,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-transport-ble"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "btleplug",
@@ -7660,6 +7672,8 @@ dependencies = [
  "regex-lite",
  "reyin-model",
  "reyin-profiles",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
  "uuid",
@@ -7667,7 +7681,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-transport-bt-classic"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "block2",
@@ -7688,13 +7702,15 @@ dependencies = [
 
 [[package]]
 name = "reyin-transport-tcp"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "futures-core",
  "futures-util",
  "mdns-sd",
+ "reyin-channel",
  "reyin-model",
+ "reyin-transport-tcp",
  "socket2 0.6.5",
  "tokio",
  "tracing",
@@ -7702,7 +7718,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-transport-usb"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -7716,7 +7732,7 @@ dependencies = [
 
 [[package]]
 name = "reyind"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -8051,9 +8067,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -8096,18 +8112,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -8116,9 +8132,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -10749,7 +10765,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "reyin-profiles",
  "serde",

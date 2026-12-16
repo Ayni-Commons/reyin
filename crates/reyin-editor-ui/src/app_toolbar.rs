@@ -136,7 +136,7 @@ pub(crate) fn ScreenToolbar(
 
 /// The name the printer chip shows: the printer used last, else the default
 /// printer, else "No printer". The chip only shows it; the Print screen is
-/// where it is changed.
+/// where it is changed. The toolbar reads it again after every printer change.
 pub(crate) fn print_target_name() -> String {
     let list = crate::print::prefs::known_printers();
     crate::print::prefs::last_used_key()
@@ -247,7 +247,11 @@ pub(crate) fn ToolbarActions(
             (id, label, cmd, on, if on { label } else { reason })
         })
         .collect();
-    let chip = items.contains(&Item::PrintTarget).then(print_target_name);
+    // Reading the change count makes the chip follow the printer without a reload.
+    let chip = items.contains(&Item::PrintTarget).then(|| {
+        let _ = crate::print::prefs::PRINTER_CHANGES();
+        print_target_name()
+    });
     rsx! {
         for (id, label, cmd, on, title) in buttons {
             button {
@@ -551,5 +555,43 @@ mod tests {
         assert!(html.contains("Open Print to change it"), "{html}");
         assert!(html.contains("aria-haspopup=\"menu\""), "{html}");
         assert!(html.contains("aria-label=\"More tools\""), "{html}");
+    }
+
+    #[test]
+    fn the_printer_chip_follows_a_printer_change_without_a_reload() {
+        let _guard = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        use crate::print::prefs;
+        use crate::printer_picker::FIELD;
+        fn app() -> Element {
+            let tab = use_signal(|| Tab::Design);
+            let print_opened = use_signal(|| false);
+            let editor = use_signal(|| Editor::new(crate::test_label_document(40_000, 30_000)));
+            let selected = use_signal(|| None);
+            rsx! { ToolbarActions { items: vec![Item::PrintTarget], editor, selected, tab, print_opened } }
+        }
+        // A printer this platform restores, then a nickname for it.
+        let choice = if cfg!(feature = "desktop") {
+            format!("n|chip-1{FIELD}usb{FIELD}1:1{FIELD}generic-tspl-203")
+        } else {
+            "http://127.0.0.1:8701".to_owned()
+        };
+        crate::storage::write_setting("print-printer-settings", "{\"version\":2,\"printers\":[]}");
+        crate::storage::write_setting("print-last-printer", "");
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        assert!(dioxus_ssr::render(&dom).contains("No printer"));
+        dom.in_runtime(|| assert!(prefs::save_last_printer(&choice)));
+        dom.render_immediate_to_vec();
+        let html = dioxus_ssr::render(&dom);
+        assert!(!html.contains("No printer"), "a chosen printer: {html}");
+        dom.in_runtime(|| {
+            prefs::rename_printer(&prefs::printer_key(&choice), "Front desk").expect("renamed")
+        });
+        dom.render_immediate_to_vec();
+        assert!(dioxus_ssr::render(&dom).contains("Front desk"));
+        crate::storage::write_setting("print-last-printer", "");
+        crate::storage::write_setting("print-printer-settings", "{\"version\":2,\"printers\":[]}");
     }
 }

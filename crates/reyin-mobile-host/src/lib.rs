@@ -5,7 +5,8 @@
 //! as a request (a number and a small JSON text) and the native side answers once with
 //! [`reyin_host_complete`], on any thread. [`BridgeHost`] turns that into the
 //! `reyin_target::NativeHost` operations the editor uses: the app's folders, the file picker, a
-//! confirmation window and the system browser.
+//! confirmation window and the system browser. [`BridgeBle`] does the same for Bluetooth LE: it
+//! implements `reyin_transport_ble::HostBle` over the same request table.
 //!
 //! This is the only crate of the mobile app that may hold `unsafe` code (the C entry and the
 //! vtable call); each block says why it is sound. Everything the native side returns is
@@ -16,9 +17,13 @@
 //! ```
 #![deny(unsafe_code)]
 
+mod ble;
 mod bridge;
 mod host;
 
+pub use ble::{
+    BridgeBle, MAX_ITEMS, MAX_LINKS, MAX_PAYLOAD, reyin_host_disconnected, reyin_host_notify,
+};
 pub use bridge::{
     BRIDGE_VERSION, DEADLINE, HostVtable, MAX_REPLY_BYTES, RequestKind, reyin_host_complete,
 };

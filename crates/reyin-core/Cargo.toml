@@ -29,17 +29,17 @@ render = ["dep:reyin-render"]
 templates = ["render", "dep:reyin-templates"]
 
 [dependencies]
-reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.2", optional = true }
-reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.3", optional = true }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.3", optional = true, default-features = false }
 # Portable atomic publication: Unix parent sync and Windows write-through move.
 atomicwrites = "=0.4.4"
 bytes = "1"
 futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false }
 
-reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.2" }
+reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.3" }
 reyin-model.workspace = true
-reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.2" }
+reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.3" }
 rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -56,8 +56,8 @@ tokio = { version = "1", default-features = false, features = [
 ] }
 tracing = "0.1"
 ulid = "1"
-reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.2", optional = true }
-reyin-pdf = { path = "../reyin-pdf", version = "0.1.0-alpha.2", optional = true, default-features = false, features = [
+reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.3", optional = true }
+reyin-pdf = { path = "../reyin-pdf", version = "0.1.0-alpha.3", optional = true, default-features = false, features = [
     "hayro",
 ] }
 

@@ -622,10 +622,10 @@ pub(super) fn TextPalette(
                     onclick: move |_| press_draft(draft, pending, *selection.peek(), TextAttr::Strikethrough),
                     s { "S" }
                 }
-                button { r#type: "button", "aria-label": "Highlight with white text on black", title: "Highlight", "aria-pressed": "{current.invert}", onclick: move |_| {
+                button { r#type: "button", "aria-label": "Inverted: white text on black", title: "Inverted: white text on black", "aria-pressed": "{current.invert}", onclick: move |_| {
                     let mut text = draft.write();
                     text.invert = !text.invert;
-                }, "Highlight" }
+                }, "Inverted" }
                 button {
                     r#type: "button", disabled: !has_parts,
                     title: "Clear formatting: the whole text gets one style",
@@ -1311,6 +1311,20 @@ mod tests {
         let tag = button_tag(html, label);
         let value = tag.split("aria-pressed=\"").nth(1).expect("aria-pressed");
         &value[..value.find('"').expect("a closing quote")]
+    }
+
+    /// S5: white text on black is called Inverted, not Highlight (which suggests a
+    /// marker colour).
+    #[test]
+    fn white_text_on_black_is_called_inverted() {
+        let html = palette_html(hello_world(), sel(0, 5), None);
+        let tag = button_tag(&html, "Inverted: white text on black");
+        assert!(
+            tag.contains("title=\"Inverted: white text on black\""),
+            "{tag}"
+        );
+        assert!(html.contains(">Inverted</button>"), "{html}");
+        assert!(!html.contains("Highlight"), "{html}");
     }
 
     #[test]

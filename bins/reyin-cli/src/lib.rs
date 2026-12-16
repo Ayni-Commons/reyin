@@ -17,13 +17,14 @@
 //! ```
 #![forbid(unsafe_code)]
 
+#[macro_use]
+mod output;
 mod args;
 mod commands;
 mod device;
 mod faults;
 mod fsutil;
 mod origin;
-mod output;
 mod parse;
 mod safe;
 
@@ -65,6 +66,8 @@ pub(crate) struct Global {
     pub(crate) sim: bool,
     /// Simulator fault specifications (`--sim-fault`, repeatable).
     pub(crate) sim_faults: Vec<String>,
+    /// PDF input (`--pdf-input` only, never from the environment); off by default (SE-AR1).
+    pub(crate) pdf_input: bool,
 }
 
 impl Global {
@@ -87,6 +90,7 @@ impl Global {
                 .flatten()
                 .cloned()
                 .collect(),
+            pdf_input: matches.get_flag("pdf-input"),
         }
     }
 }
@@ -101,6 +105,11 @@ pub async fn dispatch(matches: &ArgMatches) -> ExitCode {
         Ok(code) => code,
         Err(error) => output::report(&global, &error),
     }
+}
+
+/// Print one JSON document to stdout, ending quietly on a closed pipe.
+pub fn print_json(value: &serde_json::Value) {
+    output::json_document(value);
 }
 
 /// Initialize the tracing subscriber from the global `--log-level` and

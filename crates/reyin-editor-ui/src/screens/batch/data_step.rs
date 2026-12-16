@@ -29,6 +29,8 @@ pub(crate) enum DataEvent {
     Choose,
     /// "Choose the file you dropped": open the native dialog with the dropped file as a hint.
     ChooseDropped,
+    /// "Try with sample data": use the sample of the `n`-th template of the sample list (`library::sample_presets`).
+    Sample(usize),
     /// Stop reading.
     Cancel,
     /// Read the same file again with other choices.
@@ -45,6 +47,42 @@ pub(crate) enum DataEvent {
     Keep,
     /// Go on to step 2.
     Next,
+}
+
+/// "Try with sample data": a template to pick and a button, for a first look without a file.
+#[component]
+fn TrySample(on_event: EventHandler<DataEvent>) -> Element {
+    let names = use_hook(|| {
+        reyin_editor_core::library::sample_presets()
+            .into_iter()
+            .map(|preset| preset.name)
+            .collect::<Vec<_>>()
+    });
+    let mut picked = use_signal(|| 0usize);
+    rsx! {
+        div { class: "batch-panel", role: "group", "aria-labelledby": "data-sample-title",
+            h3 { class: "batch-panel-title", id: "data-sample-title", "No file yet?" }
+            p { class: "batch-muted", "Try the batch job with sample data that comes with a template." }
+            div { class: "batch-choice",
+                label { r#for: "data-sample-template", class: "batch-choice-label", "Template" }
+                select {
+                    id: "data-sample-template",
+                    class: "batch-select",
+                    onchange: move |e| {
+                        if let Ok(index) = e.value().parse::<usize>() {
+                            picked.set(index);
+                        }
+                    },
+                    for (i, name) in names.iter().enumerate() {
+                        option { key: "{i}", value: "{i}", selected: i == picked(), "{name}" }
+                    }
+                }
+            }
+            div { class: "batch-actions",
+                button { class: "btn", id: "data-sample", r#type: "button", onclick: move |_| on_event.call(DataEvent::Sample(picked())), "Try with sample data" }
+            }
+        }
+    }
 }
 
 /// The banner of a file dropped while something else is on screen: the drop opened nothing, so the
@@ -375,7 +413,10 @@ pub(crate) fn DataStepView(
                     span { class: "batch-muted", "or" }
                     button { class: "btn primary", id: "data-choose", r#type: "button", onclick: move |_| on_event.call(DataEvent::Choose), "Choose a file" }
                 }
-                FilesWeCanRead { formats: formats.clone() }
+                div { class: "batch-side",
+                    FilesWeCanRead { formats: formats.clone() }
+                    TrySample { on_event }
+                }
             }
         },
         DataState::Dropped { name } => rsx! {

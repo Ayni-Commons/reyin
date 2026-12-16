@@ -368,7 +368,7 @@ fn no_panic_corpus() {
     ];
     for name in [
         "csv/ragged.csv",
-        "csv/nul.csv",
+        "csv/nul-byte.csv",
         "json/nested.json",
         "csv/utf16le-bom.csv",
     ] {

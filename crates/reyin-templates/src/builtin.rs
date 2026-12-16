@@ -94,6 +94,60 @@ static BUILTINS: &[Builtin] = &[
         "wifi"
     ),
     builtin!(
+        "wifi-card-50x80",
+        "Wi-Fi card (50×80 mm)",
+        "Wi-Fi name, password and a join QR code on a full card.",
+        50_000,
+        80_000,
+        DieCut,
+        "wifi-card-50x80"
+    ),
+    builtin!(
+        "recovery-codes-50x80",
+        "Recovery codes (50×80 mm)",
+        "Two-step recovery codes card: service, account, four code groups and the print date.",
+        50_000,
+        80_000,
+        DieCut,
+        "recovery-codes-50x80"
+    ),
+    builtin!(
+        "recovery-codes-50x30",
+        "Recovery codes (50×30 mm)",
+        "Compact two-step recovery codes: service and two code groups.",
+        50_000,
+        30_000,
+        DieCut,
+        "recovery-codes-50x30"
+    ),
+    builtin!(
+        "router-admin-50x30",
+        "Router admin login (50×30 mm)",
+        "Device address, admin user and password for a router or other device.",
+        50_000,
+        30_000,
+        DieCut,
+        "router-admin-50x30"
+    ),
+    builtin!(
+        "shared-account-40x30",
+        "Shared account (40×30 mm)",
+        "Service, user and password for an account a household or office shares.",
+        40_000,
+        30_000,
+        DieCut,
+        "shared-account-40x30"
+    ),
+    builtin!(
+        "key-reference-40x30",
+        "SSH or API key reference (40×30 mm)",
+        "Where a key is kept, its type and fingerprint. The key itself is never printed.",
+        40_000,
+        30_000,
+        DieCut,
+        "key-reference-40x30"
+    ),
+    builtin!(
         "qr-only",
         "QR code only",
         "A single QR code with a caption.",
@@ -113,8 +167,8 @@ static BUILTINS: &[Builtin] = &[
     ),
     builtin!(
         "food-retail-us",
-        "Food retail (US FDA)",
-        "US food label with the FDA-required fields.",
+        "Food label, ingredients and allergens (English, month-first date)",
+        "Food label with product, net weight, ingredients, allergens, lot and a month-first best-by date.",
         100_000,
         50_000,
         DieCut,
@@ -122,8 +176,8 @@ static BUILTINS: &[Builtin] = &[
     ),
     builtin!(
         "food-retail-eu",
-        "Food retail (EU 1169/2011)",
-        "EU food information label (Regulation 1169/2011 fields).",
+        "Food label, ingredients and allergens (English, day-first date)",
+        "Food label with product, net quantity, ingredients, allergens, lot and a day-first best-before date.",
         100_000,
         50_000,
         DieCut,
@@ -131,8 +185,8 @@ static BUILTINS: &[Builtin] = &[
     ),
     builtin!(
         "food-retail-br",
-        "Food retail (Brazil ANVISA)",
-        "Brazilian food label (ANVISA RDC 429/2020 fields).",
+        "Food label, ingredients and allergens (Portuguese)",
+        "Food label in Portuguese with product, net content, ingredients, allergens, lot and a day-first expiry date.",
         100_000,
         50_000,
         DieCut,

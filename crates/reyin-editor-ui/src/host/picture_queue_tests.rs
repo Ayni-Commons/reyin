@@ -427,15 +427,22 @@ fn a_failed_picture_pauses_only_its_printer() {
             .iter()
             .filter(|g| g.state == GroupStateView::Running)
             .count();
-        if held == 1 && running == 1 && printed(&rig).contains(&3) {
+        // The device prints its labels before the queue records the item as done, so wait for
+        // both item states as well as the group states and the label count.
+        let list = items(&rig);
+        let has = |state| list.iter().any(|i| i.state == state);
+        if held == 1
+            && running == 1
+            && printed(&rig).contains(&3)
+            && has(ItemStateView::Failed)
+            && has(ItemStateView::Done)
+        {
             break;
         }
-        assert!(Instant::now() < deadline, "{groups:?} {:?}", printed(&rig));
+        assert!(Instant::now() < deadline, "{groups:?} {list:?}");
         std::thread::sleep(Duration::from_millis(80));
     }
     let list = items(&rig);
-    assert!(list.iter().any(|i| i.state == ItemStateView::Failed));
-    assert!(list.iter().any(|i| i.state == ItemStateView::Done));
     // The failed item says why (no value in the reason), and Try again asks nothing: it makes the
     // item wait again, keeping the copies already sent. The next Print all retries it (Q16).
     let failed = list

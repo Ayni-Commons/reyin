@@ -83,6 +83,9 @@ pub(crate) enum SourceEvent {
     PageEnd,
     /// The producer failed; the runner aborts the job.
     Failed(Error),
+    /// The producer finished the document. Only `spawn` sends it, after the
+    /// producer returned `Ok`; a stream that closes without it failed.
+    End,
 }
 
 /// Everything the producer needs for one job attempt.
@@ -109,9 +112,9 @@ pub(crate) struct ProducerPlan {
     /// the fitter and only dither, so media offsets and orientation are
     /// applied exactly once.
     pub(crate) pre_fitted: bool,
-    /// PDF backend (feature `pdf`).
+    /// PDF backend (feature `pdf`); `None` when the host left PDF input off.
     #[cfg(feature = "pdf")]
-    pub(crate) pdf_backend: Arc<dyn reyin_pdf::PdfBackend>,
+    pub(crate) pdf_backend: Option<Arc<dyn reyin_pdf::PdfBackend>>,
 }
 
 #[cfg(any(feature = "formats", feature = "pdf", feature = "render"))]
@@ -167,14 +170,88 @@ pub(crate) fn expected_physical_labels(
 
 /// Spawn the producer on a blocking thread; returns the event receiver.
 pub(crate) fn spawn(runtime: &Handle, plan: ProducerPlan) -> mpsc::Receiver<SourceEvent> {
+    spawn_with(runtime, move |tx| run(plan, tx))
+}
+
+/// Run `produce` on a blocking thread and end its stream with `End` on success,
+/// or with `Failed` on an error or a panic.
+///
+/// A decoder that panics on hostile input (SE-3 M3) must fail the job: without the
+/// catch the thread would unwind and drop `tx`. The runner treats a stream that
+/// closes without `End` as a failure too (see `attempt.rs`); the catch keeps the
+/// reason an internal error.
+fn spawn_with(
+    runtime: &Handle,
+    produce: impl FnOnce(&mpsc::Sender<SourceEvent>) -> Result<(), Error> + Send + 'static,
+) -> mpsc::Receiver<SourceEvent> {
     let (tx, rx) = mpsc::channel(BAND_CHANNEL);
     runtime.spawn_blocking(move || {
-        if let Err(e) = run(plan, &tx) {
-            send(&tx, SourceEvent::Failed(e));
-        }
+        // `AssertUnwindSafe`: after a panic nothing the closure touched is used
+        // again; only `tx` is, to send one `Failed` event.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| produce(&tx)))
+            .unwrap_or_else(|_| Err(error::internal("the document decoder panicked")));
+        send(
+            &tx,
+            result.map_or_else(SourceEvent::Failed, |()| SourceEvent::End),
+        );
         // Dropping `tx` closes the stream.
     });
     rx
+}
+
+/// Where a test makes the producer stop early (the producer-fault hook on
+/// `Inner`, test builds only).
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ProducerFault {
+    /// Panic before `Begin`.
+    PanicBeforeBegin,
+    /// Panic after the first band of the first page.
+    PanicMidPage,
+    /// Close the stream (no `Failed`) after the first band of the first page.
+    CloseMidPage,
+    /// Close the stream (no `Failed`) before `Begin`.
+    CloseBeforeBegin,
+    /// Close the stream (no `End`) after the first page ended.
+    CloseBetweenPages,
+}
+
+/// Wrap a real producer stream so it stops at `fault`.
+#[cfg(test)]
+pub(crate) fn with_fault(
+    runtime: &Handle,
+    mut real: mpsc::Receiver<SourceEvent>,
+    fault: ProducerFault,
+) -> mpsc::Receiver<SourceEvent> {
+    use ProducerFault::*;
+    // Forward the real stream up to the fault point.
+    let mut forward = move |tx: &mpsc::Sender<SourceEvent>| {
+        if matches!(fault, PanicBeforeBegin | CloseBeforeBegin) {
+            return;
+        }
+        while let Some(event) = real.blocking_recv() {
+            let stop = match fault {
+                PanicMidPage | CloseMidPage => matches!(event, SourceEvent::Band { .. }),
+                _ => matches!(event, SourceEvent::PageEnd),
+            };
+            send(tx, event);
+            if stop {
+                return;
+            }
+        }
+    };
+    match fault {
+        PanicBeforeBegin | PanicMidPage => spawn_with(runtime, move |tx| {
+            forward(tx);
+            panic!("test fault: decoder panic")
+        }),
+        CloseBeforeBegin | CloseMidPage | CloseBetweenPages => {
+            // A close with neither `End` nor `Failed`, so not through `spawn_with`.
+            let (tx, rx) = mpsc::channel(BAND_CHANNEL);
+            runtime.spawn_blocking(move || forward(&tx));
+            rx
+        }
+    }
 }
 
 fn send(tx: &mpsc::Sender<SourceEvent>, event: SourceEvent) {
@@ -267,7 +344,12 @@ fn run_pdf(plan: ProducerPlan, tx: &mpsc::Sender<SourceEvent>) -> Result<(), Err
         max_pages: PDF_MAX_PAGES,
         crop: reyin_pdf::CropMode::AutoLabel,
     };
-    let doc = plan.pdf_backend.open(plan.data.clone(), None)?;
+    // A PDF job journaled while PDF input was on is refused after a restart
+    // with it off, never rendered.
+    let Some(backend) = &plan.pdf_backend else {
+        return Err(error::unsupported_format(crate::manager::PDF_INPUT_OFF));
+    };
+    let doc = backend.open(plan.data.clone(), None)?;
     let pages = Some(doc.page_count());
     send(tx, SourceEvent::Begin { pages });
     let target = target_setup(&plan)?;
@@ -542,7 +624,9 @@ mod tests {
             language: reyin_model::document::Language::Zpl,
             pre_fitted: false,
             #[cfg(feature = "pdf")]
-            pdf_backend: std::sync::Arc::new(reyin_pdf::testutil::FakeBackend::simple()),
+            pdf_backend: Some(std::sync::Arc::new(
+                reyin_pdf::testutil::FakeBackend::simple(),
+            )),
         };
         let (tx, mut rx) = mpsc::channel(BAND_CHANNEL);
         let handle = tokio::task::spawn_blocking(move || {
@@ -558,7 +642,7 @@ mod tests {
                 }
                 SourceEvent::Page { .. } => pages += 1,
                 SourceEvent::Band { .. } => bands += 1,
-                SourceEvent::PageEnd => {}
+                SourceEvent::PageEnd | SourceEvent::End => {}
                 SourceEvent::Failed(e) => failed = Some(e),
                 SourceEvent::Raw { .. } | SourceEvent::ElementRaw { .. } => {
                     panic!("png is not raw")
@@ -597,7 +681,7 @@ mod tests {
                 #[cfg(feature = "render")]
                 language: reyin_model::document::Language::Zpl,
                 pre_fitted: true,
-                pdf_backend: Arc::new(backend),
+                pdf_backend: Some(Arc::new(backend)),
             };
             let mut rx = spawn(&Handle::current(), plan);
             let mut pages: Vec<(u32, bool, Vec<u8>)> = Vec::new();
@@ -627,5 +711,24 @@ mod tests {
                 "resume {start}"
             );
         }
+    }
+
+    /// SE-3 M3: a panic in the producer ends its stream with `Failed(EInternal)`
+    /// instead of a silent close.
+    #[tokio::test]
+    async fn a_producer_panic_sends_failed_with_an_internal_error() {
+        let mut events = spawn_with(&Handle::current(), |tx| {
+            send(tx, SourceEvent::Begin { pages: Some(1) });
+            panic!("test: decoder panic");
+        });
+        assert!(matches!(
+            events.recv().await,
+            Some(SourceEvent::Begin { .. })
+        ));
+        let Some(SourceEvent::Failed(error)) = events.recv().await else {
+            panic!("a panic must end the stream with Failed");
+        };
+        assert_eq!(error.code, reyin_model::ErrorCode::EInternal);
+        assert!(events.recv().await.is_none());
     }
 }

@@ -44,3 +44,18 @@ def test_discover_command_on_the_simulator(
     )
     assert code == 0
     assert capsys.readouterr().out.strip()
+
+
+def test_print_pdf_needs_the_pdf_input_flag(
+    tmp_path: pathlib.Path, capsys: CaptureFixture[str]
+) -> None:
+    """SE-AR1: --pdf-input turns PDF input on; without it the PDF is refused."""
+    pdf = pathlib.Path(__file__).resolve().parents[3] / "tests/fixtures/inputs/vector_2x1in.pdf"
+    args = ["print", str(pdf), "--format", "pdf"]
+    args += ["--media-width-mm", "51", "--media-length-mm", "25"]
+    off = main(["--data-dir", str(tmp_path / "off"), "--simulator", *args])
+    assert off != 0
+    assert "PDF input is off" in capsys.readouterr().err
+    on = main(["--data-dir", str(tmp_path / "on"), "--simulator", "--pdf-input", *args])
+    assert on == 0
+    assert capsys.readouterr().out.strip().split("\t")[1] == "completed"

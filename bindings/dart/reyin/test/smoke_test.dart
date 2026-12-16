@@ -72,14 +72,16 @@ LabelDocument simpleLabel({QrPayload? qr}) => LabelDocument.fromJson({
         {
           'id': 'title',
           'type': 'text',
-          'frame': {'x': 5000, 'y': 5000, 'w': 40000, 'h': 10000},
+          'frame': {'x': 5000, 'y': 2000, 'w': 40000, 'h': 8000},
           'text': 'Hello, label',
         },
         if (qr != null)
           {
             'id': 'qr',
             'type': 'qr',
-            'frame': {'x': 5000, 'y': 16000, 'w': 12000, 'h': 12000},
+            // 16 mm: the 0.4 mm module floor needs at least 116 dots (a
+            // 21-module symbol plus its quiet zone) at 203 dpi.
+            'frame': {'x': 5000, 'y': 11000, 'w': 16000, 'h': 16000},
             'payload': qr,
             'minModuleUm': 400,
           },

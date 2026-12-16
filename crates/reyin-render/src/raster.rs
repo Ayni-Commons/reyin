@@ -35,6 +35,10 @@ fn item_vertical_span(item: &Item) -> (i64, i64) {
 }
 
 pub(crate) fn compose_page(layout: &Layout, verify_qr: bool) -> Result<Bitmap, Error> {
+    #[cfg(test)]
+    if PANIC_NEXT_COMPOSE.replace(false) {
+        panic!("injected composition bug");
+    }
     let (grid_w, length) = (layout.grid_width, layout.cell.1);
     let max_bytes = (u128::from(grid_w) * u128::from(length) / 8 + u128::from(length)) as usize;
     let mut page = Bitmap::new(grid_w, length, max_bytes.max(1))
@@ -60,6 +64,13 @@ pub(crate) fn compose_page(layout: &Layout, verify_qr: bool) -> Result<Bitmap, E
         reyin_model::geometry::Rotation::R0 => page,
         rot => page.rotated(rot),
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test hook: make the next composition on this thread panic, standing in for a
+    /// rasterizer or decoder bug reached by one hostile label.
+    pub(crate) static PANIC_NEXT_COMPOSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Total dots across all QR verification regions on one page. Bounds the decode
@@ -347,16 +358,21 @@ pub(crate) fn bands(
     let mut y = 0u32;
     while y < page.height() {
         let rows = band_rows.min(page.height() - y);
-        let start = y as usize * page.stride();
-        let end = start + rows as usize * page.stride();
-        let band = RasterBand {
-            y,
-            rows,
-            width: page.width(),
-            stride: page.stride(),
-            data: &page.data()[start..end],
-        };
-        band.validate()?;
+        // Slicing is ours and guarded like composition; the sink is the caller's
+        // and runs outside the guard, so its own panics keep unwinding.
+        let band = crate::refuse_on_panic(|| {
+            let start = y as usize * page.stride();
+            let end = start + rows as usize * page.stride();
+            let band = RasterBand {
+                y,
+                rows,
+                width: page.width(),
+                stride: page.stride(),
+                data: &page.data()[start..end],
+            };
+            band.validate()?;
+            Ok(band)
+        })?;
         sink(band)?;
         y += rows;
     }

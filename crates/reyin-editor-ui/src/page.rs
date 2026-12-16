@@ -55,3 +55,36 @@ pub const SCRIPT_SRC: &str = "'unsafe-inline' 'unsafe-eval'";
 pub fn csp_meta() -> String {
     format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">")
 }
+
+/// The page script of the mobile app (iOS and Android builds) that keeps every typed character in
+/// text fields: the framework there delivers each render's edits after the next keystroke may already be in the field, and
+/// an edit carrying an older text would overwrite it (MO-3b). The script and its reasons are in
+/// `input_echo_guard.js`; `input_echo_guard_check.js` replays fast typing against it.
+pub const INPUT_ECHO_GUARD: &str = include_str!("input_echo_guard.js");
+
+/// The page script of the mobile app that records whether the last input was a touch or a key, so
+/// the style sheet hides the focus ring after a touch and keeps it for the keyboard (MO-5L). The
+/// script and its reasons are in `touch_focus.js`; the rule is in `styles/shell.css`.
+pub const TOUCH_FOCUS: &str = include_str!("touch_focus.js");
+
+/// What the mobile app (iOS and Android builds) puts in its page head: the same policy as the desktop, then the echo guard
+/// and the touch-focus script, all ahead of the framework's loader. Both scripts are fixed scripts of this
+/// program; no text from a label or a file reaches them.
+#[must_use]
+pub fn mobile_head() -> String {
+    format!(
+        "{}<script>{INPUT_ECHO_GUARD}</script><script>{TOUCH_FOCUS}</script>",
+        csp_meta()
+    )
+}
+
+/// The page of the mobile app (iOS and Android builds). The framework's own default page carries a
+/// viewport meta element without `viewport-fit=cover`, and a second one added to the head would
+/// compete with it, so the app serves its own page: the same shape as the framework's (a `main` root
+/// element, the head and body markers it inserts into) with one viewport element that covers the
+/// whole screen. The safe-area paddings of the style sheets then keep content clear of the notch and
+/// the home indicator (their insets are 0 until the page covers the screen).
+#[must_use]
+pub fn mobile_index() -> String {
+    "<!DOCTYPE html>\n<html>\n    <head>\n        <title>reyin</title>\n        <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover\">\n    </head>\n    <body>\n        <div id=\"main\"></div>\n    </body>\n</html>\n".to_string()
+}

@@ -299,3 +299,58 @@ fn viewport_keeps_pinch_zoom() {
         );
     }
 }
+
+/// S26: lines drawn as backgrounds (ruler ticks, guides, the gauge) keep their own
+/// system colours under forced colours, and a chosen option gets an outline. The block
+/// sits in the last sheet of the editor's list and its colours are `!important`, so the
+/// more specific rules of canvas.css and inspector.css cannot override it.
+#[test]
+fn drawn_lines_survive_forced_colours() {
+    let lib = include_str!("../src/lib.rs");
+    let list = lib
+        .split_once("const CSS: &str = concat!(")
+        .expect("the CSS list")
+        .1
+        .split_once(");")
+        .expect("end of the list")
+        .0;
+    let last = list
+        .lines()
+        .filter_map(|l| l.split_once("styles/")?.1.split('"').next())
+        .next_back()
+        .expect("a last sheet");
+    let css = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/styles")
+            .join(last),
+    )
+    .expect("the last sheet");
+    let (_, block) = css
+        .split_once("@media (forced-colors: active)")
+        .unwrap_or_else(|| panic!("no forced-colors block in {last}, the last sheet"));
+    for selector in [
+        ".ruler-tick",
+        ".canvas-guide",
+        ".canvas-snap-guide",
+        ".insp-gauge",
+        ".chip.on",
+    ] {
+        assert!(
+            block.contains(selector),
+            "{selector} has no forced-colors rule"
+        );
+    }
+    assert!(block.contains("forced-color-adjust:none"));
+    assert!(block.contains("CanvasText") && block.contains("Highlight"));
+    assert!(
+        block.contains("Highlight !important"),
+        "colours must win the cascade"
+    );
+    // No other sheet repeats the block, which would reopen the order question.
+    for (file, other) in components() {
+        assert!(
+            file == last || !other.contains("@media (forced-colors: active)"),
+            "{file} has its own forced-colors block"
+        );
+    }
+}

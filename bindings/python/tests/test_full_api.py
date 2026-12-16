@@ -79,7 +79,6 @@ def test_all_document_constructors_reach_the_printer(
     documents = [
         ("png", reyin.Document.png(png)),
         ("jpeg", reyin.Document.jpeg(FIXTURES / "gradient_400x300.jpg")),
-        ("pdf", reyin.Document.pdf(FIXTURES / "vector_2x1in.pdf")),
         ("pwg", reyin.Document.pwg(FIXTURES / "black1_203dpi_2x1in.pwg")),
         ("detect", reyin.Document.detect(png)),
         ("bytes", reyin.Document.bytes(png.read_bytes(), format="png")),
@@ -97,3 +96,26 @@ def test_all_document_constructors_reach_the_printer(
     )
     assert urf.state == "failed"
     assert urf.error == "E_INVALID_DOCUMENT"
+
+
+def test_pdf_input_is_off_by_default_and_renders_when_turned_on(
+    simulator_printer: reyin.sync.Printer,
+    tmp_path: pathlib.Path,
+) -> None:
+    """PDF input is off by default: PDF needs pdf_input=True."""
+    pdf = reyin.Document.pdf(FIXTURES / "vector_2x1in.pdf")
+    options = reyin.PrintOptions(copies=1)
+    with pytest.raises(reyin.ReyinError) as caught:
+        simulator_printer.print(pdf, options)
+    assert caught.value.code == "E_UNSUPPORTED_FORMAT"
+    assert "pdf_input" in str(caught.value)
+
+    manager = reyin.sync.Manager(tmp_path, simulator=True, pdf_input=True)
+    try:
+        printers = manager.discover(timeout=1.0)
+        info = manager.printer(printers[0].id).print(
+            reyin.Document.pdf(FIXTURES / "vector_2x1in.pdf"), options
+        )
+        assert info.state == "completed", f"{info.state} {info.error}"
+    finally:
+        manager.close()

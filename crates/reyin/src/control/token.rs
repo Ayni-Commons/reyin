@@ -22,8 +22,8 @@ pub(crate) const MAX_TOKEN_BYTES: u64 = 1024;
 ///
 /// It has no `Clone`, no `Serialize` and a `Debug` that shows nothing, so a host cannot
 /// copy it into a log line, a diagnostic or a script-facing view model. The bytes are
-/// overwritten when it is dropped. The only way to make one is to read the owner-only
-/// `control.token` file of the data directory.
+/// overwritten when it is dropped. The only ways to make one are to read the owner-only
+/// `control.token` file of the data directory, or (macOS) the daemon's login keychain item.
 pub struct ControlToken(Zeroizing<String>);
 
 impl fmt::Debug for ControlToken {
@@ -158,13 +158,21 @@ pub(crate) fn read_token_with(path: &Path, rule: TokenRule) -> Result<ControlTok
     file.take(MAX_TOKEN_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| refuse("it cannot be read"))?;
+    token_from_bytes(&bytes).map_err(refuse)
+}
+
+/// The content rules every token source shares (the file above, the keychain item of
+/// `keychain.rs`): text, at most [`MAX_TOKEN_BYTES`], trimmed, not empty, only
+/// [`token_char`]s. The reason is for the caller's own message.
+#[cfg(unix)]
+pub(crate) fn token_from_bytes(bytes: &[u8]) -> Result<ControlToken, &'static str> {
     if bytes.len() as u64 > MAX_TOKEN_BYTES {
-        return Err(refuse("it is larger than 1 KiB"));
+        return Err("it is larger than 1 KiB");
     }
-    let text = std::str::from_utf8(&bytes).map_err(|_| refuse("it is not text"))?;
+    let text = std::str::from_utf8(bytes).map_err(|_| "it is not text")?;
     let text = text.trim_matches(|c: char| c.is_ascii_whitespace());
     if text.is_empty() || !text.bytes().all(token_char) {
-        return Err(refuse("it does not hold a token"));
+        return Err("it does not hold a token");
     }
     Ok(ControlToken(Zeroizing::new(text.to_owned())))
 }

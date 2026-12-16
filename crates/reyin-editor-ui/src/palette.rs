@@ -48,12 +48,20 @@ pub(crate) const KINDS: [(Kind, &str, &str); 9] = [
     (Kind::Table, "Table", "table"),
 ];
 
+#[cfg(test)]
 /// A new element of `kind` with id `id`, sized to sit inside a label of
 /// `width_um` x `length_um` (a small label gets a smaller element).
 pub(crate) fn new_element(kind: Kind, width_um: i32, length_um: i32, id: &str) -> LabelElement {
     let margin = 1_000.min(width_um / 10).min(length_um / 10).max(0);
     let room_w = (width_um - 2 * margin).max(1_000);
     let room_h = (length_um - 2 * margin).max(1_000);
+    element_in(kind, (room_w, room_h), margin, id)
+}
+
+/// A new element of `kind` sized to fit a `room` (width, height in µm), with its corner at
+/// `(margin, margin)`.
+fn element_in(kind: Kind, room: (i32, i32), margin: i32, id: &str) -> LabelElement {
+    let (room_w, room_h) = room;
     let (w, h) = match kind {
         Kind::Text | Kind::Date | Kind::Counter => (room_w.min(20_000), room_h.min(6_000)),
         Kind::Qr => {
@@ -116,21 +124,23 @@ pub(crate) fn add(editor: &mut Editor, kind: Kind) -> Option<usize> {
 
 /// Like [`add`], but says why nothing was added (a barcode too long for the label).
 pub(crate) fn try_add(editor: &mut Editor, kind: Kind) -> Result<usize, &'static str> {
-    let size = editor.document().media.size;
+    let doc = editor.document().clone();
+    // A new element is sized to the safe area, not to the whole label.
+    let area = crate::safe_area::area_of(&doc);
     let base = KINDS
         .iter()
         .find(|k| k.0 == kind)
         .map_or("element", |k| k.2);
     let id = editor.unique_id(base);
-    let mut element = new_element(kind, size.width.0, size.length.map_or(30_000, |l| l.0), &id);
+    let room_h = doc.media.size.length.map_or(30_000, |_| area.h.0);
+    let mut element = element_in(kind, (area.w.0, room_h), area.x.0, &id);
     // Put it in the first free area, then make a barcode a size that draws.
-    let doc = editor.document().clone();
     crate::fit::place_in_free_area(&doc, &mut element, |candidate| match candidate {
         reyin_model::label::Element::Barcode(b) => {
             crate::fit::fit_barcode_module(&doc, &mut b.clone())
         }
         other => crate::fit::draws_alone(&doc, other).is_ok(),
-    });
+    })?;
     if let reyin_model::label::Element::Barcode(barcode) = &mut element
         && !crate::fit::fit_barcode_module(&doc, barcode)
     {
@@ -240,7 +250,14 @@ mod tests {
         for (w, l) in [(50_000, 30_000), (20_000, 12_000), (100_000, 150_000)] {
             let mut ed = Editor::new(crate::test_label_document(w, l));
             for (kind, _, _) in KINDS {
-                let i = add(&mut ed, kind).expect("added");
+                let added = try_add(&mut ed, kind);
+                // A QR code needs about 10 mm: the 9.6 mm safe area of a 20 x 12 mm label
+                // refuses it rather than add one that cannot be scanned.
+                if kind == Kind::Qr && w == 20_000 {
+                    assert_eq!(added, Err(crate::fit::NO_ROOM));
+                    continue;
+                }
+                let i = added.unwrap_or_else(|e| panic!("{kind:?} on {w}x{l}: {e}"));
                 let c = ed.document().elements[i].common().clone();
                 assert!(c.frame.x.0 >= 0 && c.frame.y.0 >= 0, "{kind:?}");
                 assert!(c.frame.x.0 + c.frame.w.0 <= w, "{kind:?} wide {w}x{l}");
@@ -248,6 +265,9 @@ mod tests {
             }
             // Twice over: ids stay unique.
             for (kind, _, _) in KINDS {
+                if kind == Kind::Qr && w == 20_000 {
+                    continue;
+                }
                 add(&mut ed, kind).expect("added again");
             }
             let mut ids: Vec<_> = ed
@@ -261,6 +281,21 @@ mod tests {
             ids.dedup();
             assert_eq!(ids.len(), n);
         }
+    }
+
+    #[test]
+    fn a_counter_goes_into_the_free_part_of_a_template() {
+        // Product / price with its promo flag and barcode taken away: a third of the label is free.
+        let mut doc = reyin_templates::builtin::get("builtin:product-price").expect("template");
+        doc.elements
+            .retain(|e| !matches!(e.common().id.as_str(), "promo-flag" | "sku-barcode"));
+        let mut ed = Editor::new(doc);
+        let i = try_add(&mut ed, Kind::Counter).expect("room for a counter");
+        let frame = ed.document().elements[i].common().frame;
+        assert!(
+            frame.y.0 >= 13_000 + 8_000,
+            "below the product line: {frame:?}"
+        );
     }
 
     #[test]

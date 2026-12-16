@@ -226,14 +226,17 @@ class Manager:
         data_dir: str | os.PathLike[str] = "~/.reyin",
         *,
         simulator: bool = False,
+        pdf_input: bool = False,
     ) -> Manager:
         """Open the engine, journal and providers under data_dir.
 
         simulator=True registers one in-process ZPL printer and is meant for
-        tests and demos.
+        tests and demos. pdf_input=True accepts PDF documents; it is off by
+        default because PDF is parsed in this process with no sandbox (a
+        known limitation).
         """
         path = os.path.expanduser(os.fspath(data_dir))
-        native = await call_async(_native.Manager.create, path, simulator)
+        native = await call_async(_native.Manager.create, path, simulator, pdf_input)
         return cls(native)
 
     async def discover(self, *, timeout: float = 5.0) -> list[PrinterInfo]:

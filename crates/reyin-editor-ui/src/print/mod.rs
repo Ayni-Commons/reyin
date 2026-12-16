@@ -4,6 +4,11 @@
 //! The Print screen composes these; the modules are deliberately free of
 //! provider construction so they can be unit tested on the host.
 
+// Looking for Bluetooth printers: the desktop app and the phone app.
+#[cfg(any(feature = "desktop", kind_mobile))]
+pub(crate) mod bluetooth_look;
+#[cfg(feature = "desktop")]
+pub(crate) mod calibrate;
 pub(crate) mod discovery;
 pub(crate) mod one;
 pub(crate) mod options;

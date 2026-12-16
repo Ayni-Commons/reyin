@@ -63,7 +63,7 @@ mod imp {
             .mutate("automation.pause", json!({"idempotency_key": key}), &key)
             .await?;
         emit(global, result, |_| {
-            println!(
+            outln!(
                 "paused: flows and webhook deliveries do not print until `reyin automation resume`"
             );
         });
@@ -95,7 +95,7 @@ mod imp {
                 let mut client = control::open(global, Need::Flow).await?;
                 let params = confirmed(json!({"idempotency_key": key}), proof);
                 let result = client.mutate("automation.resume", params, &key).await?;
-                emit(global, result, |_| println!("resumed"));
+                emit(global, result, |_| outln!("resumed"));
                 Ok(ExitCode::SUCCESS)
             }
             Decision::Declined => Ok(output::usage(
@@ -120,17 +120,17 @@ mod imp {
         emit(global, automation, |a| {
             let number = |key: &str| a[key].as_u64().unwrap_or(0);
             let flag = |key: &str| a[key].as_bool().unwrap_or(false);
-            println!("paused\t{}", if flag("paused") { "yes" } else { "no" });
-            println!("quarantined\t{}", number("quarantined"));
-            println!("connections\t{}", number("connections"));
-            println!(
+            outln!("paused\t{}", if flag("paused") { "yes" } else { "no" });
+            outln!("quarantined\t{}", number("quarantined"));
+            outln!("connections\t{}", number("connections"));
+            outln!(
                 "listening\t{}",
                 if flag("listening") { "yes" } else { "no" }
             );
-            println!("pollers\t{}", number("pollers"));
-            println!("schedules\t{}", number("schedules"));
-            println!("queued-runs\t{}", number("queued_runs"));
-            println!("local-notices\t{}", number("local_notices"));
+            outln!("pollers\t{}", number("pollers"));
+            outln!("schedules\t{}", number("schedules"));
+            outln!("queued-runs\t{}", number("queued_runs"));
+            outln!("local-notices\t{}", number("local_notices"));
         });
         Ok(ExitCode::SUCCESS)
     }

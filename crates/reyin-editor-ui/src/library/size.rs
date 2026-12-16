@@ -101,6 +101,12 @@ pub(crate) fn set_size(size: PreviewSize) {
     *PREVIEW_SIZE.write() = size;
 }
 
+/// Back to the default size, with nothing stored (Reset all settings).
+pub(crate) fn reset() {
+    crate::storage::write_setting(SETTING, "");
+    *PREVIEW_SIZE.write() = PreviewSize::DEFAULT;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

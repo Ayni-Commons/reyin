@@ -273,10 +273,10 @@ export type DocumentInput =
 /**
  * A printer command language.
  *
- * `pdf` submission needs a PDF backend: macOS/iOS use the system CoreGraphics
- * renderer; Linux/Windows need a PDFium library from the release bundle or
- * `REYIN_PDFIUM_PATH`. Without one the job fails with a typed error instead of
- * silently skipping the document.
+ * `pdf` submission is off unless the manager was created with `pdfInput: true`
+ * (a known limitation: the PDF renderer has no sandbox); then macOS/iOS use the system CoreGraphics renderer and
+ * other platforms hayro. Without it the submit fails with
+ * `E_UNSUPPORTED_FORMAT`.
  */
 export type DocumentFormat =
   | 'png'
@@ -295,6 +295,12 @@ export interface ManagerOptions {
   transports?: TransportKind[];
   /** Test/CI convenience: an in-process ZPL simulator instead of real transports. */
   simulator?: boolean;
+  /**
+   * Accept PDF documents. Off by default: PDF is parsed in this process with
+   * no sandbox (a known limitation), so a PDF job is refused with
+   * `E_UNSUPPORTED_FORMAT` until this is true.
+   */
+  pdfInput?: boolean;
 }
 
 /** Options for {@link Manager.discover}. */
@@ -541,12 +547,12 @@ export interface QrSymbol {
 export interface QrFitResult {
   /** Whether the payload fits. */
   readonly fits: boolean;
-  /** `fits-only-at-l` or `too-large` when it does not fit. */
-  readonly reason: 'fits-only-at-l' | 'too-large' | null;
+  /** `too-large` when it does not fit (a fit at level L is a fit, #75). */
+  readonly reason: 'too-large' | null;
   /** Symbol version, when it fits. */
   readonly version: number | null;
-  /** ECC level (`m`, `q` or `h`), when it fits. */
-  readonly ecc: 'm' | 'q' | 'h' | null;
+  /** ECC level (`l`, `m`, `q` or `h`), when it fits. */
+  readonly ecc: 'l' | 'm' | 'q' | 'h' | null;
   /** Module size in dots, when it fits. */
   readonly moduleDots: number | null;
   /** Module size in micrometres, when it fits. */
@@ -571,7 +577,7 @@ export interface QrToSvgOptions {
 
 /** The QR namespace: fitting and stand-alone SVG export. */
 export interface QrNamespace {
-  /** Fit a payload to an area; never returns a symbol at ECC L. */
+  /** Fit a payload to an area; a payload that fits only at ECC L comes back at L. */
   fit(payload: QrPayload, request: QrFitRequest): QrFitResult;
   /** Render a fitted symbol as SVG (options are validated). */
   toSvg(symbol: QrSymbol, options?: QrToSvgOptions): string;

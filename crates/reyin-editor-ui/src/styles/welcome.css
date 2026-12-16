@@ -40,3 +40,28 @@
 .welcome-settings:hover { background:var(--surface-quiet); }
 .welcome-settings:focus-visible { outline:var(--focus-ring-width) solid var(--focus-ring); outline-offset:var(--focus-ring-offset); }
 .welcome-foot .mobile-menu-trigger { display:inline-flex; min-height:var(--touch-min); align-items:center; }
+
+/* Forced colours (high contrast): the OS replaces every background and border colour,
+   so a line drawn as a background (ruler ticks, guides, the gauge) would vanish into the
+   page. These keep their own system colours, and a chosen option shows an outline.
+   This block stays in the last sheet of `CSS` (lib.rs) and its colours are !important, so
+   the more specific rules of canvas.css and inspector.css cannot win over it. */
+@media (forced-colors: active) {
+  .ruler-tick, .canvas-snap-guide, .canvas-guide, .insp-gauge, .insp-gauge i, .insp-gauge b { forced-color-adjust:none; }
+  .ruler-tick, .insp-gauge b { background:CanvasText !important; }
+  .ruler-tick.active, .canvas-snap-guide { background:Highlight !important; }
+  .canvas-guide { opacity:1; background:Highlight !important; }
+  .canvas-guide.vertical { background:repeating-linear-gradient(to bottom, Highlight 0 4px, transparent 4px 8px) !important; }
+  .canvas-guide.horizontal { background:repeating-linear-gradient(to right, Highlight 0 4px, transparent 4px 8px) !important; }
+  .insp-gauge { border:1px solid CanvasText; background:Canvas !important; }
+  .insp-gauge i { background:Highlight !important; }
+  .chip.on, .theme-option.active, .insp-segmented button.on, .paper-tab.on { outline:2px solid Highlight; outline-offset:-2px; }
+}
+/* On a touch screen the page covers the whole screen, so the dimmed backdrop must too: it is fixed to the screen
+   (below the top bar, which is 52 px high in shell.css, and the top inset, so the menu stays reachable) and pads for the insets itself. */
+@media (pointer:coarse) {
+  /* On a medium or wide touch screen the footer stays in view while the dialog scrolls; a narrow one wraps it into rows that would take too much of the screen. The dialog already stops above the bottom inset (the padding below), so the footer needs no inset of its own. */
+  :root:is([data-layout="medium"],[data-layout="wide"]) .welcome-foot { position:sticky; bottom:calc(-1 * var(--space-4)); z-index:1; background:var(--surface-raised); padding-bottom:var(--space-4); }
+  .welcome { position:fixed; top:calc(env(safe-area-inset-top) + 52px); right:0; bottom:0; left:0; padding:var(--space-5) calc(var(--space-5) + env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) calc(var(--space-5) + env(safe-area-inset-left)); }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .welcome { padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+}

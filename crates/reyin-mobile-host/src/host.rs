@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use crate::bridge::{self, DEADLINE, HostVtable, RequestKind};
 
 /// The native host of the app, over one [`HostVtable`].
+#[derive(Clone)]
 pub struct BridgeHost {
     vtable: Arc<HostVtable>,
     deadline: Duration,
@@ -38,7 +39,12 @@ impl BridgeHost {
     }
 
     /// Registers a request and hands it to the native side.
-    fn start(&self, kind: RequestKind, body: &Value, deadline: Option<Duration>) -> Request {
+    pub(crate) fn start(
+        &self,
+        kind: RequestKind,
+        body: &Value,
+        deadline: Option<Duration>,
+    ) -> Request {
         let id = bridge::next_id();
         bridge::register(id, kind);
         send(&self.vtable, id, body);
@@ -56,7 +62,23 @@ impl BridgeHost {
     }
 }
 
-fn send(vtable: &HostVtable, id: u64, body: &Value) {
+impl BridgeHost {
+    /// Starts a Bluetooth request: the answer is the native reply, untouched. It has no host
+    /// deadline here; the caller bounds it, and dropping the future cancels the request.
+    pub(crate) fn ask(&self, body: &Value) -> Answer<Value> {
+        Answer {
+            request: self.start(RequestKind::Ble, body, None),
+            map: Ok,
+        }
+    }
+
+    /// Tells the native side something it need not answer (a request number nobody waits for).
+    pub(crate) fn tell(&self, body: &Value) {
+        send(&self.vtable, bridge::next_id(), body);
+    }
+}
+
+pub(crate) fn send(vtable: &HostVtable, id: u64, body: &Value) {
     let text = body.to_string();
     // SAFETY: `request` was supplied with the table by the native side, which promises it can be
     // called from any thread; `text` is valid for the whole call and `len` is its length.
@@ -68,7 +90,7 @@ fn send(vtable: &HostVtable, id: u64, body: &Value) {
 
 /// One request in flight. Dropping it before its answer cancels it on the native side and
 /// marks the number abandoned, so a late answer is cleaned up (a picked copy is deleted).
-struct Request {
+pub(crate) struct Request {
     id: u64,
     vtable: Arc<HostVtable>,
     finished: bool,
@@ -95,9 +117,9 @@ impl Drop for Request {
     }
 }
 
-struct Answer<T> {
-    request: Request,
-    map: fn(Value) -> Result<T, NativeError>,
+pub(crate) struct Answer<T> {
+    pub(crate) request: Request,
+    pub(crate) map: fn(Value) -> Result<T, NativeError>,
 }
 
 impl<T> Unpin for Answer<T> {}

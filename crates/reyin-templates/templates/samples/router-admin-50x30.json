@@ -1,0 +1,6 @@
+{
+  "device": "Router or device name",
+  "address": "Admin address",
+  "username": "Admin user name",
+  "admin_key": "Admin password"
+}

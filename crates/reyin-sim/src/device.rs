@@ -18,6 +18,8 @@ pub const MAX_KEPT_PAGES: usize = 10_000;
 pub const MAX_KEPT_RASTER_BYTES: usize = 128 * 1024 * 1024;
 /// Most events kept by [`SimDevice::timeline`]; older events are dropped.
 pub const MAX_TIMELINE_EVENTS: usize = 100_000;
+/// Most raw bytes kept by [`SimDevice::received_bytes`]; later bytes are not recorded.
+pub const MAX_RECORDED_BYTES: usize = 16 * 1024 * 1024;
 /// Most formats waiting in the print buffer; further formats are rejected, like a
 /// printer whose memory is full.
 pub const MAX_BUFFERED_FORMATS: usize = 1024;
@@ -137,6 +139,8 @@ pub enum SimEvent {
     Canceled(usize),
     /// One blank label fed; not counted as a printed job label.
     BlankFed,
+    /// A media-sensor calibration command (ZPL `~JC`, TSPL `GAPDETECT` or `BLINEDETECT`).
+    Calibrated,
 }
 
 /// A format waiting to print.
@@ -172,6 +176,7 @@ pub(crate) struct State {
     reply_random: u64,
     pub(crate) replies: VecDeque<u8>,
     timeline: VecDeque<SimEvent>,
+    recorded: Vec<u8>,
     timeline_bytes: usize,
     pub(crate) plugged: bool,
     pub(crate) port: u32,
@@ -265,6 +270,7 @@ impl SimDevice {
                 reply_random: 0x4D59_5DF4_D0F3_3173,
                 replies: VecDeque::new(),
                 timeline: VecDeque::new(),
+                recorded: Vec::new(),
                 timeline_bytes: 0,
                 plugged: true,
                 port: 1,
@@ -413,6 +419,12 @@ impl SimDevice {
     /// Everything that happened, in order (the last [`MAX_TIMELINE_EVENTS`]).
     pub fn timeline(&self) -> Vec<SimEvent> {
         self.lock().timeline.iter().cloned().collect()
+    }
+
+    /// The raw bytes received so far, in order (at most `MAX_RECORDED_BYTES`), so a test
+    /// can look for the commands that reached the device.
+    pub fn received_bytes(&self) -> Vec<u8> {
+        self.lock().recorded.clone()
     }
 
     /// Whether the device is plugged in.
@@ -591,6 +603,9 @@ impl SimDevice {
             _ => data.len(),
         };
         state.bytes_received += take as u64;
+        let room = MAX_RECORDED_BYTES.saturating_sub(state.recorded.len());
+        let kept = take.min(room);
+        state.recorded.extend_from_slice(&data[..kept]);
         state.log(SimEvent::Received(take));
         if matches!(effect, Some(Effect::Cover(_))) {
             state.cover_open = true;
@@ -761,7 +776,7 @@ impl SimDevice {
             Action::TearOff(value) => {
                 let _ = value;
             }
-            Action::Calibrate => {}
+            Action::Calibrate => s.log(SimEvent::Calibrated),
             Action::Error(e) => s.log(SimEvent::Rejected(e)),
         }
     }

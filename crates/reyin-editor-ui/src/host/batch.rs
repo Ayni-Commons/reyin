@@ -166,6 +166,20 @@ impl BatchApi for LocalBatchApi {
         self.files.pick(self.picker.as_ref(), hint).await
     }
 
+    async fn use_sample(&self, index: usize) -> Result<PickedFile, ApiError> {
+        // Only a position in the host's own list is accepted; the name shown is the preset's.
+        let preset = reyin_editor_core::library::sample_presets()
+            .into_iter()
+            .nth(index)
+            .ok_or_else(|| ApiError::new(ApiErrorKind::NotFound))?;
+        let bytes = preset
+            .sample_data()
+            .ok_or_else(|| ApiError::new(ApiErrorKind::NotFound))?;
+        Ok(self
+            .files
+            .register_sample(&format!("{} sample data", preset.name), bytes))
+    }
+
     async fn read_data(
         &self,
         file: FileHandle,
@@ -468,6 +482,7 @@ impl BatchApi for LocalBatchApi {
 mod tests {
     use super::*;
     use crate::host::pick::TestPicker;
+    use reyin_editor_core::screens::batch::data_step::FormatChoice;
     use std::future::Future;
 
     fn run<F: Future>(future: F) -> F::Output {
@@ -513,5 +528,46 @@ mod tests {
         // A cancelled dialog reads nothing.
         *picker.answer.borrow_mut() = None;
         assert!(run(api.pick_file(None)).expect("ok").is_none());
+    }
+
+    fn sample_api() -> LocalBatchApi {
+        let templates = TemplateHost::new(None, Rc::new(crate::host::templates::library_presets));
+        LocalBatchApi::with(Rc::new(TestPicker::cancelling()), templates)
+    }
+
+    #[test]
+    fn every_preset_with_a_sample_loads_in_the_batch_job() {
+        let api = sample_api();
+        let offered = reyin_editor_core::library::sample_presets();
+        assert!(!offered.is_empty(), "some presets carry samples");
+        let with_sample = reyin_editor_core::library::builtin_presets()
+            .iter()
+            .filter(|p| !p.sample.is_empty())
+            .count();
+        assert_eq!(offered.len(), with_sample);
+        for (index, preset) in offered.iter().enumerate() {
+            let file =
+                run(api.use_sample(index)).unwrap_or_else(|e| panic!("{}: {e:?}", preset.id));
+            assert_eq!(file.name.as_str(), format!("{} sample data", preset.name));
+            let summary = run(api.read_data(file.handle, ReadChoices::default()))
+                .unwrap_or_else(|e| panic!("{}: {e:?}", preset.id));
+            assert_eq!(summary.format, FormatChoice::Json, "{}", preset.id);
+            assert_eq!(summary.rows, 1, "{}", preset.id);
+            assert_eq!(summary.columns.len(), preset.sample.len(), "{}", preset.id);
+            run(api.check_unchanged(file.handle)).expect("a sample never changes");
+            run(api.rank_templates(summary.table))
+                .unwrap_or_else(|e| panic!("{}: {e:?}", preset.id));
+            api.release_data(summary.table);
+        }
+    }
+
+    #[test]
+    fn an_index_off_the_list_offers_no_sample() {
+        let api = sample_api();
+        let count = reyin_editor_core::library::sample_presets().len();
+        for index in [count, count + 1, usize::MAX] {
+            let error = run(api.use_sample(index)).expect_err("off the list");
+            assert_eq!(error.kind, ApiErrorKind::NotFound, "{index}");
+        }
     }
 }

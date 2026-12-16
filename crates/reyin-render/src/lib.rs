@@ -139,6 +139,13 @@
 //! ```
 #![forbid(unsafe_code)]
 
+// Lets the unit tests share the integration tests' helpers, which name this crate.
+#[cfg(test)]
+extern crate self as reyin_render;
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod test_common;
+
 mod assets;
 mod barcode;
 mod bitmap;
@@ -154,10 +161,11 @@ mod scale;
 mod target;
 mod text;
 
-use std::sync::Mutex;
+use std::panic::AssertUnwindSafe;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use reyin_model::Error;
 use reyin_model::raster::RasterBand;
+use reyin_model::{Error, ErrorCode};
 use time::OffsetDateTime;
 
 pub use assets::{AssetSource, NoAssets};
@@ -177,6 +185,27 @@ use crate::layout::ImageCache;
 pub struct Renderer {
     fonts: Mutex<Fonts>,
     cache: Mutex<ImageCache>,
+}
+
+/// Lock `m`; if an earlier holder panicked, reset the state with `reset` and clear the
+/// poison so the renderer keeps working.
+fn recover<'a, T>(m: &'a Mutex<T>, reset: impl FnOnce(&mut T)) -> MutexGuard<'a, T> {
+    m.lock().unwrap_or_else(|poisoned| {
+        let mut guard = poisoned.into_inner();
+        reset_poisoned(&mut *guard, reset);
+        m.clear_poison();
+        guard
+    })
+}
+
+/// Reset state left behind by a panicking holder, with a warning so a silent clear
+/// cannot hide the bug that caused it.
+fn reset_poisoned<T>(state: &mut T, reset: impl FnOnce(&mut T)) {
+    tracing::warn!(
+        state = std::any::type_name::<T>(),
+        "renderer lock was poisoned by an earlier panic; its caches were reset"
+    );
+    reset(state);
 }
 
 impl std::fmt::Debug for Renderer {
@@ -199,10 +228,13 @@ impl Renderer {
     /// dependency uses an unmaintained font parser (RUSTSEC-2026-0192), and this
     /// in-process API does not sandbox hostile font input.
     pub fn add_font(&mut self, data: Vec<u8>) -> Result<FontId, RenderError> {
-        self.fonts
-            .lock()
-            .map_err(|_| RenderError::Font("font lock poisoned".into()))?
-            .add_font(data)
+        let poisoned = self.fonts.is_poisoned();
+        self.fonts.clear_poison();
+        let fonts = self.fonts.get_mut().unwrap_or_else(PoisonError::into_inner);
+        if poisoned {
+            reset_poisoned(fonts, Fonts::reset_caches);
+        }
+        fonts.add_font(data)
     }
 
     /// Lay out a document for a device. Validates geometry, measures auto-length
@@ -216,15 +248,9 @@ impl Renderer {
         device: &DeviceTarget,
         now: OffsetDateTime,
     ) -> Result<Layout, RenderError> {
-        let mut fonts = self
-            .fonts
-            .lock()
-            .map_err(|_| RenderError::Font("font lock poisoned".into()))?;
-        let mut cache = self
-            .cache
-            .lock()
-            .map_err(|_| RenderError::Image("image cache lock poisoned".into()))?;
-        layout::layout_document(&mut fonts, &mut cache, &[doc], assets, device, now, true)
+        self.with_state(|fonts, cache| {
+            layout::layout_document(fonts, cache, &[doc], assets, device, now, true)
+        })
     }
 
     /// Data merge: lay out one page of a multi-record job. `docs` are consecutive
@@ -242,16 +268,36 @@ impl Renderer {
                 "layout_merge needs at least one record".into(),
             ));
         }
-        let mut fonts = self
-            .fonts
-            .lock()
-            .map_err(|_| RenderError::Font("font lock poisoned".into()))?;
-        let mut cache = self
-            .cache
-            .lock()
-            .map_err(|_| RenderError::Image("image cache lock poisoned".into()))?;
         let refs: Vec<&ResolvedLabel> = docs.iter().collect();
-        layout::layout_document(&mut fonts, &mut cache, &refs, assets, device, now, false)
+        self.with_state(|fonts, cache| {
+            layout::layout_document(fonts, cache, &refs, assets, device, now, false)
+        })
+    }
+
+    /// Run one layout with the font database and the image cache locked.
+    ///
+    /// The renderer is shared by every job of a process, so one document must not
+    /// break it for the next. A panic inside `f` (a decoder or shaper bug reached by
+    /// one hostile label) is caught here, while both locks are still held, so it never
+    /// poisons them: the caches it may have left half-written are dropped and only this
+    /// document fails, with `EInternal`. A lock poisoned some other way is recovered and
+    /// reset the same way rather than failing every later layout. The catch relies on
+    /// panics unwinding (`panic = "unwind"`, the default); under `panic = "abort"` the
+    /// process ends instead.
+    fn with_state<T>(
+        &self,
+        f: impl FnOnce(&mut Fonts, &mut ImageCache) -> Result<T, RenderError>,
+    ) -> Result<T, RenderError> {
+        let mut fonts = recover(&self.fonts, Fonts::reset_caches);
+        let mut cache = recover(&self.cache, |c| *c = ImageCache::default());
+        // Unwind safety: on a panic both caches are reset below before the locks are
+        // released, so no state the panic interrupted is observed by a later layout.
+        let run = std::panic::catch_unwind(AssertUnwindSafe(|| f(&mut fonts, &mut cache)));
+        run.unwrap_or_else(|_| {
+            fonts.reset_caches();
+            *cache = ImageCache::default();
+            Err(RenderError::Model(internal_failure()))
+        })
     }
 
     /// Rasterize the laid-out page band by band (packed MSB-first, 1 = black).
@@ -265,7 +311,9 @@ impl Renderer {
         band_rows: u32,
         sink: &mut dyn FnMut(RasterBand<'_>) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let page = raster::compose_page(layout, true)?;
+        // Composition and band slicing (inside `bands`) are guarded; only the call
+        // into the caller's `sink` is not, so a panic there keeps unwinding.
+        let page = refuse_on_panic(|| raster::compose_page(layout, true))?;
         raster::bands(&page, band_rows, &mut *sink)
     }
 
@@ -279,25 +327,111 @@ impl Renderer {
     /// A layout without a QR symbol returns at once. Otherwise the page is composed in
     /// memory (bounded by the page size limit); an unknown or oversized page is an error,
     /// never a pass. Fails with `EQrVerifyFailed`, or `EDocumentTooLarge` when the page or
-    /// the verification budget is over its limit.
+    /// the verification budget is over its limit. A panic while composing or decoding
+    /// refuses only this label with `EInternal`, as for every render step.
     pub fn verify_symbols(&self, layout: &Layout) -> Result<(), Error> {
         if layout.qr_checks.is_empty() {
             return Ok(());
         }
-        raster::compose_page(layout, true).map(drop)
+        refuse_on_panic(|| raster::compose_page(layout, true).map(drop))
     }
 
     /// Preview: the exact 1-bit raster as a PNG (never a re-render), optionally
     /// upscaled and with guides. See [`PreviewOptions`]. Previews skip the drawn-QR
     /// decode so the editor can show an overlapped or mid-edit symbol.
     pub fn preview_png(&self, layout: &Layout, opts: PreviewOptions) -> Result<Vec<u8>, Error> {
-        preview::preview_png(layout, opts)
+        refuse_on_panic(|| preview::preview_png(layout, opts))
     }
 
     /// The print raster as a PNG: the same pixels as [`Self::preview_png`], but
     /// every drawn QR symbol is decoded first and a symbol that does not scan
     /// fails with `EQrVerifyFailed`.
     pub fn print_png(&self, layout: &Layout) -> Result<Vec<u8>, Error> {
-        preview::print_png(layout, PreviewOptions::default())
+        refuse_on_panic(|| preview::print_png(layout, PreviewOptions::default()))
+    }
+}
+
+/// The refusal for a label the renderer panicked on: only that label fails.
+fn internal_failure() -> Error {
+    Error::new(
+        ErrorCode::EInternal,
+        "the renderer failed unexpectedly on this label; the label is refused \
+         and later labels are not affected",
+    )
+}
+
+/// Run one lock-free render step (composition, symbol decode, PNG encoding) and turn
+/// a panic inside it (a decoder or rasterizer bug reached by one hostile label) into
+/// [`internal_failure`], so a shared caller such as preflight or a batch keeps going.
+/// These steps read the immutable [`Layout`] and build their own page, so a caught
+/// panic leaves no shared state behind (unlike [`Renderer::with_state`], no lock or
+/// cache is involved). Like that guard, it needs `panic = "unwind"`.
+pub(crate) fn refuse_on_panic<T>(f: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    std::panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| Err(internal_failure()))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use reyin_model::geometry::{Rect, Rotation};
+    use reyin_model::label::{Ecc, Element, ElementCommon, QrElement};
+    use reyin_model::units::Um;
+
+    use super::*;
+    use crate::raster::PANIC_NEXT_COMPOSE;
+    use crate::test_common::*;
+
+    /// A label with one QR code, so the symbol check composes and decodes the page.
+    fn qr_layout(renderer: &Renderer) -> Layout {
+        let qr = Element::Qr(QrElement {
+            common: ElementCommon {
+                id: "q".into(),
+                frame: Rect {
+                    x: Um(3000),
+                    y: Um(3000),
+                    w: Um(30_000),
+                    h: Um(30_000),
+                },
+                rotation: Rotation::R0,
+                locked: false,
+                hidden: false,
+                print_if: None,
+            },
+            payload: serde_json::json!({"format": "text", "text": "next label"}),
+            ecc: Ecc::M,
+            min_module_um: Um(400),
+            version: None,
+            logo: None,
+        });
+        let doc = doc("qr", &label_media(50, 40), vec![qr]);
+        let device = device(media(50, 40, 203), 203);
+        renderer.layout(&doc, &NoAssets, &device, NOW).unwrap()
+    }
+
+    /// A panic in a lock-free step (symbol check, raster, preview, print PNG) refuses
+    /// only that label with `EInternal`; the same renderer and layout work next time.
+    #[test]
+    fn a_panicking_render_step_refuses_only_that_label() {
+        let renderer = Renderer::new(FontSet::bundled());
+        let layout = qr_layout(&renderer);
+        type Step<'a> = (&'a str, &'a dyn Fn() -> Result<(), Error>);
+        let steps: [Step<'_>; 4] = [
+            ("verify_symbols", &|| renderer.verify_symbols(&layout)),
+            ("rasterize", &|| {
+                renderer.rasterize(&layout, 64, &mut |_| Ok(()))
+            }),
+            ("preview_png", &|| {
+                renderer
+                    .preview_png(&layout, PreviewOptions::default())
+                    .map(drop)
+            }),
+            ("print_png", &|| renderer.print_png(&layout).map(drop)),
+        ];
+        for (name, step) in steps {
+            PANIC_NEXT_COMPOSE.set(true);
+            let err = step().unwrap_err();
+            assert_eq!(err.code, ErrorCode::EInternal, "{name}: {err}");
+            step().unwrap_or_else(|e| panic!("{name} after the panic: {e}"));
+        }
     }
 }

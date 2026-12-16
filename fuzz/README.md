@@ -11,10 +11,18 @@ Build all targets without running them:
 
     cargo check --manifest-path fuzz/Cargo.toml --bins
 
-Smoke one target (the toolchain is the pinned stable one; cargo-fuzz needs the
-nightly sanitizer flags, enabled here with `RUSTC_BOOTSTRAP=1`):
+Smoke one target. cargo-fuzz needs the nightly sanitizer flags and the AddressSanitizer
+runtime, so use a rustup nightly toolchain with its `bin/` directory first on `PATH`
+(`rustup toolchain install nightly`):
 
-    RUSTC_BOOTSTRAP=1 cargo fuzz run <target> -- -runs=2000 -rss_limit_mb=4096 -timeout=10
+    export PATH="$HOME/.rustup/toolchains/nightly-aarch64-apple-darwin/bin:$PATH"
+    cargo fuzz run <target> -- -runs=2000 -rss_limit_mb=4096 -timeout=10
+
+The path above is the macOS (Apple silicon) name; `rustup toolchain list` shows yours. The
+route that does not work on macOS is a stable Homebrew Rust with `RUSTC_BOOTSTRAP=1`: that
+toolchain ships no ASan runtime, so every target fails to link with
+`library 'rustc-stable_rt.asan' not found`. Homebrew's `cargo` also ignores `+nightly`, which
+is why the nightly `bin/` must come first on `PATH` instead.
 
 A timed local campaign uses `-max_total_time=<seconds>` instead of `-runs`.
 cargo-fuzz builds every target with AddressSanitizer by default. Corpus and
@@ -27,12 +35,12 @@ only when it contains no personal data.
 | Area | Targets |
 | --- | --- |
 | Connector relay | `connect_frame` (strict frame decoder and every typed parser), `connect_offer` (job-offer parse, policy, decryption, E2E open) |
-| Sync | `sync_frame` (CBOR frames and sealed workspace payload), `sync_pairing` (pairing URI and sealed payload), `sync_item` (Automerge item documents and incremental changes) |
+| Sync | `sync_frame` (CBOR frames and sealed workspace payload), `sync_pairing` (pairing URI and sealed payload), `sync_item` (Automerge item documents and incremental changes, through the product's `guard_decoder`: panics from outside the workspace are left to the guard; inputs the loader refuses are skipped by the product's own check) |
 | Formats | `png`, `jpeg`, `pwg`, `urf` |
 | PDF | `pdf` (worker protocol decoder, plus PDFium open/render when available) |
 | IPP | `ipp_request` |
 | Templates | `templates_csv`, `templates_expr` |
-| Data readers | `fuzz_csv` (random encodings and options), `fuzz_json`, `fuzz_ndjson` (`reyin-data`), `fuzz_preset_parse` (mapping preset file), `fuzz_interpolate`, `fuzz_condition_eval`, `fuzz_encode_path_value` (flow language evaluators in `reyin-flow`: built and checked, never run coverage-guided, no seed corpus; `crates/reyin-flow/tests/lang.rs`, `conditions.rs` and `lang_alloc.rs` are the bounded stand-in; a coverage-guided run is a pre-release gate, not a claim), `fuzz_parse_flow` (flow definition file: canonical fixed point, bounded issues and allocations; built and checked, not yet run coverage-guided (no coverage-guided result is claimed; BA-02 stays open); seed corpus `fuzz/corpus/fuzz_parse_flow/` (the valid, canonical, invalid and invalid_extra vectors, committed with `git add -f` because the corpus folder is ignored); the stable-toolchain test `fuzz_parse_flow` in `crates/reyin-flow/tests/props.rs` replays the vectors and the seed corpus and a bounded, seeded mutation round with the same assertions, and `alloc_bound.rs` bounds allocations), `fuzz_pack_parse` (label pack file: canonical fixed point and the key-material rule), `fuzz_pack_expand` (pack grouping and expansion under the pack limits); XLSX (feature `xlsx`, F1-152): `fuzz_xlsx_zip` (archive layer), `fuzz_xlsx_xml` (XML module, structure-aware generator), `fuzz_xlsx_reader` (whole workbook), `fuzz_xlsx_numfmt` (classifier against an independent reference), `fuzz_xlsx_cellref` (references against an independent parse); each fails on a panic, a timeout or a single allocation over 8 MiB (`reyin-alloc-probe`); shared generator `fuzz/xlsx_gen.rs` |
+| Data readers | `fuzz_csv` (random encodings and options), `fuzz_json`, `fuzz_ndjson` (`reyin-data`), `fuzz_preset_parse` (mapping preset file), `fuzz_interpolate`, `fuzz_condition_eval`, `fuzz_encode_path_value` (flow language evaluators in `reyin-flow`: built and checked, never run coverage-guided, no seed corpus; `crates/reyin-flow/tests/lang.rs`, `conditions.rs` and `lang_alloc.rs` are the bounded stand-in; a coverage-guided run is a pre-release gate, not a claim), `fuzz_parse_flow` (flow definition file: canonical fixed point, bounded issues and allocations; built and checked, not yet run coverage-guided (no coverage-guided result is claimed; that run stays an open item); seed corpus `fuzz/corpus/fuzz_parse_flow/` (the valid, canonical, invalid and invalid_extra vectors, committed with `git add -f` because the corpus folder is ignored); the stable-toolchain test `fuzz_parse_flow` in `crates/reyin-flow/tests/props.rs` replays the vectors and the seed corpus and a bounded, seeded mutation round with the same assertions, and `alloc_bound.rs` bounds allocations), `fuzz_pack_parse` (label pack file: canonical fixed point and the key-material rule), `fuzz_pack_expand` (pack grouping and expansion under the pack limits); XLSX (feature `xlsx`): `fuzz_xlsx_zip` (archive layer), `fuzz_xlsx_xml` (XML module, structure-aware generator), `fuzz_xlsx_reader` (whole workbook), `fuzz_xlsx_numfmt` (classifier against an independent reference), `fuzz_xlsx_cellref` (references against an independent parse); each fails on a panic, a timeout or a single allocation over 8 MiB (`reyin-alloc-probe`); shared generator `fuzz/xlsx_gen.rs` |
 | QR | `qr_payload` |
 | Store/FFI | `ffi_host_codec`, `ffi_label_admission` |
 | Drivers | `zpl_*`, `tspl_*`, `epl_*`, `cpcl_*`, `escpos_*`, `brother_ql_*`, `brother_pt_*`, `dymo_status`, `niimbot_*` probe/status/packet targets |

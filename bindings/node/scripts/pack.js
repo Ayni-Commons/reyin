@@ -6,8 +6,9 @@
 //   dist/tarballs/reyin-<version>.tgz             the main package
 //   dist/tarballs/reyin-<platform>-<version>.tgz  the matching @reyin/<platform>
 //
-// No registry is touched and nothing is published. This is the local stand-in
-// for a multi-platform CI build.
+// Both manifests stay private unless `--npm-release` is given. No registry is
+// touched and nothing is published. This is the local stand-in for a
+// multi-platform CI build.
 
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -15,22 +16,14 @@ const path = require('node:path');
 
 const { executableName, platformKey } = require('../lib/native.js');
 const { run: runNpm } = require('./npm-cli.js');
+const { PLATFORM_META, parseArgs, buildNativeArgs, mainManifest, platformManifest } = require('./pack-manifests.js');
 
-const release = !process.argv.includes('--debug');
 const nodeRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(nodeRoot, '..', '..');
 const distDir = path.join(nodeRoot, 'dist');
 const mainDir = path.join(distDir, 'reyin');
 const platformDir = path.join(distDir, 'platform');
 const tarballDir = path.join(distDir, 'tarballs');
-
-const PLATFORM_META = {
-  'darwin-arm64': { os: ['darwin'], cpu: ['arm64'] },
-  'linux-x64-gnu': { os: ['linux'], cpu: ['x64'], libc: ['glibc'] },
-  'linux-arm64-gnu': { os: ['linux'], cpu: ['arm64'], libc: ['glibc'] },
-  'win32-x64-msvc': { os: ['win32'], cpu: ['x64'] },
-  'win32-arm64-msvc': { os: ['win32'], cpu: ['arm64'] },
-};
 
 function copy(relative) {
   const source = path.join(nodeRoot, relative);
@@ -54,6 +47,9 @@ function copyNotices(destinationDir) {
 }
 
 function main() {
+  // `release` is the cargo profile; `npmRelease` drops "private": true from the
+  // packed manifests so the owner can `npm publish` them.
+  const { release, npmRelease } = parseArgs(process.argv.slice(2));
   const key = platformKey();
   if (!key) {
     throw new Error(
@@ -71,9 +67,7 @@ function main() {
 
   execFileSync(
     process.execPath,
-    [path.join(nodeRoot, 'scripts', 'build-native.js')].concat(
-      release ? [] : ['--debug'],
-    ),
+    [path.join(nodeRoot, 'scripts', 'build-native.js'), ...buildNativeArgs({ release })],
     { cwd: nodeRoot, stdio: 'inherit' },
   );
 
@@ -95,44 +89,19 @@ function main() {
     copy(relative);
   }
   copyNotices(mainDir);
-  const mainPackage = {
-    name: pkg.name,
-    version: pkg.version,
-    // Keep the packed manifest private too: the maintainer-run release removes this
-    // flag intentionally; an accidental npm publish must not ship a local build.
-    private: true,
-    description: pkg.description,
-    main: pkg.main,
-    types: pkg.types,
-    exports: pkg.exports,
-    bin: pkg.bin,
-    files: pkg.files,
-    engines: pkg.engines,
-    license: pkg.license,
-    repository: pkg.repository,
-    napi: pkg.napi,
-    optionalDependencies: pkg.optionalDependencies,
-  };
+  const mainPackage = mainManifest(pkg, { npmRelease });
   fs.writeFileSync(
     path.join(mainDir, 'package.json'),
     JSON.stringify(mainPackage, null, 2) + '\n',
   );
 
   // Platform package: the addon and the bundled CLI next to it.
-  const platformName = '@reyin/' + key;
-  const platformPackage = {
-    name: platformName,
-    version: pkg.version,
-    description: 'Reyin native addon and CLI for ' + key + '.',
-    main: 'reyin_node.node',
+  const platformPackage = platformManifest(pkg, {
+    key,
+    meta,
     files: ['reyin_node.node', executableName(), ...RUNTIME_NOTICES],
-    os: meta.os,
-    cpu: meta.cpu,
-    libc: meta.libc,
-    license: pkg.license,
-    repository: pkg.repository,
-    private: true,
-  };
+    npmRelease,
+  });
   fs.writeFileSync(
     path.join(platformDir, 'package.json'),
     JSON.stringify(platformPackage, null, 2) + '\n',
@@ -146,6 +115,17 @@ function main() {
   fs.copyFileSync(cliSource, cliDestination);
   fs.chmodSync(cliDestination, 0o755);
   copyNotices(platformDir);
+
+  // A release pack must hold an addon that still loads (its install name and any strip can break it).
+  if (release) {
+    const staged = path.join(platformDir, 'reyin_node.node');
+    try {
+      execFileSync(process.execPath, ['-e', 'require(process.argv[1])', staged], { stdio: 'pipe' });
+    } catch (error) {
+      throw new Error('the packed addon does not load: ' + staged + '\n' + (error.stderr || error.message));
+    }
+    console.log('load check passed: ' + staged);
+  }
 
   for (const [directory, files] of [
     [mainDir, ['LICENSE-APACHE', 'LICENSE-MIT', 'THIRD_PARTY_NOTICES']],

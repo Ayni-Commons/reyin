@@ -30,6 +30,7 @@ fn main() -> Result<(), reyin::Error> {
     )?;
     assert_eq!(info.state, reyin::JobState::Completed);
     assert_eq!(device.printed().len(), 1);
+    println!("sim-print: 1 label printed on the simulator");
     manager.shutdown()?;
     drop(printer);
     drop(manager);

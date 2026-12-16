@@ -8,6 +8,7 @@
 .batch-muted { margin:0; font-size:var(--text-body); color:var(--text-secondary); overflow-wrap:anywhere; }
 .batch-name { font-weight:600; color:var(--text-primary); overflow-wrap:anywhere; }
 .batch-two { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:var(--space-4); align-items:start; }
+.batch-side { display:flex; flex-direction:column; gap:var(--space-4); }
 :root:is([data-layout="narrow"],[data-layout="compact"]) .batch-two { grid-template-columns:minmax(0,1fr); }
 .batch-drop { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--space-3); padding:var(--space-7) var(--space-5); border:2px dashed var(--border-strong); border-radius:var(--radius-panel); background:var(--surface-quiet); text-align:center; }
 .batch-drop.dragging { border-color:var(--action-primary); background:var(--surface-selected); }

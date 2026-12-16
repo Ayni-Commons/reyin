@@ -19,7 +19,7 @@ use reyin_model::ErrorCode;
 use reyin_model::event::{Event, JobState, PauseReason};
 use reyin_model::ids::{JobId, PrinterId};
 use reyin_model::media::MediaProfile;
-use reyin_model::options::{PrintOptions, Roll};
+use reyin_model::options::{MediaTracking, PrintOptions, Roll};
 use reyin_model::status::{PrinterState, PrinterStatus, StateReason};
 use reyin_model::transport::{DeviceAddress, LinkState, Transport, TransportError};
 use reyin_model::units::Um;
@@ -62,6 +62,8 @@ pub(crate) enum Command {
         reply: oneshot::Sender<Result<(), Error>>,
     },
     Calibrate {
+        /// The stock to calibrate for; `None` sends the driver's plain calibration.
+        tracking: Option<MediaTracking>,
         reply: oneshot::Sender<Result<Option<Um>, Error>>,
     },
     Identify {
@@ -223,7 +225,7 @@ pub(crate) struct Actor {
     stop_rx: watch::Receiver<bool>,
     runtime: tokio::runtime::Handle,
     #[cfg(feature = "pdf")]
-    pdf_backend: Arc<dyn reyin_pdf::PdfBackend>,
+    pdf_backend: Option<Arc<dyn reyin_pdf::PdfBackend>>,
 }
 
 impl Actor {
@@ -239,7 +241,7 @@ impl Actor {
         let poll_ble = inner.poll_ble;
         let stop_rx = inner.stop.subscribe();
         #[cfg(feature = "pdf")]
-        let pdf_backend = Arc::clone(&inner.pdf_backend);
+        let pdf_backend = inner.pdf_backend.clone();
         let actor = Self {
             shared,
             bus,
@@ -870,8 +872,8 @@ impl Actor {
             Command::ApplySettings { opts, reply } => {
                 let _ = reply.send(self.apply_settings(&opts).await);
             }
-            Command::Calibrate { reply } => {
-                let _ = reply.send(self.calibrate().await);
+            Command::Calibrate { tracking, reply } => {
+                let _ = reply.send(self.calibrate(tracking).await);
             }
             Command::Identify { reply } => {
                 let _ = reply.send(self.identify().await);
@@ -1060,6 +1062,10 @@ impl Actor {
         if format == reyin_model::document::DocumentFormat::Pdf {
             return Err(error::unsupported_format("PDF needs the `pdf` feature"));
         }
+        #[cfg(feature = "pdf")]
+        if format == reyin_model::document::DocumentFormat::Pdf && self.pdf_backend.is_none() {
+            return Err(error::unsupported_format(crate::manager::PDF_INPUT_OFF));
+        }
         let id = JobId::new();
         // CORE-S1 (LP-822): a digest of a document that holds secret values would
         // let anyone with the data directory confirm or brute-force a short
@@ -1144,9 +1150,16 @@ impl Actor {
         self.runtime.clone()
     }
 
+    /// The producer fault a test armed on the manager, if any.
+    #[cfg(test)]
+    pub(crate) fn producer_fault(&self) -> Option<crate::pipeline::ProducerFault> {
+        let inner = self.inner.upgrade()?;
+        *crate::error::lock(&inner.producer_fault)
+    }
+
     #[cfg(feature = "pdf")]
-    pub(crate) fn pdf_backend(&self) -> Arc<dyn reyin_pdf::PdfBackend> {
-        Arc::clone(&self.pdf_backend)
+    pub(crate) fn pdf_backend(&self) -> Option<Arc<dyn reyin_pdf::PdfBackend>> {
+        self.pdf_backend.clone()
     }
 
     /// The last manager handle is gone: finish the current checkpoint/job as a
@@ -1224,12 +1237,19 @@ impl Actor {
         Ok(())
     }
 
-    async fn calibrate(&mut self) -> Result<Option<Um>, Error> {
+    async fn calibrate(&mut self, tracking: Option<MediaTracking>) -> Result<Option<Um>, Error> {
         let driver = self.driver()?;
-        let mut out = Vec::new();
-        if driver.calibrate_commands(&mut out).is_none() {
-            return Err(Error::unsupported("calibration on this printer"));
+        // For a named stock, the shared rule also checks the profile's sensor.
+        let out = match tracking {
+            Some(tracking) => {
+                reyin_model::driver::calibration_commands(&*driver, &self.profile()?, tracking)
+            }
+            None => {
+                let mut out = Vec::new();
+                driver.calibrate_commands(&mut out).map(|()| out)
+            }
         }
+        .ok_or_else(|| Error::unsupported("calibration on this printer"))?;
         let transport = self.ensure_transport().await?;
         self.write_with_retry(Arc::clone(&transport), &out)
             .await
@@ -1714,7 +1734,7 @@ impl Actor {
             Command::ApplySettings { reply, .. } => {
                 let _ = reply.send(Err(busy()));
             }
-            Command::Calibrate { reply } => {
+            Command::Calibrate { reply, .. } => {
                 let _ = reply.send(Err(busy()));
             }
             Command::Identify { reply } => {
@@ -1862,6 +1882,14 @@ pub(crate) async fn drain(actor: &mut Actor) -> Checkpoint {
     out
 }
 
+/// The retryable refusal for a device-writing command that arrives while a job prints.
+fn busy_printing(action: &str) -> Error {
+    Error::retryable(
+        ErrorCode::ETransportBusy,
+        format!("the printer is printing a job; {action} when it has finished"),
+    )
+}
+
 /// Handle one command drained from the mailbox or the deferred queue.
 async fn handle_drained(actor: &mut Actor, cmd: Command, out: &mut Checkpoint) {
     match cmd {
@@ -1923,14 +1951,16 @@ async fn handle_drained(actor: &mut Actor, cmd: Command, out: &mut Checkpoint) {
                     .await,
             );
         }
-        Command::ApplySettings { opts, reply } => {
-            let _ = reply.send(actor.apply_settings(&opts).await);
+        // Commands that write to the device (settings, calibration, identify) never run
+        // between two pages of a running job: they are refused as retryable busy.
+        Command::ApplySettings { reply, .. } => {
+            let _ = reply.send(Err(busy_printing("change settings")));
         }
-        Command::Calibrate { reply } => {
-            let _ = reply.send(actor.calibrate().await);
+        Command::Calibrate { reply, .. } => {
+            let _ = reply.send(Err(busy_printing("calibrate")));
         }
         Command::Identify { reply } => {
-            let _ = reply.send(actor.identify().await);
+            let _ = reply.send(Err(busy_printing("identify")));
         }
         Command::DeviceBack { address } => {
             actor.device_back_queue.push(address);

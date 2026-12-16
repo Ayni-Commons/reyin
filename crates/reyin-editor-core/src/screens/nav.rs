@@ -118,7 +118,7 @@ impl Availability {
             Self::Ready => "Ready.",
             Self::NotInThisBuild => "This version of Reyin does not include this feature.",
             Self::DaemonNotRunning => {
-                "Reyin cannot reach its background service. It may not be running, or it may belong to another user."
+                "Reyin cannot reach its background service. The service may not be running: it cannot start while this app is using the same data folder, because the app and the service can only use it one at a time. To use it, quit Reyin, start the service, then open Reyin again. A service that belongs to another user cannot be reached from here."
             }
             Self::FeatureOff => {
                 "Automation is switched off. Nothing runs by itself until you turn it on."

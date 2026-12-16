@@ -8,6 +8,8 @@
 pub(crate) mod geometry;
 mod produce;
 
+#[cfg(test)]
+pub(crate) use produce::{ProducerFault, with_fault as with_producer_fault};
 pub(crate) use produce::{
     ProducerPlan, SourceEvent, expected_physical_labels, native_copies, spawn as spawn_producer,
 };

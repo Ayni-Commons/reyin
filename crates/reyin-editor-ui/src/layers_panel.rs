@@ -33,11 +33,25 @@ pub(crate) fn kind_name(el: &LabelElement) -> &'static str {
     }
 }
 
+/// The words a text with variable tags shows in the list (names, never values);
+/// `None` for any other element, a text without a tag, or one with no named variable.
+fn shown_words(ed: &Editor, el: &LabelElement) -> Option<String> {
+    match el {
+        LabelElement::Text(t) if t.text.contains("{{") => {
+            Some(ed.plain_template_text(&t.text)).filter(|s| !s.is_empty())
+        }
+        _ => None,
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct Row {
     index: usize,
     kind: &'static str,
     id: String,
+    /// A text's words with variable names for its tags ("Total Price"); never a
+    /// raw template and never a value. `None` for a text with no tag.
+    shown: Option<String>,
     locked: bool,
     hidden: bool,
 }
@@ -66,6 +80,7 @@ pub fn LayersPanel(mut editor: Signal<Editor>, selected: Signal<Option<usize>>) 
                     index,
                     kind: kind_name(el),
                     id: c.id.clone(),
+                    shown: shown_words(&ed, el),
                     locked: c.locked,
                     hidden: c.hidden,
                 }
@@ -233,6 +248,9 @@ pub fn LayersPanel(mut editor: Signal<Editor>, selected: Signal<Option<usize>>) 
                             onclick: move |_| publish(selected, Selection::single(row.index)),
                             span { class: "badge", "{row.kind}" }
                             " {row.id}"
+                            if let Some(shown) = row.shown.clone() {
+                                span { class: "layer-shown", " \u{b7} {shown}" }
+                            }
                         }
                         button {
                             class: "icon",
@@ -376,6 +394,36 @@ mod tests {
             .map(|(i, _)| i)
             .collect();
         assert_eq!(rows[0], top_index, "the top layer is listed first");
+    }
+
+    #[test]
+    fn a_text_with_a_tag_shows_its_variable_name_and_a_plain_one_shows_none() {
+        use reyin_model::label::{VariableDecl, VariableKind};
+        let mut ed = Editor::new(crate::test_label_document(40_000, 30_000));
+        ed.add_variable(
+            VariableDecl {
+                key: "price".into(),
+                kind: VariableKind::Text { max_len: None },
+                label: "Price".into(),
+                required: false,
+                default: Some(serde_json::json!("9")),
+            },
+            0,
+        )
+        .expect("declared");
+        let text = |id: &str, words: &str| -> LabelElement {
+            serde_json::from_value(serde_json::json!({
+                "type": "text", "id": id, "text": words,
+                "frame": {"x": 1000, "y": 1000, "w": 10000, "h": 5000}
+            }))
+            .expect("text")
+        };
+        assert_eq!(
+            shown_words(&ed, &text("a", "Total {{price}}")).as_deref(),
+            Some("Total Price")
+        );
+        assert_eq!(shown_words(&ed, &text("b", "Hello")), None);
+        assert_eq!(shown_words(&ed, &text("c", "{{unknown}}")), None);
     }
 
     #[test]

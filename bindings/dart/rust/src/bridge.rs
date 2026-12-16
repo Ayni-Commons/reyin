@@ -54,6 +54,11 @@ struct Config {
     mode: Mode,
     #[serde(default)]
     device_name: Option<String>,
+    /// PDF input: off by default, because the renderer has no sandbox; when true, hayro
+    /// renders PDFs in the app process. The in-app IPP
+    /// server advertises PDF only when this is on.
+    #[serde(default)]
+    pdf_input: bool,
 }
 
 /// Providers retained so the Android file-descriptor hooks can register links.
@@ -393,6 +398,11 @@ pub fn create(callback: DartCallback, config_json: &str) -> GlueResult<Arc<Manag
             }
             builder
         }
+    };
+    let builder = if config.pdf_input {
+        builder.pdf_backend(Arc::new(reyin::pdf::hayro::HayroBackend))
+    } else {
+        builder
     };
     let core = runtime
         .block_on(builder.runtime(handle.clone()).build())

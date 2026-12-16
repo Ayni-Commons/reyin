@@ -1,0 +1,231 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "key-reference-40x30",
+  "media": {
+    "size": {
+      "width": 40000,
+      "length": 30000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "orientation": 0,
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "key_name",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Key name",
+      "required": true,
+      "default": null
+    },
+    {
+      "key": "key_type",
+      "kind": {
+        "type": "text",
+        "maxLen": 30
+      },
+      "label": "Type (SSH, API token, ...)",
+      "required": false,
+      "default": null
+    },
+    {
+      "key": "stored_in",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Where the key is kept",
+      "required": false,
+      "default": null
+    },
+    {
+      "key": "fingerprint",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Fingerprint or key ID",
+      "required": false,
+      "default": null
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "heading-line",
+      "frame": {
+        "x": 2500,
+        "y": 2200,
+        "w": 35000,
+        "h": 3400
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "KEY REFERENCE",
+      "font": null,
+      "sizePt": 6.5,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "none",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "name-line",
+      "frame": {
+        "x": 2500,
+        "y": 5800,
+        "w": 35000,
+        "h": 4600
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Key name",
+      "font": null,
+      "sizePt": 9.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "line",
+      "id": "title-rule",
+      "frame": {
+        "x": 2500,
+        "y": 10900,
+        "w": 35000,
+        "h": 200
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "x2": 35000,
+      "y2": 0,
+      "thicknessUm": 200
+    },
+    {
+      "type": "text",
+      "id": "type-line",
+      "frame": {
+        "x": 2500,
+        "y": 11900,
+        "w": 35000,
+        "h": 3400
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Type: Type of key",
+      "font": null,
+      "sizePt": 7.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "stored-line",
+      "frame": {
+        "x": 2500,
+        "y": 15500,
+        "w": 35000,
+        "h": 3400
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Kept in: Where it is kept",
+      "font": null,
+      "sizePt": 7.0,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "fingerprint-line",
+      "frame": {
+        "x": 2500,
+        "y": 19300,
+        "w": 35000,
+        "h": 6900
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Fingerprint or key ID",
+      "font": "Noto Sans Mono",
+      "sizePt": 6.5,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "wrap",
+      "invert": false
+    }
+  ],
+  "printDefaults": {
+    "labelMode": null,
+    "tearOffset": null,
+    "mediaTracking": null,
+    "mediaTopOffset": null,
+    "mediaLeftOffset": null,
+    "darknessPct": null,
+    "resolution": null,
+    "roll": null,
+    "speedIpsX10": null,
+    "mediaSize": null,
+    "printMethod": null,
+    "copies": null,
+    "cutEvery": null,
+    "dither": null,
+    "scaling": null,
+    "orientation": null
+  },
+  "lengthMode": {
+    "mode": "fixed"
+  },
+  "repeat": null,
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

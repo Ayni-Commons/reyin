@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "recovery-codes-50x80",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 80000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "service",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Service",
+      "required": true
+    },
+    {
+      "key": "account",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Account (name or email)",
+      "required": false
+    },
+    {
+      "key": "code_1",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Code group 1",
+      "required": true
+    },
+    {
+      "key": "code_2",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Code group 2",
+      "required": false
+    },
+    {
+      "key": "code_3",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Code group 3",
+      "required": false
+    },
+    {
+      "key": "code_4",
+      "kind": {
+        "type": "secret"
+      },
+      "label": "Code group 4",
+      "required": false
+    },
+    {
+      "key": "printed",
+      "kind": {
+        "type": "date",
+        "rule": "today"
+      },
+      "label": "Date printed",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "service-line",
+      "frame": {
+        "x": 2500,
+        "y": 2500,
+        "w": 45000,
+        "h": 6500
+      },
+      "text": "{{service}}",
+      "sizePt": 14,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "text",
+      "id": "subtitle-line",
+      "frame": {
+        "x": 2500,
+        "y": 9300,
+        "w": 45000,
+        "h": 4000
+      },
+      "text": "Two-step recovery codes",
+      "sizePt": 8,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none",
+      "italic": true
+    },
+    {
+      "type": "line",
+      "id": "title-rule",
+      "frame": {
+        "x": 2500,
+        "y": 14300,
+        "w": 45000,
+        "h": 200
+      },
+      "x2": 45000,
+      "y2": 0,
+      "thicknessUm": 200
+    },
+    {
+      "type": "text",
+      "id": "account-line",
+      "frame": {
+        "x": 2500,
+        "y": 16300,
+        "w": 45000,
+        "h": 4500
+      },
+      "text": "{{account}}",
+      "sizePt": 8,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
+    },
+    {
+      "type": "text",
+      "id": "code-1",
+      "frame": {
+        "x": 2500,
+        "y": 24000,
+        "w": 45000,
+        "h": 8000
+      },
+      "text": "{{code_1}}",
+      "sizePt": 16,
+      "weight": 700,
+      "align": "center",
+      "valign": "top",
+      "fit": "shrink",
+      "font": "Noto Sans Mono"
+    },
+    {
+      "type": "text",
+      "id": "code-2",
+      "frame": {
+        "x": 2500,
+        "y": 34000,
+        "w": 45000,
+        "h": 8000
+      },
+      "text": "{{code_2}}",
+      "sizePt": 16,
+      "weight": 700,
+      "align": "center",
+      "valign": "top",
+      "fit": "shrink",
+      "font": "Noto Sans Mono"
+    },
+    {
+      "type": "text",
+      "id": "code-3",
+      "frame": {
+        "x": 2500,
+        "y": 44000,
+        "w": 45000,
+        "h": 8000
+      },
+      "text": "{{code_3}}",
+      "sizePt": 16,
+      "weight": 700,
+      "align": "center",
+      "valign": "top",
+      "fit": "shrink",
+      "font": "Noto Sans Mono"
+    },
+    {
+      "type": "text",
+      "id": "code-4",
+      "frame": {
+        "x": 2500,
+        "y": 54000,
+        "w": 45000,
+        "h": 8000
+      },
+      "text": "{{code_4}}",
+      "sizePt": 16,
+      "weight": 700,
+      "align": "center",
+      "valign": "top",
+      "fit": "shrink",
+      "font": "Noto Sans Mono"
+    },
+    {
+      "type": "text",
+      "id": "keep-line",
+      "frame": {
+        "x": 2500,
+        "y": 65000,
+        "w": 45000,
+        "h": 4000
+      },
+      "text": "Keep this card somewhere safe.",
+      "sizePt": 7,
+      "weight": 400,
+      "align": "center",
+      "valign": "top",
+      "fit": "none",
+      "italic": true
+    },
+    {
+      "type": "text",
+      "id": "printed-line",
+      "frame": {
+        "x": 2500,
+        "y": 72500,
+        "w": 45000,
+        "h": 4000
+      },
+      "text": "Printed {{date printed \"yyyy-MM-dd\"}}",
+      "sizePt": 7.5,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

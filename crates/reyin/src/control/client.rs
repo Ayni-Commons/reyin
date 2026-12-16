@@ -137,7 +137,9 @@ impl fmt::Debug for ControlClient {
 }
 
 impl ControlClient {
-    /// Connect to `<data_dir>/reyind.sock` and authenticate with `<data_dir>/control.token`.
+    /// Connect to `<data_dir>/reyind.sock` and authenticate with `<data_dir>/control.token`,
+    /// or on macOS with the daemon's login keychain item when it left
+    /// [`keychain::MARKER`](super::keychain::MARKER).
     ///
     /// Creates no file and no directory. The data directory must not be a link, must belong
     /// to the user running this process and must not be writable by group or other. The
@@ -146,8 +148,8 @@ impl ControlClient {
     /// or the token is never sent.
     ///
     /// This stops **other users** only. A process running as the same user can read the
-    /// token file or stand in for the daemon (threat T142, an open High; see
-    /// `docs/guides/daemon.md`).
+    /// token file (or, with the person's "Allow", the keychain item) or stand in for the
+    /// daemon (threat T142, an open High, reduced on macOS; see `docs/guides/daemon.md`).
     ///
     /// # Errors
     /// Usage class (`EUnsupportedOption`) when the token file is missing or unreadable or
@@ -487,7 +489,7 @@ impl ControlClient {
                 ));
             }
         }
-        let token = token::read_token(&data_dir.join("control.token"), euid)?;
+        let token = super::keychain::read_default_token(data_dir, euid)?;
         // The server must run as the user of this process, as the token file's owner does.
         // This keeps the token from another user's process; it does not tell the daemon
         // from another process of the same user (T142).

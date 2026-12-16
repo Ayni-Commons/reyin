@@ -10,10 +10,7 @@ use reyin_model::{
     Error, ErrorCode,
     transport::{PermissionKind, TransportError},
 };
-use reyin_transport_ble::{
-    DiscoveredPeripheral, GattCharacteristic, GattProperties, GattService, HostBle, HostConnection,
-    WriteKind,
-};
+use reyin_transport_ble::{DiscoveredPeripheral, GattService, HostBle, HostConnection, WriteKind};
 use std::{
     pin::Pin,
     sync::{Arc, Mutex},
@@ -82,16 +79,7 @@ impl HostBle for Adapter {
             .clamp(1, 30_000);
         let future = self.bridge.scan(service_filter, millis).map_err(mapped)?;
         let items = finish(future, &self.bridge, host_codec::parse_scan).await?;
-        Ok(items
-            .value
-            .into_iter()
-            .map(|item| DiscoveredPeripheral {
-                id: item.id,
-                name: item.name,
-                rssi: item.rssi,
-                services: item.services,
-            })
-            .collect())
+        Ok(items.value)
     }
 
     async fn connect(&self, id: &str) -> Result<Arc<dyn HostConnection>, TransportError> {
@@ -130,27 +118,7 @@ impl HostConnection for Connection {
     async fn discover(&self) -> Result<Vec<GattService>, TransportError> {
         let future = self.bridge.discover(self.connection).map_err(mapped)?;
         let services = finish(future, &self.bridge, host_codec::parse_discover).await?;
-        Ok(services
-            .value
-            .into_iter()
-            .map(|service| GattService {
-                uuid: service.uuid,
-                characteristics: service
-                    .characteristics
-                    .into_iter()
-                    .map(|characteristic| GattCharacteristic {
-                        uuid: characteristic.uuid,
-                        properties: GattProperties {
-                            read: characteristic.read,
-                            write: characteristic.write,
-                            write_without_response: characteristic.write_without_response,
-                            notify: characteristic.notify,
-                            indicate: characteristic.indicate,
-                        },
-                    })
-                    .collect(),
-            })
-            .collect())
+        Ok(services.value)
     }
 
     async fn subscribe(&self, characteristic: Uuid) -> Result<(), TransportError> {

@@ -180,6 +180,7 @@ text_enum!(failure_text, failure_of, FailureCode, {
     FailureCode::PrintCountUnknown => "print_count_unknown",
     FailureCode::FieldNotExportable => "field_not_exportable",
     FailureCode::DecisionExpired => "decision_expired",
+    FailureCode::PrintDisabled => "print_disabled",
 });
 text_enum!(batch_text, batch_of, BatchState, {
     BatchState::Pending => "pending",

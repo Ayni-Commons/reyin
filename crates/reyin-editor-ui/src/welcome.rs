@@ -118,13 +118,27 @@ const fn desktop_only(hint: &'static str) -> &'static str {
     if cfg!(feature = "desktop") { hint } else { "" }
 }
 
+/// A shortcut hint that a phone or tablet has no key for (the mobile app, iOS and Android, shows
+/// none).
+const fn keyboard_only(hint: &'static str) -> &'static str {
+    if cfg!(kind_mobile) { "" } else { hint }
+}
+
+/// Where the Open card says the file comes from: the mobile app (iOS and Android) opens it
+/// through the system file picker.
+const OPEN_BLURB: &str = if cfg!(kind_mobile) {
+    "Open a label file from Files or another app."
+} else {
+    "Open a label file from your computer."
+};
+
 /// Every card, in grid order. Hints are listed only where the key really works.
 pub(crate) const CARDS: [CardInfo; 6] = [
     CardInfo {
         card: Card::Open,
         title: "Open",
-        blurb: "Open a label file from your computer.",
-        hint: "Cmd/Ctrl+O",
+        blurb: OPEN_BLURB,
+        hint: keyboard_only("Cmd/Ctrl+O"),
     },
     CardInfo {
         card: Card::Templates,
@@ -137,7 +151,7 @@ pub(crate) const CARDS: [CardInfo; 6] = [
         card: Card::Design,
         title: "Design",
         blurb: "Draw a label on the canvas. Close this screen to start here.",
-        hint: "Esc",
+        hint: keyboard_only("Esc"),
     },
     CardInfo {
         card: Card::Batch,
@@ -287,6 +301,11 @@ fn card_icon(card: Card) -> Element {
     }
 }
 
+/// Run when the welcome closes: lift the inert mark, then (after the screen has rendered) wait
+/// (every 25 ms, at most 40 times)
+/// until the new screen's heading exists and holds the focus; with no heading, the app root.
+const FOCUS_AFTER_CLOSE: &str = "document.querySelectorAll('main.page > .screen').forEach((el) => el.removeAttribute('inert')); let tries = 0; const focusHeading = () => { const h = [...document.querySelectorAll('main.page h1')].find((x) => !x.closest('.welcome')); if (h) { h.tabIndex = -1; h.focus(); } if (!(h && document.activeElement === h) && ++tries < 40) { setTimeout(focusHeading, 25); } else if (!h) { document.querySelector('.app')?.focus(); } }; setTimeout(focusHeading, 50);";
+
 /// Make the page behind the screen unreachable (no Tab stops, hidden from
 /// screen readers) while it is open, and give the first card the focus.
 pub(crate) fn use_underlay() {
@@ -295,8 +314,9 @@ pub(crate) fn use_underlay() {
         let open = WELCOME_OPEN();
         let was = *was_open.peek();
         was_open.set(open);
-        // After closing, the focused card is gone: hand the focus back to the app
-        // so keyboard shortcuts keep working.
+        // After closing, the focused card is gone: move the focus to the heading of the
+        // screen that opens, which has a name and is announced (A5-02). It sits inside
+        // the app, so keyboard shortcuts keep working.
         // Opening also installs the script that moves a dialog by its header.
         let opened;
         let js = if open {
@@ -306,7 +326,7 @@ pub(crate) fn use_underlay() {
             );
             opened.as_str()
         } else if was {
-            "setTimeout(() => { document.querySelectorAll('main.page > .screen').forEach((el) => el.removeAttribute('inert')); document.querySelector('.app')?.focus(); }, 0)"
+            FOCUS_AFTER_CLOSE
         } else {
             "setTimeout(() => document.querySelectorAll('main.page > .screen').forEach((el) => el.removeAttribute('inert')), 0)"
         };
@@ -507,6 +527,31 @@ pub(crate) fn WelcomeScreen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A5-02: the focus script waits (bounded) for the heading instead of a fixed delay.
+    #[test]
+    fn the_focus_after_close_retries_until_the_heading_exists() {
+        assert!(FOCUS_AFTER_CLOSE.contains("setTimeout(focusHeading, 25)"));
+        assert!(FOCUS_AFTER_CLOSE.contains("++tries < 40"));
+        assert!(FOCUS_AFTER_CLOSE.contains("h.focus()"));
+        assert!(FOCUS_AFTER_CLOSE.contains("querySelector('.app')?.focus()"));
+    }
+
+    /// MO-3b: the mobile app (iOS and Android) shows phone words, not a computer's: no key hints,
+    /// no "your computer", no browser-origin note for the print server.
+    #[cfg(kind_mobile)]
+    #[test]
+    fn the_mobile_app_uses_phone_words() {
+        for card in &CARDS {
+            assert!(card.hint.is_empty(), "{}: {}", card.title, card.hint);
+            assert!(!card.blurb.contains("computer"), "{}", card.blurb);
+        }
+        let server = crate::print::discovery::SERVER_NOTE;
+        assert!(
+            !server.contains("allow-origin") && !server.contains("page"),
+            "{server}"
+        );
+    }
 
     #[cfg(not(feature = "desktop"))]
     #[test]

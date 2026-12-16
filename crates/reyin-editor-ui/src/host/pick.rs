@@ -229,13 +229,26 @@ pub fn default_picker() -> std::rc::Rc<dyn FilePicker> {
     std::rc::Rc::new(GatedPicker::on(inner, super::confirm::shared_gate()))
 }
 
-/// What the host knows about a picked file: where it is and what it looked like when it was
-/// last read. Never leaves the host.
+/// A file the person chose: where it is and what it looked like when it was last read.
 #[derive(Clone, Debug)]
-pub(crate) struct PickedEntry {
+pub(crate) struct FileEntry {
     pub(crate) path: PathBuf,
     pub(crate) len: u64,
     pub(crate) modified: Option<SystemTime>,
+}
+
+/// What the host knows about a picked data source. Never leaves the host. A bundled sample has no
+/// path and no file, so every caller has to say what it does for each kind.
+#[derive(Clone, Debug)]
+pub(crate) enum PickedEntry {
+    /// A file chosen in the open dialog.
+    File(FileEntry),
+    /// Bundled sample data, read from memory; it never changes.
+    Sample {
+        /// The name shown on screen.
+        name: String,
+        bytes: std::sync::Arc<[u8]>,
+    },
 }
 
 /// The files the person picked in this session, by handle. The path of a handle is only known
@@ -302,11 +315,11 @@ impl PickedFiles {
         entries.clear();
         entries.insert(
             id,
-            PickedEntry {
+            PickedEntry::File(FileEntry {
                 path: path.to_path_buf(),
                 len,
                 modified,
-            },
+            }),
         );
         Ok(PickedFile {
             // The one place a handle is made for a real file.
@@ -314,6 +327,28 @@ impl PickedFiles {
             name: display_text(&name, MAX_FILE_NAME_CHARS),
             size_bytes: Some(len),
         })
+    }
+
+    /// Hold bundled sample data as the one picked source, in place of a dialog. `name` is the
+    /// preset's display name, chosen by the host (never from the page); the bytes stay in memory.
+    pub fn register_sample(&self, name: &str, bytes: Vec<u8>) -> PickedFile {
+        let id = self.next.get() + 1;
+        self.next.set(id);
+        let len = bytes.len() as u64;
+        let mut entries = self.entries.borrow_mut();
+        entries.clear();
+        entries.insert(
+            id,
+            PickedEntry::Sample {
+                name: name.to_owned(),
+                bytes: bytes.into(),
+            },
+        );
+        PickedFile {
+            handle: FileHandle::issue(id),
+            name: display_text(name, MAX_FILE_NAME_CHARS),
+            size_bytes: Some(len),
+        }
     }
 
     /// [`PickedFiles::pick`] for a flow file: the same table rules, the flow-file dialog. The table
@@ -340,13 +375,13 @@ impl PickedFiles {
 
     /// Take a new look at the file: what it is now is what it is compared with from here on.
     pub(crate) async fn refresh(&self, handle: FileHandle) {
-        let Some(path) = self.entry(handle).map(|e| e.path) else {
+        let Some(PickedEntry::File(FileEntry { path, .. })) = self.entry(handle) else {
             return;
         };
         let Some((len, modified)) = stat_blocking(&path).await else {
             return;
         };
-        if let Some(entry) = self.entries.borrow_mut().get_mut(&handle.id()) {
+        if let Some(PickedEntry::File(entry)) = self.entries.borrow_mut().get_mut(&handle.id()) {
             entry.len = len;
             entry.modified = modified;
         }
@@ -479,7 +514,10 @@ mod tests {
             .expect("a file");
         assert_eq!(picked.name.as_str(), "orders.csv");
         assert_eq!(picked.size_bytes, Some(8));
-        assert_eq!(files.entry(picked.handle).expect("entry").path, path);
+        assert!(matches!(
+            files.entry(picked.handle),
+            Some(PickedEntry::File(FileEntry { path: ref p, .. })) if *p == path
+        ));
         // A second pick is a second handle.
         let again = ready(files.pick(&TestPicker::choosing(&path), None))
             .expect("ok")

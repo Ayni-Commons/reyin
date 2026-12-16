@@ -108,7 +108,7 @@ impl HtmlEventConverter for TestConverter {
         MountedData::new(TestMounted(label))
     }
     fn convert_mouse_data(&self, _: &PlatformEventData) -> MouseData {
-        unimplemented!()
+        MouseData::new(TestMouse)
     }
     fn convert_pointer_data(&self, _: &PlatformEventData) -> PointerData {
         unimplemented!()
@@ -207,6 +207,49 @@ impl HasFormData for TestFormData {
 
 pub(crate) fn form_event(value: &str) -> dioxus::dioxus_core::Event<dyn std::any::Any> {
     let platform = PlatformEventData::new(Box::new(RawEvent::Form(value.to_string())));
+    dioxus::dioxus_core::Event::new(Rc::new(platform), true).into_any()
+}
+
+/// A plain primary-button click at the origin: all a test needs of a mouse event.
+struct TestMouse;
+impl dioxus::html::point_interaction::InteractionLocation for TestMouse {
+    fn client_coordinates(&self) -> dioxus::html::geometry::ClientPoint {
+        Default::default()
+    }
+    fn screen_coordinates(&self) -> dioxus::html::geometry::ScreenPoint {
+        Default::default()
+    }
+    fn page_coordinates(&self) -> dioxus::html::geometry::PagePoint {
+        Default::default()
+    }
+}
+impl dioxus::html::point_interaction::InteractionElementOffset for TestMouse {
+    fn element_coordinates(&self) -> dioxus::html::geometry::ElementPoint {
+        Default::default()
+    }
+}
+impl ModifiersInteraction for TestMouse {
+    fn modifiers(&self) -> Modifiers {
+        Modifiers::empty()
+    }
+}
+impl dioxus::html::point_interaction::PointerInteraction for TestMouse {
+    fn trigger_button(&self) -> Option<dioxus::html::input_data::MouseButton> {
+        Some(dioxus::html::input_data::MouseButton::Primary)
+    }
+    fn held_buttons(&self) -> dioxus::html::input_data::MouseButtonSet {
+        Default::default()
+    }
+}
+impl dioxus::html::HasMouseData for TestMouse {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+/// A click, as a renderer would send it.
+pub(crate) fn click_event() -> dioxus::dioxus_core::Event<dyn std::any::Any> {
+    let platform = PlatformEventData::new(Box::new(RawEvent::Focus));
     dioxus::dioxus_core::Event::new(Rc::new(platform), true).into_any()
 }
 
@@ -1811,6 +1854,10 @@ fn inspector_text_and_number_keys_leave_composition_to_the_input_method() {
             let edits = format!("{:?}", dom.render_immediate_to_vec().edits);
             assert!(!edits.contains(outcome), "{edits}");
         }
+        // On a phone Return adds a line to the text area instead of applying it (MO-5L).
+        if outcome == "tcalls=1" && !crate::inspector::fields::ENTER_APPLIES {
+            continue;
+        }
         dom.runtime()
             .handle_event("keydown", key_event(Key::Enter), id);
         dom.process_events();
@@ -2371,6 +2418,8 @@ fn a_continuous_label_shows_an_automatic_length() {
         html.contains("label-length-auto") && html.contains("Automatic"),
         "{html}"
     );
+    // The calibration tip is for separate labels only.
+    assert!(!html.contains("label-stock-help"), "{html}");
     assert!(
         html.contains("62 mm") && !html.contains("40 × 30"),
         "{html}"
@@ -2565,4 +2614,539 @@ fn a_mixed_selection_with_a_locked_layer_cannot_be_deleted_or_duplicated() {
     let before = ed.document().elements.clone();
     assert!(run(&mut ed, &[0, 1], TitleAction::Delete).is_err());
     assert_eq!(ed.document().elements, before, "no layer was removed");
+}
+
+fn label_settings_html(document: reyin_model::label::LabelDocument) -> String {
+    #[derive(Clone)]
+    struct Start(std::rc::Rc<std::cell::RefCell<Option<Editor>>>);
+    fn app() -> Element {
+        let start = use_context::<Start>();
+        let editor = use_signal(|| start.0.borrow_mut().take().expect("editor"));
+        let selected = use_signal(|| None::<usize>);
+        rsx! { crate::LabelSettings { editor, selected } }
+    }
+    let start = Start(std::rc::Rc::new(std::cell::RefCell::new(Some(
+        Editor::new(document),
+    ))));
+    let mut dom = VirtualDom::new(app).with_root_context(start);
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+/// S1: the stock kind is a radio group (one of two), not two toggle buttons.
+#[test]
+fn the_stock_kind_is_a_radio_group() {
+    let html = label_settings_html(crate::test_label_document(40_000, 30_000));
+    let group = html
+        .split_once("id=\"label-stock-kind\"")
+        .expect("the stock group")
+        .1
+        .split("</fieldset>")
+        .next()
+        .expect("group");
+    assert!(group.contains("role=\"radiogroup\""), "{group}");
+    assert_eq!(group.matches("type=\"radio\"").count(), 2, "{group}");
+    assert!(group.contains("Separate labels") && group.contains("Continuous roll"));
+    // The group stands alone: the stock choice is not a pair of toggle buttons.
+    let stock = &group[..group.find("label-width").expect("the width box")];
+    assert!(!stock.contains("aria-pressed"), "{stock}");
+}
+
+/// The stock choice carries a keyboard-reachable calibration tip for separate labels only.
+#[test]
+fn separate_labels_offer_a_calibration_tip() {
+    let html = label_settings_html(crate::test_label_document(40_000, 30_000));
+    assert!(html.contains("id=\"label-stock-help\""), "{html}");
+    assert!(
+        html.contains("<summary>Printer stops after the first label?</summary>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("Calibrate the printer for this roll"),
+        "{html}"
+    );
+    // No printer chosen: the tip does not point to a button that is not there.
+    assert!(!html.contains("in Printer settings"), "{html}");
+}
+
+/// With a printer that calibrates on command, the tip names "Calibrate for this roll".
+#[cfg(feature = "desktop")]
+#[test]
+fn the_calibration_tip_names_the_button_when_the_printer_offers_it() {
+    fn app() -> Element {
+        let device =
+            reyin::sim::SimDevice::new(reyin::sim::Emulator::Tspl, "generic-tspl-203", "Sim");
+        let observed = device.discovered();
+        let choice =
+            crate::printer_picker::encode_choice_for(&crate::printer_picker::PrinterEntry {
+                id: "sim".into(),
+                scan_bluetooth: false,
+                name: "Sim".into(),
+                address: "simulator".into(),
+                needs_setup: false,
+                profile_id: "generic-tspl-203".into(),
+                device: observed.address.clone(),
+                ids: observed.ids,
+                candidates: Vec::new(),
+            });
+        let choice = use_signal(|| choice);
+        use_context_provider(|| crate::PrinterChoice(choice));
+        let editor = use_signal(|| Editor::new(crate::test_label_document(40_000, 30_000)));
+        let selected = use_signal(|| None::<usize>);
+        rsx! { crate::LabelSettings { editor, selected } }
+    }
+    let mut dom = VirtualDom::new(app);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(
+        html.contains("or use Calibrate for this roll in Printer settings, then print again."),
+        "{html}"
+    );
+}
+
+/// S2: a roll that was always continuous becomes a common size, not a square.
+/// Covers the length rule and the resize path. Not covered: the Stock radio's `onchange`
+/// wiring, and `last_fixed` across an undo (undoing back to a roll does not refresh it).
+#[test]
+fn a_roll_switched_to_separate_labels_gets_a_common_length_not_a_square() {
+    use crate::inspector::label::{resize_label, separate_length, size_key};
+    assert_eq!(separate_length(None), 100.0);
+    assert_eq!(
+        separate_length(Some(30.0)),
+        30.0,
+        "a length it had is used again"
+    );
+    assert_eq!(separate_length(Some(5_000.0)), 1000.0);
+    let mut ed = Editor::new(crate::test_label_document(62_000, 30_000));
+    assert!(resize_label(&mut ed, 62.0, None));
+    assert!(resize_label(&mut ed, 62.0, Some(separate_length(None))));
+    let size = ed.document().media.size;
+    assert_eq!((size.width, size.length), (Um(62_000), Some(Um(100_000))));
+    assert_eq!(
+        size_key(62.0, Some(100.0)),
+        "62x100",
+        "62 x 100 is a common size"
+    );
+}
+
+/// S3: a size that matches no common size shows a Custom chip; a common size does not.
+#[test]
+fn a_size_matching_no_common_size_shows_a_custom_chip() {
+    let custom = label_settings_html(crate::test_label_document(41_000, 33_000));
+    assert!(
+        custom.contains("label-size-custom") && custom.contains(">Custom<"),
+        "{custom}"
+    );
+    let common = label_settings_html(crate::test_label_document(40_000, 30_000));
+    assert!(!common.contains("label-size-custom"), "{common}");
+}
+
+/// S4: a size change is one undo step; the earlier history stays, and undo and redo
+/// move the size back and forth.
+#[test]
+fn a_size_change_keeps_the_undo_history() {
+    use crate::inspector::label::resize_label;
+    let fresh = || Editor::new(crate::test_label_document(100_000, 150_000));
+    let mut ed = fresh();
+    let count = ed.document().elements.len();
+    palette::add(&mut ed, Kind::Text).expect("add");
+    let before = ed.document().media.size;
+    assert!(resize_label(&mut ed, 62.0, Some(100.0)));
+    assert_eq!(ed.document().media.size.width, Um(62_000));
+    assert!(ed.undo().is_some(), "the size change undoes");
+    assert_eq!(ed.document().media.size, before);
+    assert_eq!(ed.document().elements.len(), count + 1, "the element stays");
+    assert!(ed.redo().is_some());
+    assert_eq!(ed.document().media.size.width, Um(62_000));
+    // The edit before the resize is still in the history.
+    assert!(ed.undo().is_some() && ed.undo().is_some());
+    assert_eq!(ed.document().elements.len(), count);
+    // A refused size changes nothing and adds no step.
+    let mut ed = fresh();
+    assert!(!resize_label(&mut ed, 0.0, Some(30.0)));
+    assert!(ed.undo().is_none());
+}
+
+/// The QR panel end to end: a Text code becomes a Wi-Fi code through its chip and form.
+/// The form stays a draft until it is complete, then the code is made in one undo step;
+/// the typed password never enters the label, through Undo, Redo or the clipboard.
+#[test]
+fn a_wifi_form_makes_the_code_in_one_step_and_keeps_the_password_out_of_the_label() {
+    install_test_converter();
+    type Out = std::rc::Rc<std::cell::RefCell<Option<Signal<Editor>>>>;
+    #[derive(Clone)]
+    struct Start(std::rc::Rc<std::cell::RefCell<Option<Editor>>>, Out);
+    fn app() -> Element {
+        let start = use_context::<Start>();
+        let editor = use_signal(|| start.0.borrow_mut().take().expect("editor"));
+        *start.1.borrow_mut() = Some(editor);
+        let selected = use_signal(|| Some(0usize));
+        rsx! {
+            crate::inspector::InspectorBody { editor, selected, indices: vec![0], warnings: Vec::new() }
+        }
+    }
+    let out: Out = Out::default();
+    let mut dom = VirtualDom::new(app).with_root_context(Start(
+        std::rc::Rc::new(std::cell::RefCell::new(Some(with_one(Kind::Qr)))),
+        out.clone(),
+    ));
+    let edits = dom.rebuild_to_vec();
+    let editor = || out.borrow().expect("editor");
+    let saved = |dom: &VirtualDom| {
+        dom.in_runtime(|| reyin_editor_core::store::label_to_json(editor().read().document()))
+    };
+    let type_into = |dom: &mut VirtualDom, id: ElementId, text: &str| {
+        dom.runtime().handle_event("input", form_event(text), id);
+        dom.process_events();
+        dom.runtime().handle_event("blur", focus_event(), id);
+        dom.process_events();
+    };
+    let before = dom.in_runtime(|| editor().read().document().elements.clone());
+    // The chip starts an empty form; nothing changes in the label yet.
+    dom.runtime().handle_event(
+        "click",
+        click_event(),
+        element_id(&edits, "insp-qr-chip-wifi"),
+    );
+    dom.process_events();
+    let edits = dom.render_immediate_to_vec();
+    assert_eq!(
+        dom.in_runtime(|| editor().read().document().elements.clone()),
+        before
+    );
+    let password = element_id(&edits, "insp-qr-password");
+    type_into(&mut dom, element_id(&edits, "insp-qr-network"), "Home;Net");
+    dom.render_immediate_to_vec();
+    assert_eq!(
+        dom.in_runtime(|| editor().read().document().elements.clone()),
+        before,
+        "a form without its password is still a draft"
+    );
+    type_into(&mut dom, password, "correct horse 42");
+    dom.render_immediate_to_vec();
+    let payload = dom.in_runtime(|| match &editor().read().document().elements[0] {
+        LabelElement::Qr(q) => q.payload.clone(),
+        other => panic!("not a QR code: {other:?}"),
+    });
+    assert_eq!(payload["format"], "wifi");
+    assert_eq!(payload["ssid"], "Home;Net");
+    assert_eq!(payload["password"], "{{wifi_password}}");
+    assert!(!saved(&dom).contains("correct horse 42"), "made");
+    // One Undo goes back to the Text code, with no password anywhere; Redo brings the value
+    // back in memory only.
+    dom.in_runtime(|| {
+        editor().write().undo();
+    });
+    assert_eq!(
+        dom.in_runtime(|| editor().read().document().elements.clone()),
+        before
+    );
+    assert!(!saved(&dom).contains("correct horse 42"), "after undo");
+    dom.in_runtime(|| {
+        editor().write().redo();
+    });
+    assert!(!saved(&dom).contains("correct horse 42"), "after redo");
+    let copied = dom.in_runtime(|| editor().read().copy_element(0).expect("copy"));
+    assert!(
+        !serde_json::to_string(&copied)
+            .expect("json")
+            .contains("correct horse 42")
+    );
+    let label = dom.in_runtime(|| {
+        editor()
+            .read()
+            .resolve(&DataRecord::new())
+            .expect("resolves")
+    });
+    assert!(label.contains_secrets, "printing knows a secret is inside");
+}
+
+/// The Wi-Fi template's code: its bound boxes read "Uses the ... box" with a button that
+/// opens the Variables panel; the password box keeps password managers out; the Security
+/// choices and the hidden-network tick change the code.
+#[test]
+fn the_wifi_template_form_points_to_its_boxes_and_its_choices_change_the_code() {
+    install_test_converter();
+    type Out = std::rc::Rc<std::cell::RefCell<Option<Signal<Editor>>>>;
+    #[derive(Clone)]
+    struct Start(std::rc::Rc<std::cell::RefCell<Option<Editor>>>, Out, usize);
+    fn app() -> Element {
+        let start = use_context::<Start>();
+        let editor = use_signal(|| start.0.borrow_mut().take().expect("editor"));
+        *start.1.borrow_mut() = Some(editor);
+        let selected = use_signal(|| Some(start.2));
+        rsx! {
+            crate::inspector::InspectorBody { editor, selected, indices: vec![start.2], warnings: Vec::new() }
+        }
+    }
+    let preset = reyin_editor_core::library::builtin_presets()
+        .into_iter()
+        .find(|p| p.id == "builtin:wifi")
+        .expect("the Wi-Fi template");
+    let mut ed = Editor::new(preset.document.clone()).with_date_clock(pinned_clock());
+    for (key, value) in &preset.sample {
+        ed.apply(Command::SetVariable {
+            name: key.clone(),
+            value: Some(value.clone()),
+        })
+        .expect("sample value");
+    }
+    let index = (ed.document().elements.iter())
+        .position(|e| matches!(e, LabelElement::Qr(_)))
+        .expect("a QR code");
+    let out: Out = Out::default();
+    let mut dom = VirtualDom::new(app).with_root_context(Start(
+        std::rc::Rc::new(std::cell::RefCell::new(Some(ed))),
+        out.clone(),
+        index,
+    ));
+    let edits = dom.rebuild_to_vec();
+    let editor = || out.borrow().expect("editor");
+    let payload = |dom: &VirtualDom| {
+        dom.in_runtime(|| match &editor().read().document().elements[index] {
+            LabelElement::Qr(q) => q.payload.clone(),
+            other => panic!("not a QR code: {other:?}"),
+        })
+    };
+    let html = dioxus_ssr::render(&dom);
+    // 1. Bound boxes are named, never shown as a raw reference.
+    assert!(html.contains("Uses the Network name (SSID) box."), "{html}");
+    assert!(html.contains("Go to the Network name (SSID) box"), "{html}");
+    assert!(html.contains("Uses the Security box."), "{html}");
+    assert!(!html.contains("value=\"{{network}}\""), "{html}");
+    // 3. The password box: masked, and no password manager offers or saves it.
+    let at = html
+        .find("id=\"insp-qr-password\"")
+        .expect("the password box");
+    let tag = &html[html[..at].rfind('<').expect("tag start")..];
+    let tag = &tag[..tag.find('>').expect("tag end")];
+    for wanted in [
+        "type=\"password\"",
+        "autocomplete=\"new-password\"",
+        "data-1p-ignore=\"true\"",
+        "data-lpignore=\"true\"",
+        "data-bwignore=\"true\"",
+        "data-form-type=\"other\"",
+    ] {
+        assert!(tag.contains(wanted), "{wanted} in {tag}");
+    }
+    // The "Go to" button opens the Variables panel.
+    assert!(!dom.in_runtime(|| crate::shell::flyout_open("variables")));
+    dom.runtime().handle_event(
+        "click",
+        click_event(),
+        element_id(&edits, "insp-qr-network-source"),
+    );
+    dom.process_events();
+    assert!(dom.in_runtime(|| crate::shell::flyout_open("variables")));
+    // 4. A Security choice replaces the bound box with the value picked, in the code.
+    assert_eq!(payload(&dom)["security"], "{{security}}");
+    let choices = buttons_after(&edits, "insp-qr-security");
+    dom.runtime()
+        .handle_event("click", click_event(), choices[1]);
+    dom.process_events();
+    dom.render_immediate_to_vec();
+    assert_eq!(payload(&dom)["security"], "wep");
+    assert_eq!(payload(&dom)["password"], "{{wifi_key}}");
+    // The hidden-network tick sets a real boolean.
+    assert_eq!(payload(&dom)["hidden"], serde_json::Value::Bool(false));
+    let hidden = element_id(&edits, "insp-qr-hidden");
+    dom.runtime()
+        .handle_event("change", form_event("true"), hidden);
+    dom.process_events();
+    assert_eq!(payload(&dom)["hidden"], serde_json::Value::Bool(true));
+}
+
+/// The buttons of the segmented field `group`, in their order: the elements whose
+/// `aria-pressed` is set after the group's id in this render.
+fn buttons_after(edits: &dioxus::dioxus_core::Mutations, group: &str) -> Vec<ElementId> {
+    let group = element_id(edits, group);
+    let mut seen = false;
+    let mut found = Vec::new();
+    for edit in &edits.edits {
+        if let Mutation::SetAttribute { name, id, .. } = edit {
+            seen |= *id == group;
+            if seen && *name == "aria-pressed" && *id != group {
+                found.push(*id);
+            }
+        }
+    }
+    found
+}
+
+/// A ValueField whose `value` prop the test can change, and the texts it applied.
+type FollowOut = (
+    std::rc::Rc<std::cell::RefCell<Option<Signal<String>>>>,
+    std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+);
+
+fn following_value_dom() -> (VirtualDom, ElementId, FollowOut) {
+    #[derive(Clone)]
+    struct Shared(FollowOut);
+    fn app() -> Element {
+        let shared = use_context::<Shared>().0;
+        let value = use_signal(|| "1".to_string());
+        *shared.0.borrow_mut() = Some(value);
+        let applied = shared.1.clone();
+        rsx! {
+            crate::inspector::fields::ValueField {
+                id: "vf-follow",
+                label: "Value",
+                value: value(),
+                on_commit: move |text: String| {
+                    applied.borrow_mut().push(text);
+                    Ok(())
+                },
+            }
+        }
+    }
+    let out: FollowOut = Default::default();
+    let mut dom = VirtualDom::new(app).with_root_context(Shared(out.clone()));
+    let edits = dom.rebuild_to_vec();
+    let id = element_id(&edits, "vf-follow");
+    (dom, id, out)
+}
+
+/// Change the value the label gives the box, then let the render and the effect it
+/// triggers settle; returns the box's `value` attribute as last drawn.
+fn set_followed_value(
+    dom: &mut VirtualDom,
+    out: &FollowOut,
+    id: ElementId,
+    text: &str,
+) -> Option<String> {
+    let mut signal = out.0.borrow().expect("value signal");
+    dom.in_runtime(|| signal.set(text.to_string()));
+    let mut shown = None;
+    for _ in 0..3 {
+        dom.process_events();
+        let edits = dom.render_immediate_to_vec();
+        shown = attribute(&edits, id, "value").or(shown);
+    }
+    shown
+}
+
+#[test]
+fn a_value_box_follows_a_value_the_label_changes_outside_it() {
+    install_test_converter();
+    let (mut dom, id, out) = following_value_dom();
+    let shown = set_followed_value(&mut dom, &out, id, "11");
+    assert_eq!(shown.as_deref(), Some("11"));
+}
+
+#[test]
+fn a_focused_untouched_value_box_follows_and_leaving_it_writes_nothing_back() {
+    install_test_converter();
+    let (mut dom, id, out) = following_value_dom();
+    dom.runtime().handle_event("focus", focus_event(), id);
+    dom.process_events();
+    // A background print moves the Counter on while the box has the focus.
+    let shown = set_followed_value(&mut dom, &out, id, "11");
+    assert_eq!(shown.as_deref(), Some("11"));
+    dom.runtime().handle_event("blur", focus_event(), id);
+    dom.process_events();
+    assert!(out.1.borrow().is_empty(), "the old value was written back");
+}
+
+#[test]
+fn a_focused_edited_value_box_keeps_what_was_typed() {
+    install_test_converter();
+    let (mut dom, id, out) = following_value_dom();
+    dom.runtime().handle_event("focus", focus_event(), id);
+    dom.process_events();
+    dom.runtime().handle_event("input", form_event("9"), id);
+    dom.process_events();
+    let shown = set_followed_value(&mut dom, &out, id, "11");
+    assert_ne!(shown.as_deref(), Some("11"));
+    dom.runtime().handle_event("blur", focus_event(), id);
+    dom.process_events();
+    assert_eq!(*out.1.borrow(), vec!["9".to_string()]);
+}
+
+#[test]
+fn a_value_error_in_the_variables_panel_clears_when_a_valid_value_is_accepted() {
+    use reyin_model::label::{VariableDecl, VariableKind};
+    install_test_converter();
+    fn app() -> Element {
+        let editor = use_signal(|| {
+            let mut editor = Editor::new(crate::test_label_document(40_000, 30_000));
+            editor
+                .add_variable(
+                    VariableDecl {
+                        key: "price".into(),
+                        kind: VariableKind::Number { pattern: None },
+                        label: "price".into(),
+                        required: false,
+                        default: Some(serde_json::json!(12.5)),
+                    },
+                    0,
+                )
+                .expect("add");
+            editor
+        });
+        let selected = use_signal(|| None::<usize>);
+        rsx! { crate::variables::VariableTable { editor, selected } }
+    }
+    let mut dom = VirtualDom::new(app);
+    let edits = dom.rebuild_to_vec();
+    let id = element_id(&edits, "data-variables-price");
+    let page = |dom: &mut VirtualDom| {
+        dom.render_immediate(&mut dioxus::dioxus_core::NoOpMutations);
+        dioxus_ssr::render(dom)
+    };
+    dom.runtime().handle_event("change", form_event("abc"), id);
+    dom.process_events();
+    assert!(page(&mut dom).contains("Enter a number, for example 12.5."));
+    dom.runtime()
+        .handle_event("change", form_event("13.25"), id);
+    dom.process_events();
+    assert!(
+        !page(&mut dom).contains("Enter a number"),
+        "the message stays after a valid value"
+    );
+}
+
+#[test]
+fn a_queue_row_title_keeps_a_readable_width_and_the_controls_wrap_below_it() {
+    let css = include_str!("styles/queue.css");
+    let rule = css
+        .lines()
+        .find(|line| line.starts_with(".cq-main "))
+        .expect("the title rule");
+    assert!(rule.contains("flex:1 1 12rem"), "{rule}");
+    assert!(rule.contains("min-width:min(12rem,100%)"), "{rule}");
+    let row = css
+        .lines()
+        .find(|line| line.starts_with(".cq-item {"))
+        .expect("the row rule");
+    assert!(row.contains("flex-wrap:wrap"), "{row}");
+}
+
+#[test]
+fn the_replace_bar_is_brought_into_view_when_it_opens() {
+    let source = include_str!("library_panel.rs");
+    let at = source.find("fn focus_confirm").expect("the focus helper");
+    let body = &source[at..source[at..].find("\n}\n").map_or(source.len(), |n| at + n)];
+    assert!(body.contains("recent-confirm-save"), "{body}");
+    assert!(body.contains("scrollIntoView"), "{body}");
+}
+
+#[cfg(not(feature = "desktop"))]
+#[test]
+fn printer_setup_on_the_web_says_network_printers_need_the_desktop_app() {
+    let source = include_str!("print_tab.rs");
+    let start = source.find("id: \"printer-setup-title\"").expect("setup");
+    let end = source[start..]
+        .find("footer { class: \"setup-foot\"")
+        .expect("foot")
+        + start;
+    assert!(
+        source[start..end].contains("not_listed_hint(\"setup-printer-limits\")"),
+        "the setup screen names what the web build cannot do"
+    );
+    assert!(
+        include_str!("print_tab.rs")
+            .contains("network printers by their address need the desktop app"),
+        "the sentence names network printers"
+    );
 }

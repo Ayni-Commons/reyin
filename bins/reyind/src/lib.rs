@@ -25,3 +25,4 @@ pub mod hooks_methods;
 pub mod hub_admin;
 pub mod pollers;
 pub mod rpc;
+pub mod token_store;

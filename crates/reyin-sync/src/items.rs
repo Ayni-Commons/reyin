@@ -15,6 +15,8 @@ use automerge::{AutoCommit, ObjId, ObjType, ROOT, ReadDoc};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
+use std::io::Read;
+use std::panic::AssertUnwindSafe;
 
 use crate::error::SyncError;
 use crate::ids::ItemId;
@@ -182,8 +184,7 @@ impl ItemDoc {
         if bytes.is_empty() {
             return Ok(Self::empty(id));
         }
-        let doc = AutoCommit::load(bytes)
-            .map_err(|error| SyncError::InvalidData(format!("item document: {error}")))?;
+        let doc = load_doc(bytes)?;
         let mut item = Self {
             id,
             kind: ItemKind::Folder,
@@ -219,14 +220,7 @@ impl ItemDoc {
 
     /// Load a saved item document, checking its kind.
     pub fn load(id: ItemId, expected: ItemKind, bytes: &[u8]) -> Result<Self, SyncError> {
-        if bytes.len() > MAX_ITEM_BYTES {
-            return Err(SyncError::InvalidData(format!(
-                "item document is {} bytes, limit {MAX_ITEM_BYTES}",
-                bytes.len()
-            )));
-        }
-        let doc = AutoCommit::load(bytes)
-            .map_err(|error| SyncError::InvalidData(format!("item document: {error}")))?;
+        let doc = load_doc(bytes)?;
         let kind = doc
             .get(ROOT, "kind")
             .map_err(automerge_error)?
@@ -288,22 +282,31 @@ impl ItemDoc {
     }
 
     /// Apply incremental change bytes from another device.
-    pub fn apply(&mut self, incremental: &[u8]) -> Result<(), SyncError> {
-        if incremental.len() > MAX_ITEM_BYTES {
-            return Err(SyncError::InvalidData(
-                "incremental changes exceed the item limit".to_string(),
-            ));
-        }
-        self.doc
-            .load_incremental(incremental)
+    ///
+    /// On an error the document may be half-updated (a decoder panic can stop
+    /// it midway), so the caller must discard it and reload the item from
+    /// the store.
+    pub(crate) fn apply(&mut self, incremental: &[u8]) -> Result<(), SyncError> {
+        check_chunks("item changes", incremental)?;
+        let doc = &mut self.doc;
+        guard_decoder("item changes", || doc.load_incremental(incremental))?
             .map(|_| ())
             .map_err(|error| SyncError::InvalidData(format!("item changes: {error}")))
     }
 
+    /// Apply incremental change bytes; `apply` for the fuzz targets only.
+    #[cfg(feature = "fuzz")]
+    pub fn fuzz_apply(&mut self, incremental: &[u8]) -> Result<(), SyncError> {
+        self.apply(incremental)
+    }
+
     /// Merge another document into this one.
+    ///
+    /// On an error this document may be half-merged, so the caller must
+    /// discard it, as after a failed `apply`.
     pub fn merge(&mut self, other: &mut ItemDoc) -> Result<(), SyncError> {
-        self.doc
-            .merge(&mut other.doc)
+        let (doc, other) = (&mut self.doc, &mut other.doc);
+        guard_decoder("item merge", || doc.merge(other))?
             .map(|_| ())
             .map_err(|error| SyncError::InvalidData(format!("item merge: {error}")))
     }
@@ -352,6 +355,154 @@ impl ItemDoc {
         self.doc = restored;
         Ok(())
     }
+}
+
+/// The one way item document bytes from outside become a document.
+fn load_doc(bytes: &[u8]) -> Result<AutoCommit, SyncError> {
+    check_chunks("item document", bytes)?;
+    guard_decoder("item document", || AutoCommit::load(bytes))?
+        .map_err(|error| SyncError::InvalidData(format!("item document: {error}")))
+}
+
+/// The marker that starts every chunk of the Automerge storage format.
+const CHUNK_MAGIC: [u8; 4] = [0x85, 0x6f, 0x4a, 0x83];
+
+/// The chunk types Reyin writes: a whole document (`save`) and one change
+/// (`save_incremental` and the change history). Any other type is refused,
+/// since no Reyin device writes one.
+const DOCUMENT_CHUNK: u8 = 0;
+const CHANGE_CHUNK: u8 = 1;
+
+/// The bit of a column specification that marks the column as compressed.
+const DEFLATE_BIT: usize = 0b1000;
+
+/// The most bytes the compressed columns of one item may inflate to, in total.
+const MAX_INFLATED_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Refuse item bytes before the decoder sees them: over the item size limit,
+/// not a clean sequence of chunks, holding a chunk type Reyin never writes, or
+/// with compressed columns that inflate past `MAX_INFLATED_BYTES`.
+///
+/// This bounds what the decoder is given, not how it decodes: malformed sync
+/// data of a type Reyin writes still goes through `guard_decoder`. Every
+/// boundary this walk finds is one the decoder also uses (each chunk is its
+/// header plus the length it states; columns follow their metadata in order),
+/// so a refused type or an oversized column cannot hide where the walk skipped.
+fn check_chunks(what: &str, bytes: &[u8]) -> Result<(), SyncError> {
+    if bytes.len() > MAX_ITEM_BYTES {
+        return Err(SyncError::InvalidData(format!(
+            "{what} is {} bytes, limit {MAX_ITEM_BYTES}",
+            bytes.len()
+        )));
+    }
+    let mut reader = Reader(bytes);
+    let mut inflate_budget = MAX_INFLATED_BYTES;
+    while !reader.0.is_empty() {
+        next_chunk(&mut reader, &mut inflate_budget).ok_or_else(|| {
+            SyncError::InvalidData(format!("{what}: malformed sync data; the item is refused"))
+        })?;
+    }
+    Ok(())
+}
+
+/// Read one chunk: magic (4 bytes), checksum (4), type (1), data length and
+/// the data. `None` when the chunk is cut short, of a type Reyin never writes,
+/// or over the inflate budget.
+fn next_chunk(reader: &mut Reader, inflate_budget: &mut u64) -> Option<()> {
+    let magic = reader.take(4)?;
+    let _checksum = reader.take(4)?;
+    let chunk_type = reader.take(1)?[0];
+    let len = reader.uleb()?;
+    let data = reader.take(len)?;
+    if magic != CHUNK_MAGIC {
+        return None;
+    }
+    match chunk_type {
+        DOCUMENT_CHUNK => inflate_columns(data, inflate_budget),
+        // The decoder refuses compressed columns in a change, so there is
+        // nothing to inflate.
+        CHANGE_CHUNK => Some(()),
+        _ => None,
+    }
+}
+
+/// Inflate the compressed columns of a whole-document chunk, discarding the
+/// output, and take what they inflate to from `budget`. The chunk holds actor
+/// ids, head hashes, the change and then the op column metadata (a
+/// specification and a length per column), then the column data in metadata
+/// order.
+fn inflate_columns(data: &[u8], budget: &mut u64) -> Option<()> {
+    let mut reader = Reader(data);
+    reader.list(|actors| {
+        let len = actors.uleb()?;
+        actors.take(len).map(drop)
+    })?;
+    reader.list(|heads| heads.take(32).map(drop))?;
+    let mut columns = Vec::new();
+    for _change_then_op_columns in 0..2 {
+        reader.list(|meta| {
+            columns.push((meta.uleb()?, meta.uleb()?));
+            Some(())
+        })?;
+    }
+    for (spec, len) in columns {
+        let column = reader.take(len)?;
+        if spec & DEFLATE_BIT != 0 {
+            let mut inflater = flate2::read::DeflateDecoder::new(column).take(*budget + 1);
+            let inflated = std::io::copy(&mut inflater, &mut std::io::sink()).ok()?;
+            *budget = budget.checked_sub(inflated)?;
+        }
+    }
+    Some(())
+}
+
+/// A forward-only reader over item bytes; every read past the end is `None`.
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        let (head, rest) = self.0.split_at_checked(len)?;
+        self.0 = rest;
+        Some(head)
+    }
+
+    /// An unsigned LEB128 number of at most four bytes. Four bytes reach
+    /// 256 MiB, past any length in an item, so a longer number is refused and
+    /// the value cannot overflow.
+    fn uleb(&mut self) -> Option<usize> {
+        let mut value = 0;
+        for shift in [0, 7, 14, 21] {
+            let byte = self.take(1)?[0];
+            value |= usize::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                return Some(value);
+            }
+        }
+        None
+    }
+
+    /// A count, then that many entries read by `entry`.
+    fn list(&mut self, mut entry: impl FnMut(&mut Self) -> Option<()>) -> Option<()> {
+        for _ in 0..self.uleb()? {
+            entry(self)?;
+        }
+        Some(())
+    }
+}
+
+/// Refuse decoder failures (errors or panics) as invalid item data.
+///
+/// Unwind safety: the closure's only state is the document being decoded,
+/// and every caller drops that document on an error.
+/// The catch relies on panics unwinding (`panic = "unwind"`, the default);
+/// under `panic = "abort"` (and on wasm32) the process ends instead. The
+/// default panic hook still prints the panic message to standard error.
+fn guard_decoder<T>(what: &str, decode: impl FnOnce() -> T) -> Result<T, SyncError> {
+    std::panic::catch_unwind(AssertUnwindSafe(decode)).map_err(|_| {
+        SyncError::InvalidData(format!(
+            "{what}: malformed bytes made the decoder fail; the item is refused"
+        ))
+    })
 }
 
 fn automerge_error(error: automerge::AutomergeError) -> SyncError {
@@ -553,6 +704,173 @@ mod tests {
         assert_eq!(loaded.kind(), ItemKind::Label);
         assert!(ItemDoc::load(id, ItemKind::Media, &bytes).is_err());
         assert!(ItemDoc::load(id, ItemKind::Label, &bytes[..bytes.len() / 2]).is_err());
+    }
+
+    #[test]
+    fn decoder_panics_are_refused_as_invalid_data() {
+        // `apply` and `merge` refuse through this guard; force the panic.
+        let refused = guard_decoder::<()>("item changes", || panic!("forced decoder failure"));
+        match refused {
+            Err(SyncError::InvalidData(message)) => {
+                assert!(message.contains("made the decoder fail"), "{message}");
+            }
+            other => panic!("expected the decoder guard's refusal, got {other:?}"),
+        }
+    }
+
+    fn assert_malformed<T: std::fmt::Debug>(result: Result<T, SyncError>) {
+        match result {
+            Err(SyncError::InvalidData(message)) => {
+                assert!(message.contains("malformed sync data"), "{message}");
+            }
+            other => panic!("expected the chunk check's refusal, got {other:?}"),
+        }
+    }
+
+    fn uleb(mut value: usize, out: &mut Vec<u8>) {
+        while value >= 0x80 {
+            out.push(u8::try_from(value & 0x7f).unwrap() | 0x80);
+            value >>= 7;
+        }
+        out.push(u8::try_from(value).unwrap());
+    }
+
+    /// A chunk of `data`: magic, a checksum that does not matter here, the
+    /// type and the length.
+    fn chunk(chunk_type: u8, data: &[u8]) -> Vec<u8> {
+        let mut bytes = CHUNK_MAGIC.to_vec();
+        bytes.extend([0; 4]);
+        bytes.push(chunk_type);
+        uleb(data.len(), &mut bytes);
+        bytes.extend(data);
+        bytes
+    }
+
+    /// The body of a whole-document chunk with no actors, no heads, no change
+    /// columns and one op column holding `column`.
+    fn document_body(spec: usize, column: &[u8]) -> Vec<u8> {
+        let mut body = vec![0, 0, 0, 1];
+        uleb(spec, &mut body);
+        uleb(column.len(), &mut body);
+        body.extend(column);
+        body
+    }
+
+    /// `len` zero bytes, deflated.
+    fn deflated_zeros(len: usize) -> Vec<u8> {
+        use std::io::Write;
+        let mut encoder =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+        encoder.write_all(&vec![0; len]).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn compressed_columns_inflate_within_a_total_budget() {
+        let column = deflated_zeros(40 * 1024 * 1024);
+        let one = chunk(DOCUMENT_CHUNK, &document_body(DEFLATE_BIT, &column));
+        check_chunks("item document", &one).unwrap();
+        // Two such columns are each under the budget but not together.
+        let two = [one.clone(), one].concat();
+        assert_malformed(check_chunks("item document", &two));
+        // The same bytes in a column not marked compressed are not inflated.
+        let plain = chunk(DOCUMENT_CHUNK, &document_body(0, &column));
+        check_chunks("item document", &[plain.clone(), plain].concat()).unwrap();
+    }
+
+    #[test]
+    fn a_well_framed_document_with_a_bad_body_reaches_the_decoder() {
+        let id = ItemId::random();
+        let bytes = chunk(DOCUMENT_CHUNK, &document_body(0x10, &[1, 2, 3]));
+        check_chunks("item document", &bytes).unwrap();
+        match ItemDoc::load_any(id, &bytes) {
+            Err(SyncError::InvalidData(message)) => {
+                assert!(!message.contains("malformed sync data"), "{message}");
+            }
+            other => panic!("expected the decoder's refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn reyin_documents_pass_the_chunk_check() {
+        let id = ItemId::random();
+        let mut doc = ItemDoc::new(id, ItemKind::Label, &label_value()).unwrap();
+        let mut changes = doc.changes();
+        // Many edits, so the saved document has history and long columns.
+        for n in 0..500 {
+            doc.put(&json!({"name": format!("Label {n}"), "note": "x".repeat(n % 50)}))
+                .unwrap();
+        }
+        doc.put(&json!({"note": "long note ".repeat(2000)}))
+            .unwrap();
+        changes.extend(doc.changes());
+        let saved = doc.save();
+        check_chunks("item document", &saved).unwrap();
+        // The saved document has compressed columns, and they inflate.
+        let mut budget = MAX_INFLATED_BYTES;
+        let mut reader = Reader(&saved);
+        next_chunk(&mut reader, &mut budget).unwrap();
+        assert!(budget < MAX_INFLATED_BYTES);
+        check_chunks("item changes", &changes).unwrap();
+        for change in doc.doc.get_changes(&[]) {
+            check_chunks("item changes", change.raw_bytes()).unwrap();
+        }
+        let mut fresh = ItemDoc::empty(id);
+        fresh.apply(&changes).unwrap();
+        assert_eq!(fresh.json().unwrap(), doc.json().unwrap());
+    }
+
+    #[test]
+    fn unwritten_chunk_types_are_refused_before_decoding() {
+        let id = ItemId::random();
+        let saved = ItemDoc::new(id, ItemKind::Label, &label_value())
+            .unwrap()
+            .save();
+        for chunk_type in [2, 3, 4, 0xff] {
+            // As the first chunk, and after a valid one.
+            let mut retyped = saved.clone();
+            retyped[8] = chunk_type;
+            let mut appended = saved.clone();
+            appended.extend(chunk(chunk_type, &[0]));
+            for bytes in [retyped, appended] {
+                assert_malformed(ItemDoc::load_any(id, &bytes));
+                assert_malformed(ItemDoc::load(id, ItemKind::Label, &bytes));
+                assert_malformed(ItemDoc::empty(id).apply(&bytes));
+            }
+        }
+    }
+
+    #[test]
+    fn broken_chunk_framing_is_refused_before_decoding() {
+        let mut bad_magic = chunk(1, &[0]);
+        bad_magic[0] = 0;
+        let mut long_length = chunk(1, &[]);
+        long_length.pop();
+        long_length.extend([0x80, 0x80, 0x80, 0x80, 0x01]);
+        let mut cut_short = chunk(1, &[0, 0]);
+        cut_short.pop();
+        let header_only = &chunk(1, &[])[..8];
+        for bytes in [&bad_magic[..], &long_length, &cut_short, header_only] {
+            assert_malformed(check_chunks("item document", bytes));
+        }
+    }
+
+    #[test]
+    fn oversized_item_bytes_are_refused() {
+        let id = ItemId::random();
+        let oversized = vec![0; MAX_ITEM_BYTES + 1];
+        for result in [
+            ItemDoc::load_any(id, &oversized).map(|_| ()),
+            ItemDoc::load(id, ItemKind::Label, &oversized).map(|_| ()),
+            ItemDoc::empty(id).apply(&oversized),
+        ] {
+            match result {
+                Err(SyncError::InvalidData(message)) => {
+                    assert!(message.contains("limit"), "{message}");
+                }
+                other => panic!("expected the size refusal, got {other:?}"),
+            }
+        }
     }
 
     #[test]

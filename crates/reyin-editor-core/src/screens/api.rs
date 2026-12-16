@@ -453,6 +453,12 @@ pub trait BatchApi {
     /// nothing was opened.
     async fn pick_file(&self, hint: Option<FileHint>) -> Result<Option<PickedFile>, ApiError>;
 
+    /// Use the bundled sample data of a built-in template in place of a file ("Try with sample
+    /// data"). `index` is a position in [`crate::library::sample_presets`]: the host resolves it
+    /// itself and nothing else, so an index off the list is `NotFound`. The answer is read like a
+    /// picked file: pass its handle to `read_data`. No path, dialog or disk is involved.
+    async fn use_sample(&self, index: usize) -> Result<PickedFile, ApiError>;
+
     /// Detect the format, then read the picked file with `choices`; the host holds the table (one
     /// at a time: a new read releases the old one) and the summary describes it.
     async fn read_data(

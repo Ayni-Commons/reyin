@@ -46,8 +46,8 @@ pub(crate) fn build() -> Menu {
     let mut checks: Vec<(Cmd, CheckMenuItem)> = Vec::new();
 
     // First submenu = the application menu on macOS (named after the app).
-    let app = Submenu::new("Reyin", true);
-    let about = MenuItem::with_id(format!("{ID_PREFIX}about"), "About Reyin", true, None);
+    let app = Submenu::new("reyin", true);
+    let about = MenuItem::with_id(format!("{ID_PREFIX}about"), "About reyin", true, None);
     registry.push((Cmd::About, about.clone()));
     let _ = app.append(&about);
     // The one Settings entry in the system menu (Cmd+, on macOS); it is also in File.
@@ -70,8 +70,14 @@ pub(crate) fn build() -> Menu {
         &PredefinedMenuItem::hide_others(None),
         &PredefinedMenuItem::show_all(None),
         &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::quit(None),
     ]);
+    // Not the system's own Quit: it ends the process without asking about unsaved changes.
+    let _ = app.append(&MenuItem::with_id(
+        crate::close_guard::QUIT_ID,
+        "Quit reyin",
+        true,
+        "CmdOrCtrl+Q".parse().ok(),
+    ));
     let _ = menu.append(&app);
 
     for (m, data) in menu_bar::menus_shown().iter().enumerate() {

@@ -12,6 +12,7 @@ pub mod library;
 pub mod paper;
 pub mod props;
 pub mod qr_fit;
+pub mod qr_secret;
 pub mod queue;
 pub mod screens;
 pub mod store;
@@ -160,9 +161,10 @@ pub enum Command {
         runtime: Option<Value>,
     },
     /// Replace the declaration named `key` with `variable` (the variables
-    /// panel's "Edit"). Use [`Editor::update_variable`], which checks it and
-    /// refuses a rename while the old key is used ([`EditError::VariableInUse`]);
-    /// the command itself is mechanical so undo can restore the old one.
+    /// panel's "Edit"). Use [`Editor::update_variable`], which checks it (a
+    /// rename of a used key goes through [`Command::ReplaceDocument`] so the
+    /// uses change in the same step); the command itself is mechanical so undo
+    /// can restore the old one.
     UpdateVariable {
         /// The key of the declaration being replaced.
         key: String,
@@ -215,6 +217,31 @@ pub enum Command {
         /// The new variable values, for example a preset's sample data.
         variables: Box<DataRecord>,
     },
+}
+
+/// The rule behind [`Editor::follow_declaration_value`], on a bare record so a
+/// rename can work out the new values before it is applied.
+pub(crate) fn follow_declaration(
+    variables: &mut DataRecord,
+    old_key: &str,
+    old_kind: &reyin_model::label::VariableKind,
+    new: &reyin_model::label::VariableDecl,
+    restore: Option<Value>,
+) -> Option<Value> {
+    let old_value = variables.remove(old_key);
+    let same_kind = std::mem::discriminant(old_kind) == std::mem::discriminant(&new.kind);
+    let secret = matches!(new.kind, reyin_model::label::VariableKind::Secret { .. });
+    let keep = restore.or_else(|| {
+        if same_kind && !secret {
+            old_value.clone()
+        } else {
+            None
+        }
+    });
+    if let Some(value) = keep {
+        variables.insert(new.key.clone(), value);
+    }
+    old_value
 }
 
 /// A label name as stored: control characters become spaces, trimmed, one line, at most 120 characters.
@@ -375,6 +402,9 @@ pub enum EditError {
         /// The places that use it, as sentences.
         places: Vec<String>,
     },
+    /// The label cannot be resolved, so the edit cannot be worked out.
+    #[error("the label cannot be resolved: {0}")]
+    Unresolved(String),
 }
 
 /// A template that could not be resolved.
@@ -521,8 +551,32 @@ impl Editor {
     /// Date elements and `today` variables use the editor's [`DateClock`]:
     /// today's date, in the person's time zone, by default.
     pub fn resolve(&self, data: &DataRecord) -> Result<ResolvedLabel, ResolveError> {
+        self.resolve_copies(data, 1)
+            .map(|(mut labels, _)| labels.remove(0))
+    }
+
+    /// Resolve `copies` printed copies of the label, one label each. A Counter advances
+    /// once per copy, exactly as the core's `prepare` does, so five copies read 0001 to
+    /// 0005. Also returns what each counter reads next, by name.
+    pub fn resolve_copies(
+        &self,
+        data: &DataRecord,
+        copies: u32,
+    ) -> Result<(Vec<ResolvedLabel>, std::collections::BTreeMap<String, i64>), ResolveError> {
+        self.resolve_document(&self.document, &self.variables, data, copies)
+    }
+
+    /// [`Editor::resolve_copies`] for another document and values (a candidate edit), with
+    /// this editor's engine and clock. `values` win over `data`, as the panel's values do.
+    pub(crate) fn resolve_document(
+        &self,
+        document: &LabelDocument,
+        values: &DataRecord,
+        data: &DataRecord,
+        copies: u32,
+    ) -> Result<(Vec<ResolvedLabel>, std::collections::BTreeMap<String, i64>), ResolveError> {
         let mut record = data.clone();
-        for (name, value) in &self.variables {
+        for (name, value) in values {
             record.insert(name.clone(), value.clone());
         }
         let (now, timezone) = self.date_clock.at();
@@ -533,14 +587,62 @@ impl Editor {
             counters: Default::default(),
             untrusted_values: false,
         };
-        let outcome =
-            self.engine
-                .resolve(&self.document, std::slice::from_ref(&record), &mut ctx)?;
-        outcome
-            .labels
-            .into_iter()
-            .next()
-            .ok_or(ResolveError::NoLabels)
+        let records = vec![record; copies.max(1) as usize];
+        let outcome = self.engine.resolve(document, &records, &mut ctx)?;
+        if outcome.labels.is_empty() {
+            return Err(ResolveError::NoLabels);
+        }
+        Ok((outcome.labels, outcome.counters_next))
+    }
+
+    /// Whether printing the label numbers anything: a Counter element (inside groups
+    /// too) or a Counter variable.
+    pub fn has_counter(&self) -> bool {
+        fn any(elements: &[Element]) -> bool {
+            elements.iter().any(|e| match e {
+                Element::Counter(_) => true,
+                Element::Group(g) => any(&g.children),
+                _ => false,
+            })
+        }
+        any(&self.document.elements)
+            || self
+                .document
+                .variables
+                .iter()
+                .any(|v| matches!(v.kind, reyin_model::label::VariableKind::Counter { .. }))
+    }
+
+    /// Move every Counter on to what it reads after `copies` printed copies, as one undo
+    /// step (a replaced document). Nothing changes when the label has no counter.
+    ///
+    /// Counters that share a name stay in step: they are one counter, so each takes the
+    /// value that name reads next. A locked element is advanced too: the lock only stops
+    /// moving it on the canvas, and the inspector edits locked elements' values the same
+    /// way.
+    pub fn advance_counters(&mut self, copies: u32) -> Result<(), EditError> {
+        if copies == 0 || !self.has_counter() {
+            return Ok(());
+        }
+        let (_, next) = self
+            .resolve_copies(&DataRecord::new(), copies)
+            .map_err(|e| EditError::Unresolved(e.to_string()))?;
+        let mut document = self.document.clone();
+        set_counter_starts(&mut document.elements, &next);
+        for variable in &mut document.variables {
+            if let (Some(n), reyin_model::label::VariableKind::Counter { start, .. }) =
+                (next.get(&variable.key), &mut variable.kind)
+            {
+                *start = *n;
+            }
+        }
+        if document == self.document {
+            return Ok(());
+        }
+        self.apply(Command::ReplaceDocument {
+            document: Box::new(document),
+            variables: Box::new(self.variables.clone()),
+        })
     }
 
     /// Apply a command, push it on the undo stack, and clear redo.
@@ -734,20 +836,7 @@ impl Editor {
         new: &reyin_model::label::VariableDecl,
         restore: Option<Value>,
     ) -> Option<Value> {
-        let old_value = self.variables.remove(old_key);
-        let same_kind = std::mem::discriminant(old_kind) == std::mem::discriminant(&new.kind);
-        let secret = matches!(new.kind, reyin_model::label::VariableKind::Secret { .. });
-        let keep = restore.or_else(|| {
-            if same_kind && !secret {
-                old_value.clone()
-            } else {
-                None
-            }
-        });
-        if let Some(value) = keep {
-            self.variables.insert(new.key.clone(), value);
-        }
-        old_value
+        follow_declaration(&mut self.variables, old_key, old_kind, new, restore)
     }
 
     /// Apply a command to the editor state and return its inverse. A command from a
@@ -1138,6 +1227,21 @@ impl Editor {
     }
 }
 
+/// Give each Counter element (inside groups too) the value its name reads next.
+fn set_counter_starts(elements: &mut [Element], next: &std::collections::BTreeMap<String, i64>) {
+    for element in elements {
+        match element {
+            Element::Counter(c) => {
+                if let Some(n) = next.get(&c.name) {
+                    c.start = *n;
+                }
+            }
+            Element::Group(g) => set_counter_starts(&mut g.children, next),
+            _ => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1151,6 +1255,131 @@ mod tests {
                 "meta":{"created":"2026-01-01T00:00:00Z","modified":"2026-01-01T00:00:00Z"}}"#,
         )
         .expect("minimal label parses")
+    }
+
+    /// A label with one Counter element (start 1, pad 4) named `serial`.
+    fn counter_label() -> Editor {
+        let mut d = doc();
+        d.elements = vec![
+            serde_json::from_str(
+                r#"{"type":"counter","id":"n","name":"serial","frame":{"x":0,"y":0,"w":20000,"h":6000},
+                    "start":1,"step":1,"pad":4,"prefix":"","suffix":""}"#,
+            )
+            .expect("counter element"),
+        ];
+        Editor::new(d)
+    }
+
+    fn counter_text(label: &ResolvedLabel) -> String {
+        label
+            .document
+            .elements
+            .iter()
+            .find_map(|e| match e {
+                Element::Text(t) => Some(t.text.clone()),
+                _ => None,
+            })
+            .expect("a text")
+    }
+
+    #[test]
+    fn five_copies_of_a_counter_read_one_to_five() {
+        let (labels, next) = counter_label()
+            .resolve_copies(&DataRecord::new(), 5)
+            .expect("resolves");
+        let texts: Vec<_> = labels.iter().map(counter_text).collect();
+        assert_eq!(texts, ["0001", "0002", "0003", "0004", "0005"]);
+        assert_eq!(next["serial"], 6);
+    }
+
+    #[test]
+    fn advancing_the_counter_is_one_undo_step_and_the_next_print_continues() {
+        let mut ed = counter_label();
+        ed.advance_counters(5).expect("advances");
+        let (labels, _) = ed.resolve_copies(&DataRecord::new(), 2).expect("resolves");
+        assert_eq!(counter_text(&labels[0]), "0006");
+        assert_eq!(counter_text(&labels[1]), "0007");
+        assert!(matches!(ed.undo(), Some(Command::ReplaceDocument { .. })));
+        assert!(ed.undo().is_none(), "one step only");
+        assert_eq!(
+            counter_text(&ed.resolve(&DataRecord::new()).expect("resolves")),
+            "0001"
+        );
+    }
+
+    #[test]
+    fn a_counter_with_its_own_start_step_and_padding_numbers_each_copy() {
+        let mut ed = counter_label();
+        let mut d = ed.document().clone();
+        let Element::Counter(c) = &mut d.elements[0] else {
+            panic!("a counter")
+        };
+        c.start = 100;
+        c.step = 5;
+        c.pad = 6;
+        c.prefix = "No ".into();
+        ed = Editor::new(d);
+        let (labels, next) = ed.resolve_copies(&DataRecord::new(), 3).expect("resolves");
+        let texts: Vec<_> = labels.iter().map(counter_text).collect();
+        assert_eq!(texts, ["No 000100", "No 000105", "No 000110"]);
+        assert_eq!(next["serial"], 115);
+        ed.advance_counters(3).expect("advances");
+        assert_eq!(
+            counter_text(&ed.resolve(&DataRecord::new()).expect("resolves")),
+            "No 000115"
+        );
+    }
+
+    #[test]
+    fn two_counters_with_one_name_stay_in_step_and_a_locked_one_advances() {
+        let mut d = counter_label().document().clone();
+        let mut second = d.elements[0].clone();
+        let Element::Counter(c) = &mut second else {
+            panic!("a counter")
+        };
+        c.common.id = "n2".into();
+        c.common.locked = true;
+        d.elements.push(second);
+        let mut ed = Editor::new(d);
+        // One counter name: each label takes two numbers.
+        let (labels, _) = ed.resolve_copies(&DataRecord::new(), 2).expect("resolves");
+        assert_eq!(labels.len(), 2);
+        ed.advance_counters(1).expect("advances");
+        let starts: Vec<_> = ed
+            .document()
+            .elements
+            .iter()
+            .map(|e| match e {
+                Element::Counter(c) => c.start,
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(
+            starts,
+            [3, 3],
+            "both elements read the one counter's next value"
+        );
+    }
+
+    #[test]
+    fn a_label_that_cannot_resolve_says_so_instead_of_pretending() {
+        let mut d = counter_label().document().clone();
+        let Element::Counter(c) = &mut d.elements[0] else {
+            panic!("a counter")
+        };
+        c.prefix = "{{missing".into();
+        let mut ed = Editor::new(d);
+        assert!(matches!(
+            ed.advance_counters(1),
+            Err(EditError::Unresolved(_))
+        ));
+    }
+
+    #[test]
+    fn a_label_without_a_counter_is_not_an_edit() {
+        let mut ed = Editor::new(doc());
+        ed.advance_counters(3).expect("no-op");
+        assert!(ed.undo().is_none());
     }
 
     #[test]

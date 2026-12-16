@@ -166,22 +166,15 @@ fn shipping_template() -> Value {
                "text": expr, "sizePt": 8, "weight": 400, "align": "left", "valign": "top", "fit": "clip"})
     };
     v["elements"] = json!([
-        text("order-line", 1000, "{{order_name}}"),
-        text("name-line", 7000, "{{recipient}}"),
-        text(
-            "addr-line",
-            13000,
-            "{{address1}} {{city}} {{postal_code}} {{country}}"
-        ),
+        text("sender-line", 1000, "{{sender}}"),
+        text("order-line", 7000, "{{order_no}}"),
+        text("name-line", 13000, "{{recipient}}"),
     ]);
     let var = |key: &str, required: bool| json!({"key": key, "kind": {"type": "text", "maxLen": 80}, "label": key, "required": required});
     v["variables"] = json!([
-        var("order_name", true),
+        var("sender", false),
+        var("order_no", true),
         var("recipient", false),
-        var("address1", false),
-        var("city", false),
-        var("postal_code", false),
-        var("country", false),
     ]);
     v["media"]["size"]["width"] = 50_000.into();
     v
@@ -1546,6 +1539,72 @@ async fn flow_history_never_prints_payload() {
         let out = cli(dir.path(), &["flow", "history", "f", bad[0], bad[1]]).await;
         assert_exit(&out, 1);
     }
+}
+
+/// `reyin flow history ID | head` ends quietly when the reader goes away: no panic, exit 0,
+/// in the human and the `--json` output alike.
+#[tokio::test]
+async fn flow_history_on_a_closed_pipe_does_not_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let rows: Vec<Value> = (0..200)
+        .map(|n| {
+            json!({"run_id": format!("run-{n}"), "state": "succeeded", "trigger_kind": "manual",
+                   "started_at": 7, "ended_at": 8})
+        })
+        .collect();
+    let _fake = fake_with(
+        dir.path(),
+        ALL,
+        Arc::new(move |_, _| Reply::Result(json!({"runs": rows}))),
+    );
+    for json_output in [false, true] {
+        let data = dir.path().to_path_buf();
+        let out = tokio::task::spawn_blocking(move || {
+            let mut command = reyin();
+            command.arg("--data-dir").arg(&data);
+            if json_output {
+                command.arg("--json");
+            }
+            let mut child = command
+                .args(["flow", "history", "f"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            // The reader closes at once, as `head` does after its lines.
+            drop(child.stdout.take());
+            child.wait_with_output().unwrap()
+        })
+        .await
+        .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!err.contains("panicked"), "json {json_output}: {err}");
+        assert_exit(&out, 0);
+    }
+}
+
+/// A failed run says why on a `failure` line, with the fixed sentence of its code.
+#[tokio::test]
+async fn flow_status_shows_the_failure_sentence() {
+    let dir = tempfile::tempdir().unwrap();
+    let _fake = fake_with(
+        dir.path(),
+        ALL,
+        Arc::new(|_, _| {
+            let mut status = run_status("failed");
+            status["failure"] = json!({"code": "print_disabled", "message":
+                "batch printing is off: set [batch] enabled = true in the daemon configuration"});
+            Reply::Result(status)
+        }),
+    );
+    let out = cli(dir.path(), &["flow", "status", RUN]).await;
+    assert_exit(&out, 0);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        text.contains("failure\tprint_disabled\tbatch printing is off: set [batch] enabled = true"),
+        "{text}"
+    );
 }
 
 // ---- tests: confirm-run and resolve -------------------------------------------------------------

@@ -136,7 +136,7 @@ fn each_demo_opens_with_its_documented_ids_name_and_size() {
         // The window title shows the demo's name.
         assert_eq!(
             crate::title::window_title(&doc.name, false),
-            format!("{name} - Reyin")
+            format!("{name} - reyin")
         );
     }
 }

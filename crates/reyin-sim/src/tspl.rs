@@ -119,6 +119,8 @@ impl TsplEmulator {
                     }
                     Err(error) => actions.push(Action::Error(error)),
                 },
+                // Sensor calibration (feeds labels on a real printer); recorded, nothing printed.
+                "GAPDETECT" | "BLINEDETECT" => actions.push(Action::Calibrate),
                 "CLS" => {
                     self.raster = vec![0; checked_len(self.width, self.height).unwrap_or(0)];
                 }

@@ -28,6 +28,7 @@ class ReyinConfig {
     this.jobStep = const Duration(milliseconds: 300),
     // Real transports are selected by the manager mode on each platform.
     this.simulator = false,
+    this.pdfInput = false,
   });
 
   /// Fake-only: how long one simulated job step takes.
@@ -38,6 +39,11 @@ class ReyinConfig {
 
   /// Use the in-process printer simulator instead of real transports.
   final bool simulator;
+
+  /// Accept PDF documents (print and the in-app IPP server). Off by default:
+  /// PDF is parsed in the app process with no sandbox (a known limitation), so a
+  /// PDF job is refused with E_UNSUPPORTED_FORMAT until this is true.
+  final bool pdfInput;
 
   /// Fake-only: advance simulated jobs on a timer.
   final bool autoAdvanceJobs;

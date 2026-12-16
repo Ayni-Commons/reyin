@@ -23,6 +23,29 @@ pub(crate) struct Tick {
     pub(crate) major: bool,
     /// The printed number on a 20 mm tick.
     pub(crate) label: Option<String>,
+    /// How the number sits on its tick: the two ends of the ruler keep it inside.
+    pub(crate) edge: LabelEdge,
+}
+
+/// Where a ruler number sits against its tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LabelEdge {
+    /// Starts at the tick (the first number, so the ruler's left or top edge does not cut it).
+    Start,
+    Middle,
+    /// Ends at the tick (the last number, at the far edge).
+    End,
+}
+
+impl LabelEdge {
+    /// The style class that anchors the number.
+    pub(crate) const fn class(self) -> &'static str {
+        match self {
+            LabelEdge::Start => " start",
+            LabelEdge::Middle => "",
+            LabelEdge::End => " end",
+        }
+    }
 }
 
 /// The ticks for a ruler `length_mm` long shown at `px_per_mm` screen pixels
@@ -47,6 +70,13 @@ pub(crate) fn ticks(length_mm: f64, px_per_mm: f64) -> Vec<Tick> {
             mm,
             major,
             label,
+            edge: if mm == 0 {
+                LabelEdge::Start
+            } else if mm as f64 >= length - 1e-9 {
+                LabelEdge::End
+            } else {
+                LabelEdge::Middle
+            },
         });
         mm += minor;
     }
@@ -85,6 +115,21 @@ mod tests {
         assert!((t[2].pos_px - 2.0 * px_per_mm).abs() < 1e-9);
         assert_eq!(t[2].label, None);
         assert!(t.iter().all(|tick| tick.pos_px >= 0.0));
+    }
+
+    /// MO-5L (L5): the first and last numbers lean inwards, so the ruler's edges do not cut them
+    /// (a 40 mm label shows "0" and "40" whole).
+    #[test]
+    fn the_end_numbers_stay_inside_the_ruler() {
+        let t = ticks(40.0, 8.0);
+        let labelled: Vec<_> = t.iter().filter(|x| x.label.is_some()).collect();
+        assert_eq!(labelled.len(), 3, "0, 20, 40");
+        assert_eq!(labelled[0].edge, LabelEdge::Start);
+        assert_eq!(labelled[1].edge, LabelEdge::Middle);
+        assert_eq!(labelled[2].edge, LabelEdge::End);
+        // The origin of a zero-length ruler is the start, not the end.
+        assert_eq!(ticks(0.0, 8.0)[0].edge, LabelEdge::Start);
+        assert_eq!(LabelEdge::End.class(), " end");
     }
 
     #[test]

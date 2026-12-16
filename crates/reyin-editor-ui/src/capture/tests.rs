@@ -819,7 +819,7 @@ fn every_send_path_goes_through_the_checks() {
     let send = |target: &str| {
         runtime.block_on(crate::print::send::send(
             target.to_string(),
-            Vec::new(),
+            std::sync::Arc::from(Vec::new()),
             50_000,
             30_000,
             Adjust::default(),
@@ -900,12 +900,12 @@ fn every_send_path_goes_through_the_checks() {
         web_print
             .matches("set_redirect(web_sys::RequestRedirect::Error)")
             .count(),
-        2,
-        "`post_png` and `get_printers`"
+        1,
+        "`request_init`, which `post_png` and `get_printers` both use"
     );
     assert_eq!(
         web_print.matches("RequestInit::new()").count(),
-        2,
+        1,
         "no other request is built here"
     );
     assert_eq!(

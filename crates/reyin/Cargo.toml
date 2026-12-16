@@ -12,6 +12,9 @@ repository.workspace = true
 default = ["usb", "bluetooth", "tcp", "drivers-all", "formats", "pdf", "render", "templates", "import-compat", "qr", "blocking"]
 usb = ["dep:reyin-transport-usb"]
 bluetooth = ["dep:reyin-transport-bt-classic", "dep:reyin-transport-ble"]
+# The macOS Bluetooth preflight (`reyin::bluetooth_check`); nothing off macOS. Not in `default`: a
+# program that enables it must call `bluetooth_check::answer_child` first in `main`.
+bluetooth-check = ["bluetooth", "dep:tokio"]
 tcp = ["dep:reyin-transport-tcp"]
 drivers-all = ["drivers-zpl", "drivers-tspl", "drivers-escpos", "drivers-brother", "drivers-dymo", "drivers-epl", "drivers-cpcl", "drivers-niimbot", "drivers-brother-pt"]
 formats = ["reyin-core/formats"]
@@ -41,7 +44,7 @@ data = ["dep:reyin-data", "reyin-data/csv", "reyin-data/json", "reyin-data/fs"]
 # re-exported from `reyin-batch`. Not in `default`.
 batch = ["data", "templates", "render", "formats", "dep:reyin-batch", "dep:tokio", "dep:time", "reyin-data/pack"]
 # One client of the daemon's control socket (`reyin::control`): the editor and other hosts talk to `reyind` through it.
-control-client = ["dep:tokio", "dep:serde_json", "dep:zeroize", "dep:libc", "dep:rustix"]
+control-client = ["dep:tokio", "dep:serde_json", "dep:zeroize", "dep:libc", "dep:rustix", "dep:security-framework", "dep:core-foundation"]
 # Test hooks of the pack service (`PackService::live_handles` and two more) and the token-free
 # queue wrappers (`queue_print_all`, `queue_resume_group`): the facade's own tests only. It also
 # forwards to `reyin-batch/test-util` for the test-only queue calls behind them. Never in
@@ -60,45 +63,50 @@ drivers-brother-pt = ["dep:reyin-driver-brother-pt"]
 
 [dependencies]
 reyin-model.workspace = true
-reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.2", default-features = false }
+reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.3", default-features = false }
 tracing = "0.1"
 tokio = { version = "1", optional = true, default-features = false, features = ["rt", "rt-multi-thread", "sync", "time", "net", "macros", "io-util"] }
-reyin-transport-usb = { path = "../reyin-transport-usb", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-transport-bt-classic = { path = "../reyin-transport-bt-classic", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-transport-tcp = { path = "../reyin-transport-tcp", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-pdf = { path = "../reyin-pdf", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-ipp = { path = "../reyin-ipp", version = "0.1.0-alpha.2", optional = true }
-reyin-sync = { path = "../reyin-sync", version = "0.1.0-alpha.2", optional = true }
+reyin-transport-usb = { path = "../reyin-transport-usb", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-transport-bt-classic = { path = "../reyin-transport-bt-classic", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-transport-tcp = { path = "../reyin-transport-tcp", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-pdf = { path = "../reyin-pdf", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-ipp = { path = "../reyin-ipp", version = "0.1.0-alpha.3", optional = true }
+reyin-sync = { path = "../reyin-sync", version = "0.1.0-alpha.3", optional = true }
 uuid = { version = "1", features = ["v5"], optional = true }
 rusqlite = { version = "0.41", features = ["bundled"], optional = true }
 sha2 = { version = "0.10", optional = true }
 libc = { version = "0.2", optional = true }
-reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.2", optional = true }
-reyin-hooks = { path = "../reyin-hooks", version = "0.1.0-alpha.2", optional = true }
-reyin-batch = { path = "../reyin-batch", version = "0.1.0-alpha.2", optional = true, features = ["core"] }
-reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-flow = { path = "../reyin-flow", version = "0.1.0-alpha.3", optional = true }
+reyin-hooks = { path = "../reyin-hooks", version = "0.1.0-alpha.3", optional = true }
+reyin-batch = { path = "../reyin-batch", version = "0.1.0-alpha.3", optional = true, features = ["core"] }
+reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.3", optional = true, default-features = false }
 time = { version = "0.3", optional = true }
 bytes = { version = "1", optional = true }
 serde_json = { version = "1", optional = true }
 zeroize = { version = "1", optional = true }
-reyin-sim = { path = "../reyin-sim", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-driver-zpl = { path = "../reyin-driver-zpl", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-driver-escpos = { path = "../reyin-driver-escpos", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-driver-brother-ql = { path = "../reyin-driver-brother-ql", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-driver-brother-pt = { path = "../reyin-driver-brother-pt", version = "0.1.0-alpha.2", optional = true }
-reyin-driver-dymo = { path = "../reyin-driver-dymo", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-driver-epl = { path = "../reyin-driver-epl", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-driver-cpcl = { path = "../reyin-driver-cpcl", version = "0.1.0-alpha.2", optional = true, default-features = false }
-reyin-driver-niimbot = { path = "../reyin-driver-niimbot", version = "0.1.0-alpha.2", optional = true, default-features = false }
+reyin-sim = { path = "../reyin-sim", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-driver-zpl = { path = "../reyin-driver-zpl", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-driver-escpos = { path = "../reyin-driver-escpos", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-driver-brother-ql = { path = "../reyin-driver-brother-ql", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-driver-brother-pt = { path = "../reyin-driver-brother-pt", version = "0.1.0-alpha.3", optional = true }
+reyin-driver-dymo = { path = "../reyin-driver-dymo", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-driver-epl = { path = "../reyin-driver-epl", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-driver-cpcl = { path = "../reyin-driver-cpcl", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-driver-niimbot = { path = "../reyin-driver-niimbot", version = "0.1.0-alpha.3", optional = true, default-features = false }
 
 # The user id of this process (feature `control-client`); the same crate and features as the daemon uses.
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", optional = true, default-features = false, features = ["std", "process"] }
+
+# The login keychain that holds the daemon's control token on macOS (feature `control-client`).
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3", optional = true, default-features = false }
+core-foundation = { version = "0.10", optional = true }
 
 [dev-dependencies]
 # Dev-only dependency; reyin-ffi depends on this crate, so a version here would be
@@ -125,6 +133,14 @@ workspace = true
 [[example]]
 name = "sim-print"
 required-features = ["blocking", "sim", "drivers-zpl"]
+
+[[example]]
+name = "template-print"
+required-features = ["blocking", "sim", "drivers-zpl", "templates"]
+
+[[example]]
+name = "batch-print"
+required-features = ["blocking", "sim", "drivers-zpl", "batch"]
 
 [[test]]
 name = "control_token_residue"

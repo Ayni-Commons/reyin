@@ -14,7 +14,7 @@
 
 use crate::Editor;
 use crate::screens::display_text;
-use reyin_model::label::{LabelDocument, VariableDecl, VariableKind};
+use reyin_model::label::{Element, LabelDocument, VariableDecl, VariableKind};
 use reyin_templates::{Engine, FieldKind, document_fields};
 use serde_json::Value;
 
@@ -159,7 +159,10 @@ pub(crate) fn declaration_problem(
         .iter()
         .any(|v| v.key == decl.key && Some(v.key.as_str()) != old_key)
     {
-        return Some(format!("Another variable is already named `{}`.", decl.key));
+        return Some(format!(
+            "Another variable already has the name \"{}\". Choose a different name.",
+            decl.key
+        ));
     }
     let old = old_key.and_then(|key| document.variables.iter().find(|v| v.key == key));
     if let Some(problem) = default_problem(decl, old) {
@@ -240,29 +243,49 @@ fn new_errors(
         .collect()
 }
 
+/// A variable key as words: `ssid_name` becomes "Ssid name".
+fn readable_key(key: &str) -> String {
+    let spaced = key.replace(['_', '-'], " ");
+    let mut chars = spaced.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
 /// Whether a template text has a `{{…}}` tag that names `key`.
 fn mentions_tag(text: &str, key: &str) -> bool {
+    tag_mention(text, key).is_some()
+}
+
+/// Where in `text` (a byte offset) the first `{{…}}` tag that names `key` does so.
+fn tag_mention(text: &str, key: &str) -> Option<usize> {
+    let mut offset = 0;
     let mut rest = text;
     while let Some(start) = rest.find("{{") {
         let after = &rest[start + 2..];
-        let Some(end) = after.find("}}") else {
-            break;
-        };
-        if mentions(&after[..end], key) {
-            return true;
+        let end = after.find("}}")?;
+        if let Some(at) = mention_at(&after[..end], key) {
+            return Some(offset + start + 2 + at);
         }
+        offset += start + 2 + end + 2;
         rest = &after[end + 2..];
     }
-    false
+    None
 }
 
 /// Whether an expression (a tag's inside or a `print_if`) names `key` as a
 /// bare word. Quoted string literals are skipped; a key inside one is data.
 fn mentions(expr: &str, key: &str) -> bool {
+    mention_at(expr, key).is_some()
+}
+
+/// The byte offset in `expr` of the first bare-word use of `key`.
+fn mention_at(expr: &str, key: &str) -> Option<usize> {
     let mut word = String::new();
     let mut quote: Option<char> = None;
-    let mut chars = expr.chars();
-    while let Some(c) = chars.next() {
+    let mut chars = expr.char_indices();
+    while let Some((i, c)) = chars.next() {
         if let Some(q) = quote {
             if c == '\\' {
                 chars.next();
@@ -271,24 +294,132 @@ fn mentions(expr: &str, key: &str) -> bool {
             }
             continue;
         }
-        match c {
-            '"' | '\'' => {
-                if word == key {
-                    return true;
-                }
-                word.clear();
-                quote = Some(c);
+        if c.is_ascii_alphanumeric() || c == '_' {
+            word.push(c);
+            continue;
+        }
+        if word == key {
+            return Some(i - word.len());
+        }
+        word.clear();
+        if c == '"' || c == '\'' {
+            quote = Some(c);
+        }
+    }
+    (word == key).then(|| expr.len() - word.len())
+}
+
+/// Whether `text` is one `{{…}}` tag and nothing else (spaces around it aside),
+/// for example `{{number price "#,##0.00"}}`.
+fn is_single_tag(text: &str) -> bool {
+    text.trim()
+        .strip_prefix("{{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+        .is_some_and(|inside| !inside.contains("{{") && !inside.contains("}}"))
+}
+
+/// `expr` with every bare-word use of `old` changed to `new`; quoted string
+/// literals are left alone, as in [`mentions`]. The scan is the same one, so a
+/// use that `mentions` finds is a use this changes.
+fn rename_word(expr: &str, old: &str, new: &str) -> String {
+    let mut out = String::with_capacity(expr.len());
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    let flush = |word: &mut String, out: &mut String| {
+        out.push_str(if word == old { new } else { word });
+        word.clear();
+    };
+    let mut chars = expr.chars();
+    while let Some(c) = chars.next() {
+        if let Some(q) = quote {
+            out.push(c);
+            if c == '\\' {
+                out.extend(chars.next());
+            } else if c == q {
+                quote = None;
             }
-            c if c.is_ascii_alphanumeric() || c == '_' => word.push(c),
-            _ => {
-                if word == key {
-                    return true;
-                }
-                word.clear();
+        } else if c.is_ascii_alphanumeric() || c == '_' {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut out);
+            out.push(c);
+            if c == '"' || c == '\'' {
+                quote = Some(c);
             }
         }
     }
-    word == key
+    flush(&mut word, &mut out);
+    out
+}
+
+/// A template text with `old` renamed to `new` inside its `{{…}}` tags.
+fn rename_in_template(text: &str, old: &str, new: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            break;
+        };
+        out.push_str(&rest[..start + 2]);
+        out.push_str(&rename_word(&after[..end], old, new));
+        out.push_str("}}");
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Rename `old` to `new` in every templated field of `elements`, groups
+/// included. This walk mirrors `reyin_templates::document_fields`; the caller
+/// checks afterwards that no use of `old` is left, so a field added there and
+/// missed here is refused rather than broken.
+fn rename_in_elements(elements: &mut [Element], old: &str, new: &str) {
+    let tpl = |text: &mut String| *text = rename_in_template(text, old, new);
+    for el in elements {
+        let c = el.common_mut();
+        if let Some(cond) = &mut c.print_if {
+            *cond = rename_word(cond, old, new);
+        }
+        match el {
+            Element::Text(e) => {
+                let text = rename_in_template(&e.text, old, new);
+                crate::text_runs::set_text(e, &text);
+            }
+            Element::Barcode(e) => tpl(&mut e.data),
+            Element::Matrix2d(e) => tpl(&mut e.data),
+            Element::Image(e) => tpl(&mut e.source),
+            Element::Qr(e) => {
+                e.logo.iter_mut().for_each(tpl);
+                rename_in_payload(&mut e.payload, old, new);
+            }
+            Element::Counter(e) => {
+                tpl(&mut e.prefix);
+                tpl(&mut e.suffix);
+            }
+            Element::Table(e) => e
+                .rows
+                .iter_mut()
+                .flatten()
+                .for_each(|cell| tpl(&mut cell.text)),
+            Element::Group(e) => rename_in_elements(&mut e.children, old, new),
+            _ => {}
+        }
+    }
+}
+
+/// Rename `old` in the strings of a QR payload (its keys are never templates).
+fn rename_in_payload(value: &mut Value, old: &str, new: &str) {
+    match value {
+        Value::String(s) if s.contains("{{") => *s = rename_in_template(s, old, new),
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|v| rename_in_payload(v, old, new)),
+        Value::Object(map) => map
+            .values_mut()
+            .for_each(|v| rename_in_payload(v, old, new)),
+        _ => {}
+    }
 }
 
 impl Editor {
@@ -303,6 +434,62 @@ impl Editor {
     /// when it is unused. A used variable cannot be renamed or deleted.
     pub fn variable_places(&self, key: &str) -> Vec<String> {
         places(&self.document, key)
+    }
+
+    /// The declared variables whose value `text` prints, in the order they
+    /// first appear in it. A text with no such variable shows the same words
+    /// whatever the values are.
+    pub fn variables_shown_by(&self, text: &str) -> Vec<String> {
+        let mut found: Vec<(usize, &str)> = self
+            .document
+            .variables
+            .iter()
+            .filter_map(|v| Some((tag_mention(text, &v.key)?, v.key.as_str())))
+            .collect();
+        found.sort_by_key(|(at, _)| *at);
+        found.into_iter().map(|(_, key)| key.to_string()).collect()
+    }
+
+    /// A template text as plain words for a name or a list: each `{{…}}` tag
+    /// becomes the readable names of the variables it prints ("Price" for
+    /// `{{number price "0.00"}}`), set apart by spaces so adjacent tags stay
+    /// separate words; a tag with no declared variable is left out. An unclosed
+    /// `{{` has its braces dropped and the rest kept as typed words (the text
+    /// is only a label, and braces would look like a raw template). It never
+    /// holds a value, so a Secret's value cannot leak into it.
+    pub fn plain_template_text(&self, text: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(start) = rest.find("{{") {
+            out.push_str(&rest[..start]);
+            let after = &rest[start + 2..];
+            let Some(end) = after.find("}}") else {
+                out.push(' ');
+                out.push_str(after);
+                rest = "";
+                break;
+            };
+            let tag = &rest[start..start + 2 + end + 2];
+            for key in self.variables_shown_by(tag) {
+                out.push(' ');
+                out.push_str(&readable_key(&key));
+                out.push(' ');
+            }
+            rest = &after[end + 2..];
+        }
+        out.push_str(rest);
+        out.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// [`Editor::variables_shown_by`] for a text that is nothing but one tag
+    /// (a value with optional formatting); empty for words around a tag, where
+    /// the words are part of what is typed.
+    pub fn variables_shown_alone(&self, text: &str) -> Vec<String> {
+        if is_single_tag(text) {
+            self.variables_shown_by(text)
+        } else {
+            Vec::new()
+        }
     }
 
     /// Check and then declare `variable` at `index` (the variables panel's
@@ -323,28 +510,28 @@ impl Editor {
     }
 
     /// Check and then replace `key`'s declaration with `variable` (the variables
-    /// panel's "Edit"), as one undoable edit. A rename is refused while the old
-    /// key is used in the document.
+    /// panel's "Edit"), as one undoable edit. A new key is written into every
+    /// `{{…}}` that used the old one (in the same undo step); only a name that
+    /// another variable already has is refused.
     pub fn update_variable(
         &mut self,
         key: &str,
         variable: VariableDecl,
     ) -> Result<(), crate::EditError> {
-        if variable.key != key {
-            let places = self.variable_places(key);
-            if !places.is_empty() {
-                return Err(crate::EditError::VariableInUse {
-                    key: key.to_string(),
-                    places,
-                });
-            }
-        }
+        self.update_variable_with(key, variable, rename_in_elements)
+    }
+
+    /// [`Editor::update_variable`] with the rewrite of a rename passed in, so a
+    /// test can show that a rewrite that misses a use is refused.
+    fn update_variable_with(
+        &mut self,
+        key: &str,
+        variable: VariableDecl,
+        rewrite: fn(&mut [Element], &str, &str),
+    ) -> Result<(), crate::EditError> {
         if let Some(problem) = self.variable_problem(&variable, Some(key)) {
             return Err(crate::EditError::BadVariable(problem));
         }
-        // Defence in depth: the field scan above is the same one the engine
-        // uses, but a change must never leave a reference the engine cannot
-        // resolve. Compare the engine's errors before and after the candidate.
         let before = engine_errors(&self.engine, &self.document);
         let mut probe = self.document.clone();
         let Some(index) = probe.variables.iter().position(|v| v.key == *key) else {
@@ -352,24 +539,43 @@ impl Editor {
                 "there is no variable named `{key}`"
             )));
         };
-        probe.variables[index] = variable.clone();
-        let broken = new_errors(&before, &engine_errors(&self.engine, &probe));
-        if !broken.is_empty() {
-            if variable.key != key {
-                return Err(crate::EditError::VariableInUse {
-                    key: key.to_string(),
-                    places: broken,
-                });
-            }
-            return Err(crate::EditError::BadVariable(format!(
-                "The change would stop the label from resolving: {}",
-                broken.join("; ")
-            )));
+        let old = std::mem::replace(&mut probe.variables[index], variable.clone());
+        let renamed = variable.key != key;
+        if renamed {
+            rewrite(&mut probe.elements, key, &variable.key);
         }
-        self.apply(crate::Command::UpdateVariable {
-            key: key.to_string(),
-            variable,
-            runtime: None,
+        // Defence in depth: the rewrite above and the field scan are written
+        // apart, so a use the rewrite missed is caught by the scan, and a change
+        // must never leave a reference the engine cannot resolve. Compare the
+        // engine's errors before and after the candidate.
+        let mut broken = new_errors(&before, &engine_errors(&self.engine, &probe));
+        if renamed {
+            broken.extend(places(&probe, key));
+        }
+        if !broken.is_empty() {
+            // The details name elements and paths of the file; the person gets a
+            // sentence that says what to do.
+            return Err(crate::EditError::BadVariable(if renamed {
+                format!(
+                    "The name \"{key}\" could not be changed everywhere it is used, so nothing was changed. Choose another name, or change the texts that use it first."
+                )
+            } else {
+                "This change would stop the label from printing, so nothing was changed.".into()
+            }));
+        }
+        if !renamed {
+            return self.apply(crate::Command::UpdateVariable {
+                key: key.to_string(),
+                variable,
+                runtime: None,
+            });
+        }
+        // The typed value follows the new name, as in `Command::UpdateVariable`.
+        let mut values = self.variables().clone();
+        crate::follow_declaration(&mut values, key, &old.kind, &variable, None);
+        self.apply(crate::Command::ReplaceDocument {
+            document: Box::new(probe),
+            variables: Box::new(values),
         })
     }
 
@@ -423,6 +629,16 @@ mod tests {
         .expect("label parses")
     }
 
+    fn number(key: &str) -> VariableDecl {
+        VariableDecl {
+            key: key.into(),
+            kind: VariableKind::Number { pattern: None },
+            label: key.into(),
+            required: false,
+            default: Some(serde_json::json!(1)),
+        }
+    }
+
     fn text(key: &str, default: &str) -> VariableDecl {
         VariableDecl {
             key: key.into(),
@@ -452,12 +668,66 @@ mod tests {
     }
 
     #[test]
-    fn a_used_variable_cannot_be_renamed_or_deleted() {
+    fn a_template_text_reads_as_plain_words_without_values() {
+        let mut ed = Editor::new(doc());
+        let secret = VariableDecl {
+            key: "wifi_password".into(),
+            kind: VariableKind::Secret { multiline: false },
+            label: "Wi-Fi password".into(),
+            required: false,
+            default: None,
+        };
+        ed.add_variable(secret, 0).expect("add");
+        ed.add_variable(text("price", "9"), 1).expect("add");
+        ed.add_variable(text("first", "Ada"), 2).expect("add");
+        ed.add_variable(text("last", "Lovelace"), 3).expect("add");
+        assert_eq!(
+            ed.plain_template_text("Pay {{number price \"0.00\"}} now"),
+            "Pay Price now"
+        );
+        assert_eq!(ed.plain_template_text("{{wifi_password}}"), "Wifi password");
+        assert_eq!(ed.plain_template_text("{{unknown}} plain"), "plain");
+        assert_eq!(ed.plain_template_text("{{first}}{{last}}"), "First Last");
+        assert_eq!(
+            ed.plain_template_text("{{concat first last}}"),
+            "First Last"
+        );
+        assert_eq!(ed.plain_template_text("open {{price"), "open price");
+        assert_eq!(ed.plain_template_text("{{"), "");
+    }
+
+    #[test]
+    fn a_text_names_the_declared_variables_it_shows() {
         let mut ed = Editor::new(doc());
         ed.add_variable(text("name", "World"), 0).expect("add");
-        let rename = ed.update_variable("name", text("title", "World"));
-        assert!(matches!(rename, Err(EditError::VariableInUse { .. })));
-        assert_eq!(ed.document().variables[0].key, "name");
+        ed.add_variable(text("other", "x"), 1).expect("add");
+        assert_eq!(ed.variables_shown_by("Hi {{name}}"), ["name"]);
+        assert!(
+            ed.variables_shown_by("{{concat \"name\" x}} name")
+                .is_empty()
+        );
+        // By position in the text, not in the declaration list.
+        assert_eq!(
+            ed.variables_shown_by("{{other}} {{name}}"),
+            ["other", "name"]
+        );
+        // Only a lone tag is shown alone: words around it are typed.
+        assert_eq!(
+            ed.variables_shown_alone(" {{number name \"0.0\"}} "),
+            ["name"]
+        );
+        assert_eq!(
+            ed.variables_shown_alone("{{concat other name}}"),
+            ["other", "name"]
+        );
+        assert!(ed.variables_shown_alone("Hi {{name}}").is_empty());
+        assert!(ed.variables_shown_alone("{{name}} {{other}}").is_empty());
+    }
+
+    #[test]
+    fn a_used_variable_cannot_be_deleted() {
+        let mut ed = Editor::new(doc());
+        ed.add_variable(text("name", "World"), 0).expect("add");
 
         let delete = ed.remove_variable("name");
         match delete {
@@ -467,9 +737,88 @@ mod tests {
             other => panic!("expected a refusal, got {other:?}"),
         }
         assert_eq!(ed.document().variables.len(), 1);
-        // The failed edits added no history: undo takes the variable away again.
+        // The failed edit added no history: undo takes the variable away again.
         assert!(matches!(ed.undo(), Some(Command::AddVariable { .. })));
         assert!(ed.document().variables.is_empty());
+    }
+
+    #[test]
+    fn renaming_a_used_variable_rewrites_every_use_in_one_undo_step() {
+        let mut d = doc();
+        d.elements = serde_json::from_value(serde_json::json!([
+            {"type": "text", "id": "greeting", "text": "Hi {{name}} {{concat name \"name\"}} {{name2}} {{name_old}} {{number name \"#,##0.00\"}}",
+             "frame": {"x": 0, "y": 0, "w": 1000, "h": 1000}, "printIf": "name"},
+            {"type": "group", "id": "box", "frame": {"x": 0, "y": 0, "w": 1000, "h": 1000},
+             "children": [
+               {"type": "barcode", "id": "bc", "symbology": "code128", "data": "{{name}}",
+                "moduleUm": 200, "heightUm": 5000,
+                "frame": {"x": 0, "y": 0, "w": 1000, "h": 1000}}
+             ]},
+            {"type": "qr", "id": "qr", "payload": {"format": "url", "url": "https://x.test/{{name}}"},
+             "minModuleUm": 400, "frame": {"x": 0, "y": 0, "w": 1000, "h": 1000}}
+        ]))
+        .expect("elements");
+        let mut ed = Editor::new(d);
+        for (i, key) in ["name", "name2", "name_old"].into_iter().enumerate() {
+            ed.add_variable(number(key), i).expect("add");
+        }
+        ed.apply(Command::SetVariable {
+            name: "name".into(),
+            value: Some(serde_json::json!(7)),
+        })
+        .expect("value");
+        ed.update_variable("name", number("title")).expect("rename");
+        assert!(ed.variable_places("name").is_empty());
+        assert_eq!(ed.variable_places("title").len(), 4);
+        assert_eq!(ed.variables().get("title"), Some(&serde_json::json!(7)));
+        let Element::Text(t) = &ed.document().elements[0] else {
+            panic!("text");
+        };
+        // Quoted data and a longer name stay as they were.
+        assert_eq!(
+            t.text,
+            "Hi {{title}} {{concat title \"name\"}} {{name2}} {{name_old}} {{number title \"#,##0.00\"}}"
+        );
+        assert_eq!(t.common.print_if.as_deref(), Some("title"));
+        let before = ed.document().clone();
+        ed.undo().expect("one undo");
+        assert_eq!(ed.document().variables[0].key, "name");
+        assert_eq!(ed.variable_places("name").len(), 4);
+        assert_eq!(ed.variables().get("name"), Some(&serde_json::json!(7)));
+        ed.redo().expect("redo");
+        assert_eq!(ed.document(), &before);
+    }
+
+    #[test]
+    fn a_rewrite_that_misses_a_use_makes_the_rename_refuse() {
+        let mut ed = Editor::new(doc());
+        ed.add_variable(text("name", "World"), 0).expect("add");
+        let before = ed.document().clone();
+        let refused = ed.update_variable_with("name", text("title", "World"), |_, _, _| {});
+        match refused {
+            Err(EditError::BadVariable(m)) => {
+                assert!(m.contains("nothing was changed"), "{m}");
+                assert!(!m.contains("greeting"), "no element names: {m}");
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+        assert_eq!(ed.document(), &before, "the label is untouched");
+        assert!(
+            ed.undo()
+                .is_some_and(|c| matches!(c, Command::AddVariable { .. }))
+        );
+    }
+
+    #[test]
+    fn a_rename_onto_another_name_in_use_is_refused() {
+        let mut ed = Editor::new(doc());
+        ed.add_variable(text("name", "World"), 0).expect("add");
+        ed.add_variable(text("title", "Dr"), 1).expect("add");
+        let refused = ed.update_variable("name", text("title", "World"));
+        assert!(
+            matches!(refused, Err(EditError::BadVariable(m)) if m.contains("already has the name"))
+        );
+        assert_eq!(ed.document().variables[0].key, "name");
     }
 
     #[test]
@@ -652,7 +1001,7 @@ mod tests {
     }
 
     #[test]
-    fn every_templated_field_is_found_and_guarded() {
+    fn every_templated_field_is_found_renamed_and_guarded() {
         use serde_json::json;
         let cases = vec![
             (
@@ -733,16 +1082,19 @@ mod tests {
             let mut ed = Editor::new(document_with_elements(vec![element]));
             ed.add_variable(text("field", "x"), 0)
                 .unwrap_or_else(|e| panic!("{name}: add failed: {e:?}"));
-            let rename = ed
-                .update_variable("field", text("renamed", "x"))
-                .expect_err("rename is refused");
-            match rename {
-                EditError::VariableInUse { places, .. } => assert!(
-                    places.iter().any(|place| place == expected),
-                    "{name}: places {places:?} do not name {expected}"
-                ),
-                other => panic!("{name}: expected VariableInUse, got {other:?}"),
-            }
+            ed.update_variable("field", text("renamed", "x"))
+                .unwrap_or_else(|e| panic!("{name}: rename failed: {e:?}"));
+            assert!(
+                ed.variable_places("field").is_empty(),
+                "{name}: a use is left"
+            );
+            assert!(
+                ed.variable_places("renamed")
+                    .iter()
+                    .any(|place| place == expected),
+                "{name}: the new name is not used in {expected}"
+            );
+            ed.undo().unwrap_or_else(|| panic!("{name}: undo"));
             let delete = ed.remove_variable("field").expect_err("delete is refused");
             match delete {
                 EditError::VariableInUse { places, .. } => assert!(

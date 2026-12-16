@@ -127,6 +127,18 @@ impl SyncHandle {
         )
     }
 
+    /// Ids of stored items that could not be loaded when the client opened.
+    pub fn skipped_items(&self) -> Value {
+        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner);
+        Value::Array(
+            client
+                .skipped_items()
+                .iter()
+                .map(|id| json!(id.as_str()))
+                .collect(),
+        )
+    }
+
     /// Pending join requests awaiting admin approval.
     pub fn pending_joins(&self) -> Value {
         let client = self.client.lock().unwrap_or_else(PoisonError::into_inner);

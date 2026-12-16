@@ -388,7 +388,7 @@ fn invalid_utf8_fallback_and_override() {
 
 #[test]
 fn nul_bytes() {
-    let e = read_bytes(Format::Csv, &fixture("csv/nul.csv"))
+    let e = read_bytes(Format::Csv, &fixture("csv/nul-byte.csv"))
         .err()
         .unwrap();
     assert_eq!(e.code(), "E-NUL");

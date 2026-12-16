@@ -66,17 +66,17 @@ async fn inspect(global: &Global, sub: &ArgMatches) -> Result<ExitCode, reyin::E
             .collect::<Vec<_>>();
         output::json_document(&json!({ "printers": printers }));
     } else if results.is_empty() {
-        println!("no printers found");
+        outln!("no printers found");
     } else {
         for result in &results {
-            println!(
+            outln!(
                 "{}\t{}\t{}",
                 result.printer.id.0,
                 printable(&result.printer.name),
                 transport_address(&result.printer.address)
             );
             for candidate in &result.candidates {
-                println!("  {}", candidate_human(candidate));
+                outln!("  {}", candidate_human(candidate));
             }
         }
     }
@@ -93,10 +93,10 @@ async fn list(global: &Global) -> Result<ExitCode, reyin::Error> {
             "printers": printers.iter().map(setup_printer_json).collect::<Vec<_>>()
         }));
     } else if printers.is_empty() {
-        println!("no printers registered");
+        outln!("no printers registered");
     } else {
         for printer in &printers {
-            println!(
+            outln!(
                 "{}\t{}\t{}\t{}\t{:?}",
                 printer.id.0,
                 printable(&printer.name),
@@ -166,7 +166,7 @@ async fn apply(global: &Global, sub: &ArgMatches) -> Result<ExitCode, reyin::Err
     if global.json {
         output::json_document(&json!({ "applied": true, "printer": setup_printer_json(&info) }));
     } else {
-        println!(
+        outln!(
             "registered {}\t{}\t{}",
             info.id.0,
             printable(&info.profile_id),

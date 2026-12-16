@@ -122,7 +122,7 @@ mod imp {
         let result = client.call("hooks.status", json!({})).await?;
         emit(global, result, |r| {
             let listener = &r["listener"];
-            println!(
+            outln!(
                 "listener\t{}\ttls\t{}",
                 listener["bind"].as_str().unwrap_or("-"),
                 yes_no(&listener["tls"])
@@ -132,7 +132,7 @@ mod imp {
                     .as_object()
                     .map(|m| m.values().filter_map(Value::as_u64).sum())
                     .unwrap_or(0);
-                println!(
+                outln!(
                     "connection\t{}\taccepted\t{}\tduplicate\t{}\trejected\t{}\tqueue\t{}\tsecret\t{}",
                     c["connection"].as_str().unwrap_or("?"),
                     c["accepted"].as_u64().unwrap_or(0),
@@ -147,7 +147,7 @@ mod imp {
                 );
             }
             for w in r["warnings"].as_array().into_iter().flatten() {
-                println!("warning\t{}", w.as_str().unwrap_or(""));
+                outln!("warning\t{}", w.as_str().unwrap_or(""));
             }
         });
         Ok(ExitCode::SUCCESS)
@@ -162,12 +162,12 @@ mod imp {
         let readable = result["resolvable"].as_bool().unwrap_or(false);
         emit(global, result, |r| {
             if readable {
-                println!(
+                outln!(
                     "{name}: the secret is readable ({} value(s))",
                     r["values"].as_u64().unwrap_or(0)
                 );
             } else {
-                println!("{name}: the secret cannot be read");
+                outln!("{name}: the secret cannot be read");
             }
         });
         // A check that fails is a nonzero exit, so a script can gate on it.
@@ -227,7 +227,7 @@ mod imp {
         let kept = metadata_only(&result);
         emit(global, kept, |r| {
             for row in r["deliveries"].as_array().into_iter().flatten() {
-                println!(
+                outln!(
                     "{}\t{}\t{}\t{}\t{}",
                     row["delivery_id"].as_str().unwrap_or("?"),
                     row["topic"].as_str().unwrap_or("?"),
@@ -237,7 +237,7 @@ mod imp {
                 );
             }
             if let Some(next) = r["next_cursor"].as_str() {
-                println!("next-cursor\t{next}");
+                outln!("next-cursor\t{next}");
             }
         });
         Ok(ExitCode::SUCCESS)
@@ -279,17 +279,17 @@ mod imp {
                 .call("connection.get", json!({"connection": name}))
                 .await?;
             emit(global, result, |r| {
-                println!("connection\t{}", r["connection"].as_str().unwrap_or("?"));
-                println!("preset\t{}", r["preset"].as_str().unwrap_or("?"));
-                println!("quarantined\t{}", yes_no(&r["quarantined"]));
-                println!("route\t{}", r["route"].as_str().unwrap_or("?"));
+                outln!("connection\t{}", r["connection"].as_str().unwrap_or("?"));
+                outln!("preset\t{}", r["preset"].as_str().unwrap_or("?"));
+                outln!("quarantined\t{}", yes_no(&r["quarantined"]));
+                outln!("route\t{}", r["route"].as_str().unwrap_or("?"));
                 if let Some(secrets) = r["secret_present"].as_object() {
                     for (secret, present) in secrets {
-                        println!("secret\t{secret}\t{}", yes_no(present));
+                        outln!("secret\t{secret}\t{}", yes_no(present));
                     }
                 }
                 for topic in r["topics"].as_array().into_iter().flatten() {
-                    println!("flow\t{}", topic.as_str().unwrap_or("?"));
+                    outln!("flow\t{}", topic.as_str().unwrap_or("?"));
                 }
             });
             return Ok(ExitCode::SUCCESS);
@@ -313,7 +313,7 @@ mod imp {
             .await?;
         emit(global, result, |r| {
             for c in r["connections"].as_array().into_iter().flatten() {
-                println!(
+                outln!(
                     "{}\t{}\tsecret\t{}\tflows\t{}",
                     c["connection"].as_str().unwrap_or("?"),
                     c["preset"].as_str().unwrap_or("?"),
@@ -322,7 +322,7 @@ mod imp {
                 );
             }
             if let Some(next) = r["next_cursor"].as_str() {
-                println!("next-cursor\t{next}");
+                outln!("next-cursor\t{next}");
             }
         });
         Ok(ExitCode::SUCCESS)
@@ -347,7 +347,7 @@ mod imp {
                 &key,
             )
             .await?;
-        emit(global, result, |_| println!("poll of {name} started"));
+        emit(global, result, |_| outln!("poll of {name} started"));
         Ok(ExitCode::SUCCESS)
     }
 
@@ -363,7 +363,7 @@ mod imp {
             )
             .await?;
         emit(global, result, |_| {
-            println!(
+            outln!(
                 "quarantined {name}: its deliveries do not run until `reyin hooks release {name}`"
             );
         });
@@ -399,7 +399,7 @@ mod imp {
                 let mut client = control::open(global, Need::Flow).await?;
                 let params = confirmed(json!({"connection": name, "idempotency_key": key}), proof);
                 let result = client.mutate("connection.release", params, &key).await?;
-                emit(global, result, |_| println!("released {name}"));
+                emit(global, result, |_| outln!("released {name}"));
                 Ok(ExitCode::SUCCESS)
             }
             Decision::Declined => Ok(output::usage(
@@ -580,7 +580,7 @@ mod imp {
             .mutate("hooks.purge", Value::Object(params), &key)
             .await?;
         emit(global, result, |r| {
-            println!(
+            outln!(
                 "purged {} bodies; {} pending deliveries were dropped and will not print",
                 r["purged"].as_u64().unwrap_or(0),
                 r["dropped"].as_u64().unwrap_or(0),
@@ -588,7 +588,7 @@ mod imp {
             // A cutoff taken from the clock differs on every run: to repeat this purge with
             // the same key the cutoff must be given.
             if let (Some(n), None) = (cutoff, given) {
-                println!("cutoff: unix time {n} (to repeat this purge, pass --before {n})");
+                outln!("cutoff: unix time {n} (to repeat this purge, pass --before {n})");
             }
         });
         Ok(ExitCode::SUCCESS)

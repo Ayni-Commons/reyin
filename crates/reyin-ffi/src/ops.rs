@@ -124,15 +124,38 @@ unsafe fn emit<T: serde::Serialize + ?Sized>(
 struct Config {
     data_dir: String,
     mode: Mode,
+    /// PDF input: off by default, so the manager refuses PDF jobs. When true,
+    /// PDFs render in `pdf_worker` if it is set, else with hayro in-process
+    /// (no sandbox either way).
+    #[serde(default)]
+    pdf_input: bool,
     /// Optional hardened PDF worker executable (spawned with
-    /// `--pdf-worker --pdf-engine hayro`). Only used when the crate is built
-    /// with `pdf-worker`; on a build without the feature a set field is
-    /// rejected. Feature-on + no field still renders in-process.
+    /// `--pdf-worker --pdf-engine hayro`). Needs `pdf_input: true` (set without
+    /// it, the config is refused with `EUnsupportedOption`) and a build with
+    /// `pdf-worker` (without the feature a set field is rejected).
     #[serde(default)]
     pdf_worker: Option<String>,
 }
 #[cfg(feature = "runtime")]
 impl wire::FixedInput for Config {}
+
+/// The backend for `pdf_input: true`: the worker child when the caller named
+/// one (and the build has `pdf-worker`), otherwise hayro in-process.
+#[cfg(feature = "runtime")]
+fn pdf_backend(worker: Option<String>) -> Arc<dyn reyin::pdf::PdfBackend> {
+    #[cfg(feature = "pdf-worker")]
+    if let Some(worker) = worker {
+        let spawn = move || {
+            let mut command = std::process::Command::new(&worker);
+            command.args(["--pdf-worker", "--pdf-engine", "hayro"]);
+            command
+        };
+        return Arc::new(reyin::pdf::worker::WorkerBackend::new(spawn));
+    }
+    #[cfg(not(feature = "pdf-worker"))]
+    let _ = worker;
+    Arc::new(reyin::pdf::hayro::HayroBackend)
+}
 
 #[cfg(feature = "runtime")]
 #[derive(serde::Deserialize)]
@@ -220,21 +243,22 @@ fn create(config: &input::Input, budget: &Budget) -> Result<Arc<crate::runtime::
     {
         return Err(invalid());
     }
-    #[cfg(feature = "pdf-worker")]
-    let builder = if let Some(worker) = config.value.pdf_worker.clone() {
-        let spawn = move || {
-            let mut command = std::process::Command::new(&worker);
-            command.args(["--pdf-worker", "--pdf-engine", "hayro"]);
-            command
-        };
-        builder.pdf_backend(Arc::new(reyin::pdf::worker::WorkerBackend::new(spawn)))
-    } else {
-        builder
-    };
     #[cfg(not(feature = "pdf-worker"))]
     if config.value.pdf_worker.is_some() {
         return Err(Error::unsupported("FFI pdf_worker (build with pdf-worker)"));
     }
+    // A worker with PDF input off would be silently unused; say so instead.
+    if config.value.pdf_worker.is_some() && !config.value.pdf_input {
+        return Err(Error::new(
+            ErrorCode::EUnsupportedOption,
+            "pdf_worker needs \"pdf_input\": true (PDF input is off by default, AR-1)",
+        ));
+    }
+    let builder = if config.value.pdf_input {
+        builder.pdf_backend(pdf_backend(config.value.pdf_worker.clone()))
+    } else {
+        builder
+    };
     let builder = builder.data_dir(&config.value.data_dir);
     #[cfg(feature = "host-ble")]
     {
@@ -3321,6 +3345,7 @@ mod tests {
             serde_json::json!({
                 "data_dir": directory.path().display().to_string(),
                 "mode": "simulator",
+                "pdf_input": true,
                 "pdf_worker": "/nonexistent/reyin-pdf-worker",
             })
             .to_string(),
@@ -3332,5 +3357,29 @@ mod tests {
         // SAFETY: token is live until the free below; the worker is spawned only
         // when a PDF is actually opened.
         assert_eq!(reyin_manager_free(token), 0);
+    }
+
+    /// SE-AR1: a worker without `pdf_input` would never be used, so the config
+    /// is refused instead of silently ignoring it.
+    #[cfg(feature = "pdf-worker")]
+    #[test]
+    fn manager_config_refuses_a_pdf_worker_without_pdf_input() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = std::ffi::CString::new(
+            serde_json::json!({
+                "data_dir": directory.path().display().to_string(),
+                "mode": "simulator",
+                "pdf_worker": "/nonexistent/reyin-pdf-worker",
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut token = std::ptr::null_mut();
+        // SAFETY: test owns immutable config and writable output storage.
+        assert_eq!(
+            unsafe { reyin_manager_new(config.as_ptr(), &mut token) },
+            12
+        );
+        assert!(token.is_null());
     }
 }

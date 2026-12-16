@@ -10,10 +10,22 @@ license.workspace = true
 repository.workspace = true
 build = "build.rs"
 
-# It implements `reyin_target::NativeHost` over the bridge. It never depends on the editor.
+# It implements `reyin_target::NativeHost` and `reyin_transport_ble::HostBle` over the bridge. It
+# never depends on the editor.
 [dependencies]
-reyin-target = { path = "../reyin-target", version = "0.1.0-alpha.2" }
+async-trait = "0.1"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+reyin-model.workspace = true
+reyin-target = { path = "../reyin-target", version = "0.1.0-alpha.3" }
+reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.3", features = ["host-codec"] }
+serde = "1"
 serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["sync", "time"] }
+uuid = "1"
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "sync", "time", "test-util"] }
 
 [lints]
 workspace = true

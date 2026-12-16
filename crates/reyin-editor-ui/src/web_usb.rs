@@ -33,6 +33,8 @@ pub(crate) enum UsbError {
     Disconnected,
     /// The device has no interface with a bulk OUT endpoint to write to.
     NoEndpoint,
+    /// A capture page never asks for, restores or uses a USB device.
+    Capture,
     /// Anything else, with the browser's own text.
     Other(String),
 }
@@ -67,6 +69,7 @@ impl UsbError {
             UsbError::Unsupported => "This browser cannot print directly to a USB printer. Use Chrome or Edge on a computer (Safari and Firefox do not support it).".to_string(),
             UsbError::Insecure => "Printing directly to USB needs a secure page: open this app over https:// or at localhost.".to_string(),
             UsbError::Cancelled => "No printer was chosen.".to_string(),
+            UsbError::Capture => USB_REFUSED.to_string(),
             UsbError::PermissionDenied => "The browser did not give this page access to the printer. Choose the printer again and allow it. If it keeps happening, the system may be holding the printer: on Windows it needs a WinUSB driver instead of the printer driver, on Linux it needs a udev rule that lets your user open it.".to_string(),
             UsbError::Busy => "The printer is in use by another program or the system. Close other apps that use it; if it is added to the computer's printers, remove it there, then try again.".to_string(),
             UsbError::Disconnected => "The printer was disconnected. Check the cable and that it is switched on, then choose it again.".to_string(),
@@ -273,8 +276,26 @@ fn printer_from(handle: wasm_bindgen::JsValue) -> Result<UsbPrinter, UsbError> {
     })
 }
 
+/// What a capture page is told in place of any USB step.
+pub(crate) const USB_REFUSED: &str = "In capture mode nothing is sent to a USB printer. Use a print server on this computer (localhost, 127.0.0.1 or [::1]).";
+
+/// A capture page makes no WebUSB call at all: not the chooser, not the restore of a device the
+/// browser remembers. The one check at the door of both, and of `check_support` (which hides
+/// the picker's button and its restore).
+#[cfg(not(feature = "desktop"))]
+fn capture_gate() -> Result<(), UsbError> {
+    crate::capture::check_usb().map_err(|_| UsbError::Capture)
+}
+
+/// The desktop build has no capture mode (and no WebUSB: this module is only tested there).
+#[cfg(feature = "desktop")]
+fn capture_gate() -> Result<(), UsbError> {
+    Ok(())
+}
+
 /// Whether this page can use WebUSB: `Ok` or the reason it cannot.
 pub(crate) fn check_support() -> Result<(), UsbError> {
+    capture_gate()?;
     #[cfg(target_arch = "wasm32")]
     {
         match glue::support().as_str() {
@@ -292,6 +313,7 @@ pub(crate) fn check_support() -> Result<(), UsbError> {
 /// Open the browser's device dialog for printers with these USB ids. Must run
 /// from a click (the browser requires a user gesture).
 pub(crate) async fn choose(ids: &[(u16, u16)]) -> Result<UsbPrinter, UsbError> {
+    capture_gate()?;
     #[cfg(target_arch = "wasm32")]
     {
         printer_from(glue::request(&filters_json(ids)).await.map_err(js_error)?)
@@ -306,6 +328,7 @@ pub(crate) async fn choose(ids: &[(u16, u16)]) -> Result<UsbPrinter, UsbError> {
 /// Printers with these USB ids the user already allowed on this site (the
 /// browser keeps the permission across reloads).
 pub(crate) async fn remembered(ids: &[(u16, u16)]) -> Result<Vec<UsbPrinter>, UsbError> {
+    capture_gate()?;
     #[cfg(target_arch = "wasm32")]
     {
         let list = glue::remembered(&filters_json(ids))
@@ -378,6 +401,7 @@ mod tests {
             UsbError::Busy,
             UsbError::Disconnected,
             UsbError::NoEndpoint,
+            UsbError::Capture,
             UsbError::Other("x".into()),
         ];
         let messages: Vec<String> = all.iter().map(UsbError::message).collect();
@@ -389,7 +413,8 @@ mod tests {
         assert!(messages[1].contains("https"));
         assert!(messages[3].contains("allow"));
         assert!(messages[4].contains("in use"));
-        assert!(messages[7].contains('x'));
+        assert!(messages[7].contains("capture"));
+        assert!(messages[8].contains('x'));
         let mut unique = messages.clone();
         unique.sort();
         unique.dedup();
@@ -408,5 +433,30 @@ mod tests {
     #[test]
     fn on_the_host_there_is_no_usb() {
         assert_eq!(check_support(), Err(UsbError::Unsupported));
+    }
+
+    /// On the host the glue never exists, so a call that reaches it answers `Unsupported`; a
+    /// capture page must be refused before that point (on the web, before the browser's own call).
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn a_capture_page_makes_no_usb_call() {
+        use crate::capture::{Capture, set_for_test};
+        fn now<T>(future: impl std::future::Future<Output = T>) -> T {
+            let mut future = std::pin::pin!(future);
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            match future.as_mut().poll(&mut cx) {
+                std::task::Poll::Ready(value) => value,
+                std::task::Poll::Pending => panic!("the call waited"),
+            }
+        }
+        assert_eq!(now(choose(&[])).err(), Some(UsbError::Unsupported));
+        set_for_test(Some(Capture {
+            demo: None,
+            theme: None,
+        }));
+        assert_eq!(check_support(), Err(UsbError::Capture));
+        assert_eq!(now(choose(&[(1, 2)])).err(), Some(UsbError::Capture));
+        assert_eq!(now(remembered(&[(1, 2)])).err(), Some(UsbError::Capture));
+        set_for_test(None);
     }
 }

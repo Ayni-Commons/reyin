@@ -25,6 +25,11 @@ pub const UNSAFE_DRIVER_MESSAGE: &str = "the printer driver is not safe for unat
 /// exactly this error to `FailureCode::RawElementRefused`.
 pub const RAW_ELEMENT_MESSAGE: &str = "a raw printer-command element is not allowed in automation";
 
+/// The fixed message of a print step on a host without a batch service; the engine maps
+/// exactly this error to `FailureCode::PrintDisabled`.
+pub const PRINT_DISABLED_MESSAGE: &str =
+    "batch printing is off: set [batch] enabled = true in the daemon configuration";
+
 fn permanent(code: ActionErrorCode, m: &'static str) -> ActionError {
     ActionError::permanent(code, m)
 }
@@ -54,6 +59,7 @@ fn print_error(e: PrintError) -> ActionError {
             ActionErrorCode::Invalid,
             "a key of the print request is not a variable this template takes",
         ),
+        PrintError::Disabled => permanent(ActionErrorCode::Printer, PRINT_DISABLED_MESSAGE),
         PrintError::Busy => {
             ActionError::transient(ActionErrorCode::Printer, "the print port is busy")
         }

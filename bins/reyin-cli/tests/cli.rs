@@ -67,6 +67,35 @@ fn pdf_worker_mode_is_a_hidden_child_mode() {
     );
 }
 
+/// PDF input is off by default: without `--pdf-input` a PDF is refused with a
+/// reason that names the switch, and nothing reaches the printer.
+#[test]
+fn print_pdf_is_refused_by_default_and_names_the_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = repo().join("tests/fixtures/inputs/raster_2pages_4x6in.pdf");
+    // The CLI reads no environment switch for PDF input: only the flag counts.
+    let output = run_with_env(
+        dir.path(),
+        &[
+            "--json",
+            "print",
+            fixture.to_str().unwrap(),
+            "--media",
+            "4x6",
+            "--wait",
+        ],
+        &[("REYIN_PDF_INPUT", Some("1"))],
+    );
+    assert_ne!(output.status.code(), Some(0));
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(text.contains("PDF input is off"), "{text}");
+    assert!(text.contains("--pdf-input"), "{text}");
+}
+
 #[test]
 fn print_pdf_uses_the_worker_backend() {
     let dir = tempfile::tempdir().unwrap();
@@ -75,6 +104,7 @@ fn print_pdf_uses_the_worker_backend() {
         dir.path(),
         &[
             "--json",
+            "--pdf-input",
             "print",
             fixture.to_str().unwrap(),
             "--media",
@@ -104,6 +134,7 @@ fn a_missing_pdf_worker_fails_closed() {
         dir.path(),
         &[
             "--json",
+            "--pdf-input",
             "print",
             fixture.to_str().unwrap(),
             "--media",
@@ -165,6 +196,61 @@ fn print_job_reaches_a_terminal_state() {
     let jobs = value.as_array().unwrap();
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0]["state"], "completed");
+}
+
+#[test]
+fn print_data_reads_dot_decimals_and_refuses_a_comma_before_queueing() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let template = work.path().join("price.rylabel");
+    assert_exit(
+        &run(
+            dir.path(),
+            &[
+                "template",
+                "new",
+                "--from",
+                "builtin:product-price",
+                "--out",
+                template.to_str().unwrap(),
+            ],
+        ),
+        0,
+    );
+    let print = |price: &str| {
+        let csv = work.path().join("data.csv");
+        std::fs::write(&csv, format!("product,price,sku\nTea,\"{price}\",T-1\n")).unwrap();
+        run(
+            dir.path(),
+            &[
+                "--json",
+                "print",
+                template.to_str().unwrap(),
+                "--data",
+                csv.to_str().unwrap(),
+                "--media",
+                "4x6",
+                "--wait",
+            ],
+        )
+    };
+    let ok = print("1.50");
+    assert_exit(&ok, 0);
+    assert_eq!(json(&ok)[0]["state"], "completed");
+    let refused = print("1,50");
+    assert_exit(&refused, 1);
+    let message = format!(
+        "{}{}",
+        String::from_utf8_lossy(&refused.stdout),
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(
+        message.contains("price") && message.contains("1,50"),
+        "{message}"
+    );
+    // Only the first print queued a job.
+    let jobs = run(dir.path(), &["--json", "jobs", "--all"]);
+    assert_eq!(json(&jobs).as_array().unwrap().len(), 1);
 }
 
 #[test]
@@ -782,6 +868,87 @@ fn render_writes_one_png_per_record_with_data() {
     let second = work.path().join("out-0002.png");
     assert!(is_png(&std::fs::read(&second).unwrap()));
 }
+
+#[test]
+fn print_without_the_data_a_template_needs_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let template = work.path().join("tag.rylabel");
+    assert_exit(
+        &run(
+            dir.path(),
+            &[
+                "template",
+                "new",
+                "--from",
+                "builtin:asset-tag",
+                "--out",
+                template.to_str().unwrap(),
+            ],
+        ),
+        0,
+    );
+    let output = run(dir.path(), &["print", "--wait", template.to_str().unwrap()]);
+    assert_exit(&output, 1);
+    let text = stderr(&output);
+    assert!(text.contains("tag.rylabel"), "stderr: {text}");
+    assert!(text.contains("asset_id"), "stderr: {text}");
+    assert!(
+        output.stdout.is_empty(),
+        "no blank result line: {:?}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+#[test]
+fn render_reads_dot_decimals_for_number_variables_and_names_a_refused_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let template = work.path().join("price.rylabel");
+    assert_exit(
+        &run(
+            dir.path(),
+            &[
+                "template",
+                "new",
+                "--from",
+                "builtin:product-price",
+                "--out",
+                template.to_str().unwrap(),
+            ],
+        ),
+        0,
+    );
+    let render = |price: &str, name: &str| {
+        let csv = work.path().join(format!("{name}.csv"));
+        std::fs::write(&csv, format!("product,price,sku\nTea,\"{price}\",T-1\n")).unwrap();
+        let out = work.path().join(format!("{name}.png"));
+        run(
+            dir.path(),
+            &[
+                "render",
+                template.to_str().unwrap(),
+                "--data",
+                csv.to_str().unwrap(),
+                "--dpi",
+                "203",
+                "--out",
+                out.to_str().unwrap(),
+            ],
+        )
+    };
+    for (index, price) in ["1.50", "-2", "1e3"].into_iter().enumerate() {
+        assert_exit(&render(price, &format!("ok{index}")), 0);
+    }
+    let refused = render("1,50", "comma");
+    assert_exit(&refused, 1);
+    let message = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(
+        message.contains("price") && message.contains("1,50") && message.contains("1.50"),
+        "{message}"
+    );
+}
+
 #[test]
 fn render_now_pins_the_date() {
     let dir = tempfile::tempdir().unwrap();
@@ -2843,4 +3010,51 @@ mod batch_cli {
             );
         }
     }
+}
+
+/// Listing commands whose reader has gone away (`| head`) end quietly: no panic, no error text.
+#[test]
+fn listing_commands_into_a_closed_pipe_do_not_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    for args in [
+        &["template", "list"][..],
+        &["--json", "discover"],
+        &["--json", "jobs", "--all"],
+    ] {
+        let mut child = reyin()
+            .arg("--data-dir")
+            .arg(dir.path())
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Close the reading end before the command has written anything.
+        drop(child.stdout.take());
+        let output = child.wait_with_output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("panicked"), "{args:?}: {stderr}");
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {stderr}");
+    }
+}
+
+/// Any write error other than a closed pipe is reported and exits 1 (`/dev/full` is Linux only).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_stdout_is_reported_and_exits_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = reyin()
+        .arg("--data-dir")
+        .arg(dir.path())
+        .args(["template", "list"])
+        .stdout(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open("/dev/full")
+                .unwrap(),
+        )
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot write the output"));
 }

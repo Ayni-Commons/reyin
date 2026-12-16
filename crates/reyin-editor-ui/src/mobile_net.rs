@@ -6,7 +6,9 @@
 //! 2. the name is resolved once, and every address is judged by the workspace's one classifier
 //!    ([`reyin_channel::destination::is_local_destination`]): loopback, private and link-local
 //!    addresses pass, everything else (public, metadata, unspecified, multicast, shared
-//!    carrier-grade space, gateway forms) is refused;
+//!    carrier-grade space, gateway forms) is refused; on loopback only the printer ports
+//!    ([`reyin_channel::destination::LOOPBACK_PRINTER_PORTS`]) pass, so a database or admin page on
+//!    this device is never reached by typing 127.0.0.1 and its port;
 //! 3. the stream is opened to a checked address and handed to the HTTP client, so nothing
 //!    resolves the name again between the check and the connect;
 //! 4. no redirect, cookie or credential is ever sent or followed, and the reply is bounded.
@@ -20,7 +22,7 @@ use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request, header};
 use hyper_util::rt::TokioIo;
-use reyin_channel::destination::is_local_destination;
+use reyin_channel::destination::{LOOPBACK_PRINTER_PORTS, LocalKind, classify_local};
 
 /// Why an address was not used: a name or number outside the person's network.
 pub(crate) const NOT_LOCAL: &str = "Reyin only prints to a print server on this device or your own network. That address is somewhere else, so nothing was sent.";
@@ -46,9 +48,16 @@ pub(crate) struct Destination {
 
 /// The address to connect to: the first of `found`, only when **every** address of the name is
 /// local. A name that also answers with a public address is refused whole, so a changing answer
-/// cannot send the label somewhere else.
-pub(crate) fn first_local(found: &[SocketAddr]) -> Option<SocketAddr> {
-    if found.iter().all(|addr| is_local_destination(addr.ip())) {
+/// cannot send the label somewhere else. A loopback address passes only on a printer port, or on
+/// any port when `any_loopback_port` is set (tests, whose servers use free ports).
+pub(crate) fn first_local(found: &[SocketAddr], any_loopback_port: bool) -> Option<SocketAddr> {
+    let local = |addr: &SocketAddr| match classify_local(addr.ip()) {
+        Some(LocalKind::Loopback) => {
+            any_loopback_port || LOOPBACK_PRINTER_PORTS.contains(&addr.port())
+        }
+        kind => kind.is_some(),
+    };
+    if found.iter().all(local) {
         found.first().copied()
     } else {
         None
@@ -56,7 +65,13 @@ pub(crate) fn first_local(found: &[SocketAddr]) -> Option<SocketAddr> {
 }
 
 /// Splits an endpoint into where to connect and what to ask; resolves the name once.
+/// Only tests call it directly: the request path goes through [`destination_on`].
+#[cfg(test)]
 pub(crate) async fn destination(endpoint: &str) -> Result<Destination, String> {
+    destination_on(endpoint, false).await
+}
+
+async fn destination_on(endpoint: &str, any_loopback_port: bool) -> Result<Destination, String> {
     let url = url::Url::parse(endpoint).map_err(|_| UNREACHABLE.to_string())?;
     if url.scheme() != "http" {
         return Err(PLAIN_ONLY.to_string());
@@ -74,7 +89,7 @@ pub(crate) async fn destination(endpoint: &str) -> Result<Destination, String> {
             .map_err(|_| UNREACHABLE.to_string())?
             .collect(),
     };
-    let addr = first_local(&found).ok_or_else(|| NOT_LOCAL.to_string())?;
+    let addr = first_local(&found, any_loopback_port).ok_or_else(|| NOT_LOCAL.to_string())?;
     // `host_str` keeps the brackets of an IPv6 literal, which a Host header needs.
     let authority = match url.port() {
         Some(p) => format!("{host}:{p}"),
@@ -110,8 +125,20 @@ pub(crate) async fn http(
     limit: usize,
     timeout: Duration,
 ) -> Result<Reply, String> {
+    request(method, endpoint, content_type, body, limit, timeout, false).await
+}
+
+async fn request(
+    method: Method,
+    endpoint: &str,
+    content_type: Option<&str>,
+    body: Bytes,
+    limit: usize,
+    timeout: Duration,
+    any_loopback_port: bool,
+) -> Result<Reply, String> {
     let run = async {
-        let target = destination(endpoint).await?;
+        let target = destination_on(endpoint, any_loopback_port).await?;
         let stream = tokio::net::TcpStream::connect(target.addr)
             .await
             .map_err(|_| UNREACHABLE.to_string())?;
@@ -165,27 +192,82 @@ mod tests {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
 
+    /// `http` with any loopback port allowed: the test servers listen on free ports.
+    async fn test_http(
+        method: Method,
+        endpoint: &str,
+        content_type: Option<&str>,
+        body: Bytes,
+        limit: usize,
+        timeout: Duration,
+    ) -> Result<Reply, String> {
+        request(method, endpoint, content_type, body, limit, timeout, true).await
+    }
+
     fn sa(text: &str) -> SocketAddr {
         text.parse().expect("socket address")
     }
 
     #[test]
     fn only_local_addresses_are_judged_connectable() {
-        assert_eq!(first_local(&[sa("8.8.8.8:80")]), None);
-        assert_eq!(first_local(&[sa("100.64.0.1:80")]), None);
-        assert_eq!(first_local(&[sa("169.254.169.254:80")]), None);
-        assert_eq!(first_local(&[sa("0.0.0.0:80")]), None);
-        assert_eq!(first_local(&[sa("[64:ff9b::a00:1]:80")]), None);
+        assert_eq!(first_local(&[sa("8.8.8.8:80")], false), None);
+        assert_eq!(first_local(&[sa("100.64.0.1:80")], false), None);
+        assert_eq!(first_local(&[sa("169.254.169.254:80")], false), None);
+        assert_eq!(first_local(&[sa("0.0.0.0:80")], false), None);
+        assert_eq!(first_local(&[sa("[64:ff9b::a00:1]:80")], false), None);
         // A name that also lists a public address is refused whole, in either order.
-        assert_eq!(first_local(&[sa("8.8.8.8:80"), sa("192.168.1.9:80")]), None);
-        assert_eq!(first_local(&[sa("192.168.1.9:80"), sa("8.8.8.8:80")]), None);
-        assert_eq!(first_local(&[]), None);
         assert_eq!(
-            first_local(&[sa("192.168.1.9:80"), sa("[::1]:80")]),
+            first_local(&[sa("8.8.8.8:80"), sa("192.168.1.9:80")], false),
+            None
+        );
+        assert_eq!(
+            first_local(&[sa("192.168.1.9:80"), sa("8.8.8.8:80")], false),
+            None
+        );
+        assert_eq!(first_local(&[], false), None);
+        assert_eq!(
+            first_local(&[sa("192.168.1.9:80"), sa("[::1]:9100")], false),
             Some(sa("192.168.1.9:80"))
         );
-        assert_eq!(first_local(&[sa("[::1]:80")]), Some(sa("[::1]:80")));
-        assert_eq!(first_local(&[sa("10.1.2.3:9")]), Some(sa("10.1.2.3:9")));
+        assert_eq!(
+            first_local(&[sa("[::1]:9100")], false),
+            Some(sa("[::1]:9100"))
+        );
+        assert_eq!(
+            first_local(&[sa("10.1.2.3:9")], false),
+            Some(sa("10.1.2.3:9"))
+        );
+    }
+
+    #[test]
+    fn a_name_with_a_local_and_a_refused_loopback_address_is_refused_whole() {
+        let lan = sa("192.168.1.9:8080");
+        let bad = sa("127.0.0.1:5432");
+        assert_eq!(first_local(&[lan, bad], false), None);
+        assert_eq!(first_local(&[bad, lan], false), None);
+        assert_eq!(first_local(&[lan, sa("127.0.0.1:9100")], false), Some(lan));
+    }
+
+    #[test]
+    fn loopback_passes_only_on_a_printer_port() {
+        for port in [9100, 9109, 515, 631] {
+            let addr = sa(&format!("127.0.0.1:{port}"));
+            assert_eq!(first_local(&[addr], false), Some(addr), "{port}");
+        }
+        for text in [
+            "127.0.0.1:80",
+            "127.0.0.1:5432",
+            "[::1]:8080",
+            "127.0.0.1:9110",
+        ] {
+            assert_eq!(first_local(&[sa(text)], false), None, "{text}");
+            assert_eq!(first_local(&[sa(text)], true), Some(sa(text)), "{text}");
+        }
+        // A private address is not limited to printer ports.
+        assert_eq!(
+            first_local(&[sa("192.168.1.9:8080")], false),
+            Some(sa("192.168.1.9:8080"))
+        );
     }
 
     #[tokio::test]
@@ -202,14 +284,16 @@ mod tests {
 
     #[tokio::test]
     async fn the_destination_keeps_host_port_path_and_query() {
-        let d = destination("http://127.0.0.1:8632/print?x=1")
+        let d = destination("http://127.0.0.1:9100/print?x=1")
             .await
             .expect("local");
-        assert_eq!(d.addr, sa("127.0.0.1:8632"));
-        assert_eq!(d.authority, "127.0.0.1:8632");
+        assert_eq!(d.addr, sa("127.0.0.1:9100"));
+        assert_eq!(d.authority, "127.0.0.1:9100");
         assert_eq!(d.path, "/print?x=1");
-        let d6 = destination("http://[::1]:9/printers").await.expect("local");
-        assert_eq!(d6.authority, "[::1]:9");
+        let d6 = destination("http://[::1]:9100/printers")
+            .await
+            .expect("local");
+        assert_eq!(d6.authority, "[::1]:9100");
     }
 
     /// A one-shot server that records the request it got and answers `reply`.
@@ -251,7 +335,7 @@ mod tests {
     async fn a_post_sends_the_png_with_its_type_and_reads_the_reply() {
         let (port, server) = serve(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nCompleted").await;
         let png = Bytes::from_static(&[0x89, b'P', b'N', b'G', 1, 2, 3]);
-        let reply = http(
+        let reply = test_http(
             Method::POST,
             &format!("http://127.0.0.1:{port}/print"),
             Some("image/png"),
@@ -285,7 +369,7 @@ mod tests {
         let (port, _server) =
             serve(b"HTTP/1.1 302 Found\r\nLocation: http://8.8.8.8/\r\nContent-Length: 0\r\n\r\n")
                 .await;
-        let reply = http(
+        let reply = test_http(
             Method::GET,
             &format!("http://127.0.0.1:{port}/printers"),
             None,
@@ -302,7 +386,7 @@ mod tests {
     async fn a_reply_over_the_limit_is_an_error() {
         let (port, _server) =
             serve(b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n01234567890123456789").await;
-        let error = http(
+        let error = test_http(
             Method::GET,
             &format!("http://127.0.0.1:{port}/printers"),
             None,
@@ -319,7 +403,7 @@ mod tests {
     async fn a_silent_server_times_out_and_a_closed_port_is_unreachable() {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let port = listener.local_addr().expect("addr").port();
-        let silent = http(
+        let silent = test_http(
             Method::GET,
             &format!("http://127.0.0.1:{port}/printers"),
             None,
@@ -330,7 +414,7 @@ mod tests {
         .await;
         assert_eq!(silent, Err(TOO_SLOW.to_string()));
         drop(listener);
-        let closed = http(
+        let closed = test_http(
             Method::GET,
             &format!("http://127.0.0.1:{port}/printers"),
             None,

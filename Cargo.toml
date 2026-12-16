@@ -55,7 +55,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 edition = "2024"
 rust-version = "1.97"
 license = "MIT OR Apache-2.0"
@@ -73,7 +73,7 @@ todo = "warn"
 unwrap_used = "warn"
 
 [workspace.dependencies]
-reyin-model = { path = "crates/reyin-model", version = "0.1.0-alpha.2" }
+reyin-model = { path = "crates/reyin-model", version = "0.1.0-alpha.3" }
 # Dev-only fixture crate, workspace-private (publish = false). Intentionally
 # versionless: Cargo strips versionless path dev-dependencies from the packaged
 # manifest, so it never blocks registry publication.

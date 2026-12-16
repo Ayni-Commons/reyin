@@ -265,16 +265,7 @@ impl Ctx {
         let answer = api.pick_file(hint).await;
         self.picking.set(false);
         match answer {
-            Ok(Some(file)) => {
-                // A new file starts at step 1, whatever step the drop or the click came from.
-                self.step.set(Step::Data);
-                self.template.set(TemplateLoad::Ranking);
-                // Whatever was dropped has been dealt with: the person chose in the dialog.
-                *state::DROPPED.write() = None;
-                self.choices.set(ReadChoices::default());
-                self.picked.set(Some(file.clone()));
-                self.read(file).await;
-            }
+            Ok(Some(file)) => self.start_file(file).await,
             Ok(None) => {}
             Err(error) => {
                 self.data.set(DataState::Failed(Failure::from_error(
@@ -283,6 +274,35 @@ impl Ctx {
                 )));
             }
         }
+    }
+
+    /// Read the sample data of the `n`-th template of the sample list, as if it were a picked file.
+    /// The host resolves the index; one off the list is an error shown like any other.
+    async fn sample(mut self, n: usize) {
+        let Some(api) = api() else { return };
+        if *self.picking.peek() || matches!(*self.data.peek(), DataState::Reading { .. }) {
+            return;
+        }
+        match api.use_sample(n).await {
+            Ok(file) => self.start_file(file).await,
+            Err(error) => {
+                self.data.set(DataState::Failed(Failure::from_error(
+                    &named("the sample data"),
+                    &error,
+                )));
+            }
+        }
+    }
+
+    /// A new file starts at step 1, whatever step the drop or the click came from.
+    async fn start_file(mut self, file: PickedFile) {
+        self.step.set(Step::Data);
+        self.template.set(TemplateLoad::Ranking);
+        // Whatever was dropped has been dealt with: the person chose the file.
+        *state::DROPPED.write() = None;
+        self.choices.set(ReadChoices::default());
+        self.picked.set(Some(file.clone()));
+        self.read(file).await;
     }
 
     /// Read `file` with the current choices.
@@ -442,6 +462,7 @@ impl Ctx {
                 let hint = dropped.as_ref().map(|d| FileHint::from_dropped(&d.path));
                 self.pick(hint).await;
             }
+            DataEvent::Sample(n) => self.sample(n).await,
             DataEvent::Cancel => {
                 if let Some(api) = api() {
                     api.cancel_read();

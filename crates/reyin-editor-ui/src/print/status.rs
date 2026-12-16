@@ -140,6 +140,25 @@ impl PrintStatus {
         }
     }
 
+    /// The result after several copies: the target's count covers the last copy only, so the
+    /// line says so instead of sitting beside "5 of 5 copies sent" as if only one label printed.
+    pub(crate) fn of_last_copy(self, copies: u32) -> Self {
+        match self {
+            Self::Reported {
+                test,
+                origin,
+                detail,
+                at,
+            } if copies > 1 => Self::Reported {
+                test,
+                origin,
+                detail: format!("For the last of {copies} copies: {detail}"),
+                at,
+            },
+            other => other,
+        }
+    }
+
     /// A failure raised before sending (discovery, transport, server).
     pub(crate) fn failed(reason: impl Into<String>, test: bool, origin: SendOrigin) -> Self {
         Self::Failed {
@@ -428,9 +447,10 @@ pub(crate) fn ResultBlock(
 }
 
 /// Map the desktop printer outcome to a truthful status. A confirmed label
-/// count is a printer result; zero labels is "sent", not printed.
+/// count is a printer result; zero labels is "sent", not printed. `calibrate`: the printer
+/// offers "Calibrate for this roll", which the stop advice names.
 #[cfg(feature = "desktop")]
-pub(crate) fn from_outcome(outcome: &crate::real_print::Outcome) -> SendResult {
+pub(crate) fn from_outcome(outcome: &crate::real_print::Outcome, calibrate: bool) -> SendResult {
     use crate::real_print::Outcome;
     let outcome = match outcome {
         Outcome::Printed { labels } => {
@@ -449,6 +469,20 @@ pub(crate) fn from_outcome(outcome: &crate::real_print::Outcome) -> SendResult {
         Outcome::NeedsAttention(why) => SendOutcome::Failed {
             reason: format!("The printer stopped ({why}). The job was cancelled."),
             next: "Check the paper, the cover and the connection, then print again.".to_string(),
+        },
+        Outcome::GapNotFound => SendOutcome::Failed {
+            reason: format!(
+                "{} The job was cancelled.",
+                crate::real_print::GAP_NOT_FOUND
+            ),
+            next: crate::real_print::gap_not_found_next(calibrate),
+        },
+        Outcome::NoAnswer {
+            bluetooth,
+            partly_sent,
+        } => SendOutcome::Failed {
+            reason: crate::real_print::no_answer(*bluetooth).to_string(),
+            next: crate::real_print::no_answer_next(*partly_sent),
         },
         Outcome::Failed(why) => SendOutcome::Failed {
             reason: format!("The print failed: {why}."),
@@ -486,6 +520,28 @@ mod tests {
         assert!(status.next().unwrap_or_default().contains("no paper"));
         assert!(status.is_terminal());
         assert!(!status.is_busy());
+    }
+
+    #[test]
+    fn the_count_of_several_copies_says_it_is_for_the_last_one() {
+        let reported = PrintStatus::from_send(
+            SendResult {
+                origin: SendOrigin::Printer,
+                outcome: SendOutcome::Reported {
+                    detail: "The printer reported: 1 label(s) confirmed.".into(),
+                },
+            },
+            false,
+        );
+        let several = reported.clone().of_last_copy(5);
+        assert_eq!(
+            several.detail(),
+            Some("For the last of 5 copies: The printer reported: 1 label(s) confirmed.")
+        );
+        // One copy, a failure or an idle screen are left as they are.
+        assert_eq!(reported.clone().of_last_copy(1), reported);
+        let failed = PrintStatus::failed("The printer stopped.", false, SendOrigin::Printer);
+        assert_eq!(failed.clone().of_last_copy(5), failed);
     }
 
     #[test]
@@ -631,14 +687,31 @@ mod tests {
     #[test]
     fn desktop_outcomes_map_to_sent_reported_or_failed() {
         use crate::real_print::Outcome;
-        let reported = from_outcome(&Outcome::Printed { labels: 1 });
+        let reported = from_outcome(&Outcome::Printed { labels: 1 }, false);
         assert!(matches!(reported.outcome, SendOutcome::Reported { .. }));
         assert_eq!(reported.origin, SendOrigin::Printer);
-        let sent = from_outcome(&Outcome::Printed { labels: 0 });
+        let sent = from_outcome(&Outcome::Printed { labels: 0 }, false);
         assert!(matches!(sent.outcome, SendOutcome::Sent { .. }));
-        let failed = from_outcome(&Outcome::Failed("no answer".into()));
+        let failed = from_outcome(&Outcome::Failed("no answer".into()), false);
         assert!(matches!(failed.outcome, SendOutcome::Failed { .. }));
-        let attention = from_outcome(&Outcome::NeedsAttention("cover".into()));
+        let attention = from_outcome(&Outcome::NeedsAttention("cover".into()), false);
         assert!(matches!(attention.outcome, SendOutcome::Failed { .. }));
+        let SendOutcome::Failed { reason, next } =
+            from_outcome(&Outcome::GapNotFound, false).outcome
+        else {
+            panic!("a missing gap is a failed print");
+        };
+        assert!(reason.starts_with("The printer stopped early."));
+        assert!(next.starts_with("Many printers keep the gap setting from the last roll"));
+        assert!(!next.contains("Printer settings"));
+        // A printer that calibrates on command: the advice names the button.
+        let SendOutcome::Failed { next, .. } = from_outcome(&Outcome::GapNotFound, true).outcome
+        else {
+            panic!("a missing gap is a failed print");
+        };
+        assert!(
+            next.contains("or use Calibrate for this roll in Printer settings, then print again."),
+            "{next}"
+        );
     }
 }

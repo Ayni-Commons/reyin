@@ -58,9 +58,8 @@
         "rows": "trigger.payload.line_items",
         "mapping": {
           "sku": "{{ item.sku }}",
-          "title": "{{ item.name }}",
-          "order": "{{ trigger.payload.number }}",
-          "n": "{{ index }}"
+          "product": "{{ item.name }}",
+          "price": "{{ item.price }}"
         },
         "chunk": 500
       },

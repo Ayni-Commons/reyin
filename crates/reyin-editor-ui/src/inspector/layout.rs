@@ -54,6 +54,15 @@ pub(crate) fn apply_frame_value(
             ed.rollback(applied);
             return Err("width and height must be more than 0 mm".to_string());
         }
+        // The position and size boxes stop at the margin like a drag does.
+        frame = match field {
+            FrameField::X | FrameField::Y => {
+                crate::safe_area::slide_frame(ed.document(), &el, frame)
+            }
+            FrameField::W | FrameField::H => {
+                crate::safe_area::clip_frame(ed.document(), &el, frame)
+            }
+        };
         let result = if indices.len() == 1 {
             match with_frame(&el, frame, old) {
                 Some(updated) => ed.apply(Command::UpdateElement {
@@ -117,10 +126,14 @@ fn apply_rotation(
     };
     let mut ed = editor.write();
     let was_drawing = draws(&ed, None).is_ok();
-    let result = ed.apply(Command::PatchElement {
-        index,
-        patch: ElementPatch::Rotation { rotation },
-    });
+    let Some(element) = ed.document().elements.get(index) else {
+        return;
+    };
+    let element = match crate::safe_area::turned(ed.document(), element, rotation) {
+        Ok(element) => element,
+        Err(why) => return note.set(format!("{NOT_APPLIED}: {why}")),
+    };
+    let result = ed.apply(Command::UpdateElement { index, element });
     match result {
         Err(e) => note.set(format!("{NOT_APPLIED}: {e}.")),
         Ok(()) => match settle(&mut ed, index, None, false, was_drawing) {

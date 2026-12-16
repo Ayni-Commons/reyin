@@ -13,12 +13,9 @@
       "printer": "label-printer",
       "rows": [
         {
-          "address1": "1 Example Street",
-          "city": "Exampleville",
-          "country": "ZZ",
-          "order_name": "#SYN-9001",
-          "postal_code": "00000",
-          "recipient": "Sample Recipient"
+          "order_no": "#SYN-9001",
+          "recipient": "Sample Recipient, 1 Example Street, 00000 Exampleville ZZ",
+          "sender": "Example Shop"
         }
       ],
       "template": "shipping-label"

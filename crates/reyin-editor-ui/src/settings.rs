@@ -34,7 +34,23 @@ static RESET_ASKING: GlobalSignal<bool> = Signal::global(|| false);
 static RESET_DONE: GlobalSignal<bool> = Signal::global(|| false);
 
 /// The question asked before the settings are reset.
-const RESET_QUESTION: &str = "Reset all settings to their defaults? This changes every choice in General, Appearance, Editing and Language. Printers and labels stay as they are.";
+const RESET_QUESTION: &str = "Reset all settings to their defaults? This changes every choice in General, Appearance, Editing, Layout and Language. Printers, templates and labels stay as they are.";
+
+/// Whether "Clear recent templates and files" is waiting for the user's answer.
+static CLEAR_ASKING: GlobalSignal<bool> = Signal::global(|| false);
+
+/// Set when the clear question was answered, so "Clear recent templates and files"
+/// takes the focus back when it returns (and not when the pane opens).
+static CLEAR_REFOCUS: GlobalSignal<bool> = Signal::global(|| false);
+
+/// Whether the recent lists were cleared since the dialog opened.
+static CLEAR_DONE: GlobalSignal<bool> = Signal::global(|| false);
+
+/// The question asked before the recent lists are cleared.
+const CLEAR_QUESTION: &str = "Clear the recent templates and the remembered label location? Your templates, labels and printers stay as they are.";
+
+/// What the Data section says after a confirmed clear.
+const CLEAR_DONE_TEXT: &str = "Recent templates and files were cleared.";
 
 /// What the footer says after a confirmed reset.
 const RESET_DONE_TEXT: &str = "Settings were reset to their defaults.";
@@ -138,6 +154,9 @@ pub(crate) fn open_settings_at(section: Section) {
 pub(crate) fn close_settings() {
     *RESET_ASKING.write() = false;
     *RESET_DONE.write() = false;
+    *CLEAR_ASKING.write() = false;
+    *CLEAR_DONE.write() = false;
+    *CLEAR_REFOCUS.write() = false;
     *SETTINGS_OPEN.write() = false;
 }
 
@@ -170,9 +189,44 @@ fn confirm_reset() {
     *RESET_DONE.write() = true;
 }
 
-/// Restore the defaults for appearance, interface scale, workspace preferences,
-/// the language, the canvas view and the remembered label size, each through
-/// its owner.
+/// Escape or the close button: an open question is answered "no" first, then the dialog closes.
+fn escape() {
+    if *RESET_ASKING.peek() {
+        cancel_reset();
+    } else if *CLEAR_ASKING.peek() {
+        cancel_clear();
+    } else {
+        close_settings();
+    }
+}
+
+/// "Clear recent templates and files" was pressed: ask first, change nothing.
+fn ask_clear() {
+    *CLEAR_DONE.write() = false;
+    *CLEAR_ASKING.write() = true;
+}
+
+/// The user said no: nothing is cleared.
+fn cancel_clear() {
+    *CLEAR_REFOCUS.write() = true;
+    *CLEAR_ASKING.write() = false;
+}
+
+/// The user said yes: forget the recent presets and the last saved label's
+/// location. Templates, labels and printers are not touched.
+fn confirm_clear() {
+    crate::recent::clear();
+    crate::file_bar::forget_last_paths();
+    *CLEAR_REFOCUS.write() = true;
+    *CLEAR_ASKING.write() = false;
+    *CLEAR_DONE.write() = true;
+}
+
+/// Restore the defaults for every setting, each through its owner: appearance,
+/// interface scale, workspace preferences, the language, the canvas view, the
+/// remembered label size, the workspace layout (panels, rail, toolbar, panel
+/// widths and docks, folded sections) and the template view size. Printers
+/// and the library are not settings and stay.
 pub(crate) fn reset_settings() {
     tokens::set_theme(ThemeChoice::System);
     tokens::set_dark_style(DarkStyle::default());
@@ -182,6 +236,8 @@ pub(crate) fn reset_settings() {
     i18n::set_language(Language::default());
     snap::reset_view();
     crate::forget_remembered_label();
+    crate::menu_bar::reset_layout();
+    crate::library::size::reset();
 }
 
 /// Where the app keeps the user's data, in plain words.
@@ -395,7 +451,7 @@ fn LanguagePane() -> Element {
     }
 }
 
-/// About: what Help > About Reyin opens.
+/// About: what Help > About reyin opens.
 #[component]
 fn AboutPane() -> Element {
     rsx! {
@@ -410,6 +466,68 @@ fn AboutPane() -> Element {
             }
         }
         p { class: "field-hint", "{data_location()}" }
+    }
+}
+
+/// Data: where the data lives, clearing the recent lists and the reset.
+/// The confirmation of a clear is in the pane, so the keyboard stays here;
+/// the reset question is in the footer (see [`SettingsDialog`]).
+#[component]
+fn DataPane() -> Element {
+    let asking = CLEAR_ASKING();
+    rsx! {
+        p { class: "field-hint", "{data_location()}" }
+        div { class: "settings-action",
+            if asking {
+                p { id: "settings-clear-question", role: "alert", "{CLEAR_QUESTION}" }
+                button {
+                    id: "settings-clear-cancel",
+                    r#type: "button",
+                    // The safe answer takes focus when the question appears.
+                    onmounted: move |e| {
+                        let button = e.data();
+                        spawn(async move {
+                            let _ = button.set_focus(true).await;
+                        });
+                    },
+                    onclick: move |_| cancel_clear(),
+                    "Cancel"
+                }
+                button {
+                    id: "settings-clear-confirm",
+                    class: "primary",
+                    r#type: "button",
+                    "aria-describedby": "settings-clear-question",
+                    onclick: move |_| confirm_clear(),
+                    "Clear"
+                }
+            } else {
+                button {
+                    id: "settings-clear",
+                    r#type: "button",
+                    onmounted: move |e| {
+                        if std::mem::take(&mut *CLEAR_REFOCUS.write()) {
+                            let button = e.data();
+                            spawn(async move {
+                                let _ = button.set_focus(true).await;
+                            });
+                        }
+                    },
+                    onclick: move |_| ask_clear(),
+                    "Clear recent templates and files"
+                }
+                p { class: "field-hint", "Forgets the presets used lately and where a label was last saved. Nothing is deleted." }
+            }
+            p { id: "settings-clear-status", class: "field-hint", role: "status",
+                if CLEAR_DONE() {
+                    "{CLEAR_DONE_TEXT}"
+                }
+            }
+        }
+        div { class: "settings-action",
+            button { id: "settings-reset-data", r#type: "button", onclick: move |_| ask_reset(), "Reset all settings" }
+            p { class: "field-hint", "Returns every choice to its default. Printers, templates and labels stay." }
+        }
     }
 }
 
@@ -456,7 +574,8 @@ pub(crate) fn SettingsDialog(editor: Signal<Editor>) -> Element {
             title: "Settings",
             class: "settings-dialog",
             focus_id: section.nav_id(),
-            on_close: move |_| close_settings(),
+            // Escape answers an open question with "no" first; the next one closes.
+            on_close: move |_| escape(),
             footer: rsx! {
                 if asking {
                     p { id: "settings-reset-question", class: "settings-reset-question", role: "alert", "{RESET_QUESTION}" }
@@ -554,9 +673,7 @@ pub(crate) fn SettingsDialog(editor: Signal<Editor>) -> Element {
                             Section::Layout => rsx! { crate::settings_layout::LayoutPane {} },
                             Section::Language => rsx! { LanguagePane {} },
                             Section::Printers => rsx! { crate::settings_printers::PrintersPane {} },
-                            Section::Data => rsx! {
-                                p { "Clearing recent templates and files will be here. For now, Reset all settings returns every choice in General, Appearance, Editing and Language to its default." }
-                            },
+                            Section::Data => rsx! { DataPane {} },
                             Section::About => rsx! { AboutPane {} },
                         }
                     }
@@ -931,16 +1048,17 @@ mod tests {
     }
 
     #[test]
-    fn the_section_to_come_says_so_and_has_no_dead_controls() {
+    fn data_offers_clear_and_reset_and_has_no_dead_controls() {
         let html = rendered(|| open_settings_at(Section::Data));
         let pane = pane(&html);
         assert!(pane.contains(">Data</h3>"), "{pane}");
         assert!(
-            pane.contains("For now, Reset all settings returns every choice in General, Appearance, Editing and Language to its default."),
+            pane.contains(">Clear recent templates and files</button>"),
             "{pane}"
         );
-        // The only button is "Back to sections"; no field, no disabled control.
-        assert_eq!(pane.matches("<button").count(), 1, "{pane}");
+        assert!(pane.contains(">Reset all settings</button>"), "{pane}");
+        // Back to sections, Clear and Reset: no field, no disabled control.
+        assert_eq!(pane.matches("<button").count(), 3, "{pane}");
         assert!(!pane.contains("<input"), "{pane}");
         assert!(!pane.contains("<select"), "{pane}");
         assert!(!pane.contains("disabled"), "{pane}");
@@ -1329,7 +1447,7 @@ mod tests {
             assert_eq!(view_scale::UI_SCALE(), 125);
         });
         assert!(
-            html.contains("Reset all settings to their defaults? This changes every choice in General, Appearance, Editing and Language. Printers and labels stay as they are."),
+            html.contains("Reset all settings to their defaults? This changes every choice in General, Appearance, Editing, Layout and Language. Printers, templates and labels stay as they are."),
             "{html}"
         );
         assert!(!html.contains(RESET_DONE_TEXT), "{html}");
@@ -1376,6 +1494,221 @@ mod tests {
         });
         assert!(!html.contains(RESET_DONE_TEXT), "{html}");
         assert!(html.contains("id=\"settings-reset-status\""), "{html}");
+    }
+
+    /// Every setting key the sources name (`const ..SETTING..: &str = "key"`), so a new
+    /// key cannot be added without this test asking where it is reset. Retired keys
+    /// (cleared once at startup) are left out. Only constants named `*SETTING*` count:
+    /// other string constants (an attribute name such as `data-theme`) are not keys.
+    /// The legacy `inspector` key (read only, `shell::panel_pinned_in_storage`) is
+    /// never written any more, so it needs no reset.
+    fn named_setting_keys() -> Vec<String> {
+        fn walk(dir: &std::path::Path, keys: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).expect("read the sources").flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, keys);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).expect("read a source");
+                    for line in text.lines() {
+                        let line = line.trim_start().trim_start_matches("pub(crate) ");
+                        let Some(rest) = line.strip_prefix("const ") else {
+                            continue;
+                        };
+                        let Some((name, value)) = rest.split_once(": &str = \"") else {
+                            continue;
+                        };
+                        if name.contains("SETTING") && !name.starts_with("RETIRED") {
+                            keys.push(value.trim_end_matches("\";").to_string());
+                        }
+                    }
+                }
+            }
+        }
+        let mut keys = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut keys,
+        );
+        // Keys that are not named by a constant.
+        keys.extend(crate::panel_dock::Panel::ALL.map(|p| p.id().to_string()));
+        keys.extend(crate::panel_resize::Side::ALL.map(|s| s.setting().to_string()));
+        keys.sort();
+        keys.dedup();
+        keys
+    }
+
+    /// The printers are not settings: Reset all settings and Clear never touch them.
+    const PRINTER_KEYS: [&str; 4] = [
+        "print-last-printer",
+        "print-printer-settings",
+        "print-printer-settings.bak",
+        "print-printer-settings.bak-seen",
+    ];
+
+    /// Cleared by Settings > Data, not by Reset all settings.
+    const RECENT_KEYS: [&str; 3] = ["recent-presets", "last-label-path", "last-label-dir"];
+
+    #[test]
+    fn reset_all_returns_every_setting_to_its_default_and_keeps_printers_and_library() {
+        // What a reset stores where it writes a value and not an empty text.
+        fn default_text(key: &str) -> String {
+            match key {
+                "theme" => ThemeChoice::System.key().into(),
+                "dark-style" => DarkStyle::default().key().into(),
+                "ui-scale" => view_scale::DEFAULT_SCALE.to_string(),
+                "language" => Language::default().key().into(),
+                "welcome-startup" => "1".into(),
+                "canvas-view" => "snap=1;grid=0;rulers=1".into(),
+                "design-bottom-dock-columns" => "2".into(),
+                "label-remember" | "design-panels-open" | "element-properties" | "layers-card" => {
+                    "0".into()
+                }
+                _ => String::new(),
+            }
+        }
+        fn seed_and_reset() {
+            let keys = named_setting_keys();
+            for key in &keys {
+                crate::storage::write_setting(key, "x");
+            }
+            let mut library = reyin_editor_core::store::UserLibrary::new();
+            library
+                .save_preset(
+                    "Kept",
+                    "",
+                    crate::test_label_document(40_000, 30_000),
+                    Default::default(),
+                )
+                .expect("a preset");
+            crate::storage::save_library(&library).expect("save the library");
+            reset_settings();
+            for key in &keys {
+                let stored = crate::storage::read_setting(key).unwrap_or_default();
+                if PRINTER_KEYS.contains(&key.as_str()) || RECENT_KEYS.contains(&key.as_str()) {
+                    assert_eq!(stored, "x", "{key} is not a setting: Reset all leaves it");
+                } else {
+                    assert_eq!(stored, default_text(key), "{key} is back to its default");
+                }
+            }
+            assert_eq!(
+                crate::storage::load_library().0.presets.len(),
+                1,
+                "the library stays"
+            );
+            // Nothing is left that this test did not know about.
+            for key in PRINTER_KEYS.iter().chain(&RECENT_KEYS) {
+                assert!(
+                    keys.iter().any(|k| k == key),
+                    "{key} is named in the sources"
+                );
+            }
+            // The live values are back too, not only the stored ones.
+            assert_eq!(tokens::THEME(), ThemeChoice::System);
+            assert!(!crate::panels_open());
+            assert_eq!(
+                crate::panel_resize::width(crate::panel_resize::Side::Left),
+                crate::panel_resize::Side::Left.default_width()
+            );
+            assert_eq!(
+                crate::library::size::PREVIEW_SIZE(),
+                crate::library::size::PreviewSize::DEFAULT
+            );
+            // Clear takes the recent lists and nothing else.
+            confirm_clear();
+            for key in RECENT_KEYS {
+                if key != "last-label-dir" || cfg!(feature = "desktop") {
+                    assert_eq!(crate::storage::read_setting(key), None, "{key} is cleared");
+                }
+            }
+            assert!(crate::recent::RECENT().is_empty());
+            for key in PRINTER_KEYS {
+                assert_eq!(
+                    crate::storage::read_setting(key).as_deref(),
+                    Some("x"),
+                    "{key}"
+                );
+            }
+            assert_eq!(
+                crate::storage::load_library().0.presets.len(),
+                1,
+                "the library stays"
+            );
+            for key in &keys {
+                crate::storage::write_setting(key, "");
+            }
+        }
+        let _ = rendered(seed_and_reset);
+    }
+
+    #[test]
+    fn clear_recent_asks_first_and_says_when_done() {
+        let html = rendered(|| {
+            crate::recent::remember("builtin:wifi");
+            open_settings_at(Section::Data);
+            ask_clear();
+            assert!(!crate::recent::RECENT().is_empty(), "asking clears nothing");
+        });
+        assert!(html.contains(CLEAR_QUESTION), "{html}");
+        assert!(html.contains("id=\"settings-clear-cancel\""), "{html}");
+        assert!(html.contains("id=\"settings-clear-confirm\""), "{html}");
+        let html = rendered(|| {
+            crate::recent::remember("builtin:wifi");
+            open_settings_at(Section::Data);
+            ask_clear();
+            cancel_clear();
+            assert!(!crate::recent::RECENT().is_empty(), "no clears nothing");
+        });
+        assert!(!html.contains(CLEAR_QUESTION), "{html}");
+        let html = rendered(|| {
+            crate::recent::remember("builtin:wifi");
+            open_settings_at(Section::Data);
+            ask_clear();
+            confirm_clear();
+            assert!(crate::recent::RECENT().is_empty());
+        });
+        assert!(!html.contains(CLEAR_QUESTION), "{html}");
+        assert!(html.contains(CLEAR_DONE_TEXT), "{html}");
+        crate::storage::write_setting("recent-presets", "");
+    }
+
+    #[test]
+    fn an_answered_clear_question_asks_for_the_focus_back() {
+        let _ = rendered(|| {
+            open_settings_at(Section::Data);
+            assert!(!*CLEAR_REFOCUS.peek(), "not when the pane opens");
+            ask_clear();
+            assert!(!*CLEAR_REFOCUS.peek(), "not while asking");
+            cancel_clear();
+            assert!(*CLEAR_REFOCUS.peek(), "after Cancel");
+            *CLEAR_REFOCUS.write() = false;
+            ask_clear();
+            confirm_clear();
+            assert!(*CLEAR_REFOCUS.peek(), "after Clear");
+            close_settings();
+            assert!(!*CLEAR_REFOCUS.peek());
+        });
+    }
+
+    #[test]
+    fn escape_answers_an_open_question_before_it_closes_the_dialog() {
+        let _ = rendered(|| {
+            open_settings();
+            ask_reset();
+            escape();
+            assert!(
+                SETTINGS_OPEN() && !RESET_ASKING(),
+                "the reset question went first"
+            );
+            ask_clear();
+            escape();
+            assert!(
+                SETTINGS_OPEN() && !CLEAR_ASKING(),
+                "then the clear question"
+            );
+            escape();
+            assert!(!SETTINGS_OPEN(), "then the dialog");
+        });
     }
 
     #[test]

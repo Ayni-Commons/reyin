@@ -97,6 +97,9 @@ pub struct ManagerOptions {
     pub transport_kinds: Option<Vec<String>>,
     /// Test/CI convenience: an in-process ZPL simulator instead of real transports.
     pub simulator: Option<bool>,
+    /// Accept PDF documents (default false: PDF is parsed in this process with
+    /// no sandbox: a known limitation).
+    pub pdf_input: Option<bool>,
 }
 
 /// A discovered or journaled printer.
@@ -647,12 +650,15 @@ impl Manager {
                 }
             }
         }
-        // macOS/iOS use the system CoreGraphics PDF backend, so installing the
-        // package does not require a PDFium shared library; other platforms use
-        // the engine default (PDFium).
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        {
-            builder = builder.pdf_backend(Arc::new(reyin::pdf::apple::AppleBackend));
+        // PDF input is off unless the caller sets pdfInput, because the renderer has no
+        // sandbox; then macOS/iOS use the system CoreGraphics backend and other
+        // platforms hayro, both in this process.
+        if options.pdf_input.unwrap_or(false) {
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            let backend = Arc::new(reyin::pdf::apple::AppleBackend);
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+            let backend = Arc::new(reyin::pdf::hayro::HayroBackend);
+            builder = builder.pdf_backend(backend);
         }
         let manager = builder.build().await.map_err(core_error)?;
         Ok(Manager {
@@ -1184,13 +1190,16 @@ impl QrFitResult {
         matches!(&self.result, reyin::qr::FitResult::Fits { .. })
     }
 
-    /// `fits-only-at-l` or `too-large` when it does not fit.
+    /// `too-large` when it does not fit (a fit at level L is a fit, #75).
     #[napi(getter)]
     pub fn reason(&self) -> Option<&'static str> {
         match &self.result {
             reyin::qr::FitResult::Fits { .. } => None,
-            reyin::qr::FitResult::FitsOnlyAtL { .. } => Some("fits-only-at-l"),
-            reyin::qr::FitResult::TooLarge { .. } => Some("too-large"),
+            // The core no longer returns `FitsOnlyAtL`; it stays a refusal so the typed
+            // reason keeps one value until the core drops the variant.
+            reyin::qr::FitResult::FitsOnlyAtL { .. } | reyin::qr::FitResult::TooLarge { .. } => {
+                Some("too-large")
+            }
         }
     }
 
@@ -1360,7 +1369,8 @@ fn parse_payload(value: serde_json::Value) -> Result<reyin::qr::Payload> {
 }
 
 /// Fit a QR payload to an area. Throws `E_INVALID_DOCUMENT` for an invalid
-/// payload and `E_DOCUMENT_TOO_LARGE` when it cannot be encoded at ECC M.
+/// payload and `E_UNSUPPORTED_OPTION` for an invalid request; a payload that does
+/// not fit is a result with `reason: 'too-large'`, not an error.
 #[napi]
 pub fn qr_fit(payload: serde_json::Value, request: serde_json::Value) -> Result<QrFitResult> {
     let payload = parse_payload(payload)?;

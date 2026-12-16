@@ -134,7 +134,7 @@ button.ghost:hover:not(:disabled) { border-color:var(--border-control); color:va
 .result-actions .primary { min-height:var(--control-h-primary); }
 
 /* Standalone printer setup: a native dialog outside the zoomed app shell. */
-dialog.setup-screen { position:fixed; inset:0; margin:0; padding:var(--space-5); width:100vw; max-width:none; height:100dvh; max-height:none; border:0; background:var(--surface-page); color:var(--text-primary); overflow:auto; }
+dialog.setup-screen { position:fixed; inset:0; margin:0; padding:calc(var(--space-5) + env(safe-area-inset-top)) calc(var(--space-5) + env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) calc(var(--space-5) + env(safe-area-inset-left)); width:100vw; max-width:none; height:100dvh; max-height:none; border:0; background:var(--surface-page); color:var(--text-primary); overflow:auto; }
 .setup-screen[open] { display:flex; flex-direction:column; }
 .setup-screen::backdrop { background:var(--scrim); }
 .setup-body { display:flex; flex-direction:column; gap:var(--space-4); width:100%; max-width:920px; margin:0 auto; }
@@ -162,12 +162,17 @@ dialog.setup-screen { position:fixed; inset:0; margin:0; padding:var(--space-5);
 }
 
 button.link { display:inline; min-height:0; padding:0; border:0; background:none; color:var(--action-primary); text-decoration:underline; font:inherit; cursor:pointer; }
+/* The right padding keeps the last ruler number (it starts at the label's right edge) inside the scroll box, which would otherwise clip it and make the ruler look shorter than the label. */
 .real-scroll { max-width:100%; overflow-x:auto; padding-bottom:var(--space-2); }
+/* 1 px on the top and left lets the label's outline show; the scroll box would clip it. */
+.real-scroll { padding-top:1px; padding-left:1px; }
+.real-scroll:has(.real-ruler) { padding-right:var(--space-5); }
 .real-size { display:flex; flex-direction:column; }
-.real-label { position:relative; box-sizing:border-box; background:var(--canvas-surface); border:1px solid var(--border-control);  }
+/* The outline is drawn outside the box, so the image keeps the label's true size (a border would take 1 px a side and shrink the picture by about 1 %). */
+.real-label { position:relative; box-sizing:border-box; background:var(--canvas-surface); box-shadow:0 0 0 1px var(--border-control); }
 .real-img { display:block; width:100%; height:100%; }
 .real-guard { position:absolute; border:1px dashed var(--status-warning); pointer-events:none; }
-.real-ruler { display:block; overflow:visible; }
+.real-ruler { display:block; overflow:visible; box-shadow:inset 0 1px 0 var(--text-secondary); }
 .real-ruler line { stroke:var(--text-secondary); stroke-width:1; }
 .real-ruler text { fill:var(--text-secondary); font:400 var(--text-meta) var(--font-ui); }
 .real-caption { margin:var(--space-1) 0 0; }
@@ -189,14 +194,17 @@ button.link { display:inline; min-height:0; padding:0; border:0; background:none
   .print-one { grid-template-columns:minmax(0,1fr); grid-template-rows:auto; grid-template-areas:"preview" "side" "bottom"; overflow:visible; flex:none; }
   .print-one-preview { border-right:0; border-bottom:1px solid var(--border-subtle); padding:var(--space-4); overflow:visible; }
   .print-one-side { padding:var(--space-4); overflow:visible; }
-  .print-one-bottom { position:sticky; bottom:0; z-index:6; padding:var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); }
+  .print-one-bottom { position:sticky; bottom:0; z-index:6; padding:var(--space-3) var(--space-4); }
   .printer-actions { margin-left:0; width:100%; }
 }
 :root:is([data-layout="narrow"],[data-layout="compact"]) .print-one { grid-template-columns:minmax(0,1fr); grid-template-rows:auto; grid-template-areas:"preview" "side" "bottom"; overflow:visible; flex:none; }
 :root:is([data-layout="narrow"],[data-layout="compact"]) .print-one-preview { border-right:0; border-bottom:1px solid var(--border-subtle); padding:var(--space-4); overflow:visible; }
 :root:is([data-layout="narrow"],[data-layout="compact"]) .print-one-side { padding:var(--space-4); overflow:visible; }
-:root:is([data-layout="narrow"],[data-layout="compact"]) .print-one-bottom { position:sticky; bottom:0; z-index:6; padding:var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .print-one-bottom { position:sticky; bottom:0; z-index:6; padding:var(--space-3) var(--space-4); }
 :root:is([data-layout="narrow"],[data-layout="compact"]) .print-go { min-height:var(--touch-min); }
+/* The queue controls sit side by side, so the pinned bar takes fewer rows of a short screen. */
+:root:is([data-layout="narrow"],[data-layout="compact"]) .print-foot-left { flex-direction:row; flex-wrap:wrap; align-items:center; column-gap:var(--space-3); flex:1 1 auto; }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .print-one-foot { align-items:center; }
 :root:is([data-layout="narrow"],[data-layout="compact"]) .printer-select,
 :root:is([data-layout="narrow"],[data-layout="compact"]) .print-settings-button,
 :root:is([data-layout="narrow"],[data-layout="compact"]) .print-pop-actions button { min-height:var(--touch-min); }

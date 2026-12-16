@@ -5,6 +5,7 @@ reyin_dart.dll
 reyin_ffi.dll
 android/src/main/jniLibs/
 ios/reyin_dart.framework/
+ios/reyin_dart.xcframework/
 ios/reyin_ffi.framework/
 macos/reyin_dart.framework/
 example/build/

@@ -35,6 +35,11 @@ fn main() -> ExitCode {
             }
         };
     }
+    // Hidden child mode: the macOS Bluetooth preflight (see `reyin::bluetooth_check`).
+    #[cfg(target_os = "macos")]
+    if let Some(code) = reyin::bluetooth_check::answer_child(&raw) {
+        return ExitCode::from(code);
+    }
     // `--json` is a global flag, but a clap parse error happens before the
     // matches exist, so look for it in the raw arguments to keep usage errors
     // machine-readable too.
@@ -49,16 +54,13 @@ fn main() -> ExitCode {
                 }
                 _ => {
                     if json {
-                        println!(
-                            "{}",
-                            serde_json::json!({
-                                "error": {
-                                    "code": 1,
-                                    "kind": "CLI",
-                                    "message": error.to_string().trim(),
-                                }
-                            })
-                        );
+                        reyin_cli::print_json(&serde_json::json!({
+                            "error": {
+                                "code": 1,
+                                "kind": "CLI",
+                                "message": error.to_string().trim(),
+                            }
+                        }));
                     } else {
                         let _ = error.print();
                     }
@@ -78,16 +80,13 @@ fn main() -> ExitCode {
         Err(error) => {
             // Even a runtime failure keeps the --json error contract.
             if matches.get_flag("json") {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "error": {
-                            "code": 10,
-                            "kind": "EInternal",
-                            "message": format!("runtime: {error}"),
-                        }
-                    })
-                );
+                reyin_cli::print_json(&serde_json::json!({
+                    "error": {
+                        "code": 10,
+                        "kind": "EInternal",
+                        "message": format!("runtime: {error}"),
+                    }
+                }));
             } else {
                 eprintln!("reyin: runtime: {error}");
             }

@@ -8,30 +8,31 @@ let frame;
 const margin = 8;
 const gap = 12;
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
+// The rulers stick over the workspace: the popover belongs in the area they leave
+// free, so it flips below the element when there is no room above.
+function freeArea() {
+    const edge = (selector, side) => {
+        const ruler = workspace.querySelector(selector);
+        return ruler ? ruler.getBoundingClientRect()[side] : null;
+    };
+    return freeAreaOf(workspace.getBoundingClientRect(), edge('.canvas-ruler-h', 'bottom'), edge('.canvas-ruler-v', 'right'));
+}
 function place() {
     if (!toolbar.isConnected) return;
     if (!workspace.offsetWidth) { setTimeout(schedule, 200); return; }
-    const host = workspace.getBoundingClientRect();
+    const host = freeArea();
     const selected = element.getBoundingClientRect();
-    const uiScale = host.width / workspace.offsetWidth;
+    const uiScale = workspace.getBoundingClientRect().width / workspace.offsetWidth;
     const inverseZoom = clamp(Number(toolbar.dataset.inverseZoom) || 1, 0.1, 100);
     const scale = uiScale / inverseZoom;
     toolbar.style.transform = `scale(${inverseZoom})`;
     toolbar.style.maxWidth = `${clamp((host.width - 2 * margin) / uiScale, 72, 290)}px`;
     const { width, height } = toolbar.getBoundingClientRect();
-    const left = clamp(selected.left, host.left + margin, host.right - width - margin);
-    const top = clamp(selected.top, host.top + margin, host.bottom - height - margin);
-    const candidates = [
-        { x: left, y: selected.bottom + gap },
-        { x: selected.right + gap, y: top },
-        { x: selected.left - width - gap, y: top },
-        { x: left, y: selected.top - height - 2 * gap },
-    ];
-    const fits = ({ x, y }) => x >= host.left && x + width <= host.right
-        && y >= host.top && y + height <= host.bottom;
+    const spots = spotsAround(selected, host, width, height, gap, margin,
+        ['below', 'right', 'left', 'above'], 2 * gap);
     // When the element fills the workspace, let its scrolling area extend below
     // the element so the controls are still reachable without covering it.
-    const position = candidates.find(fits) ?? candidates[0];
+    const position = pickSpot(spots, host, width, height, 0);
     toolbar.style.left = `${(position.x - selected.left) / scale - element.clientLeft}px`;
     toolbar.style.top = `${(position.y - selected.top) / scale - element.clientTop}px`;
     toolbar.style.visibility = 'visible';

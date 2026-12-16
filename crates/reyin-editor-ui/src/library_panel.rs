@@ -65,6 +65,10 @@ pub(crate) fn QuickTemplates(
         .map(|(topic, _)| *topic)
         .find(|topic| topic.label() == selected_value);
     let choices = presets::with_topic(&choices, selected_topic);
+    // Test sheets (QR density, alignment) are not everyday templates: they get their own heading.
+    let (calibration, choices): (Vec<&Preset>, Vec<&Preset>) = choices
+        .into_iter()
+        .partition(|preset| crate::library::display::is_calibration(preset));
     let pending = confirm().and_then(|id| catalog.iter().find(|p| p.id == id).cloned());
     let on_use = EventHandler::new(move |_| {
         crate::shell::close_overlay();
@@ -89,6 +93,18 @@ pub(crate) fn QuickTemplates(
                     let preset = preset.clone();
                     move |_| apply_or_confirm(editor, selected, &preset, Some(on_use), note, confirm)
                 },
+            }
+        }
+        if !calibration.is_empty() {
+            h3 { "Calibration" }
+            for preset in calibration {
+                QuickTemplateButton {
+                    key: "{preset.id}", preset: preset.clone(),
+                    on_use: {
+                        let preset = preset.clone();
+                        move |_| apply_or_confirm(editor, selected, &preset, Some(on_use), note, confirm)
+                    },
+                }
             }
         }
         h3 { "Start blank" }
@@ -151,6 +167,17 @@ pub(crate) fn focus_after_render(id: &str) {
     ));
 }
 
+/// Focus script for a control that appears after a double-click on the canvas: the
+/// canvas takes the focus back a moment after it, so the script keeps focusing the
+/// control until it has held the focus for three checks, and gives up after 40 tries
+/// (the same bounded wait as the focus after the welcome).
+const FOCUS_WHEN_PRESENT: &str = "let tries = 0, held = 0; const focusIt = () => { const e = document.getElementById('{id}'); if (e) { if (document.activeElement === e) { held++; } else { held = 0; e.focus(); } } if (held < 3 && ++tries < 40) { setTimeout(focusIt, 25); } }; setTimeout(focusIt, 50);";
+
+/// Put keyboard focus on a control that is about to appear, waiting for it (bounded).
+pub(crate) fn focus_when_present(id: &str) {
+    control_script(FOCUS_WHEN_PRESENT.replace("{id}", id));
+}
+
 pub(crate) fn watch_dock_handle(panel: crate::panel_dock::Panel) -> document::Eval {
     let id = panel.id();
     control_script(format!(
@@ -159,12 +186,31 @@ pub(crate) fn watch_dock_handle(panel: crate::panel_dock::Panel) -> document::Ev
     ))
 }
 
+/// Drag the separator `handle_id` to resize the panel `panel_id` (see `panel_resize.js`).
+pub(crate) fn watch_panel_resize(
+    handle_id: &str,
+    panel_id: &str,
+    css_var: &str,
+    sign: i32,
+) -> document::Eval {
+    control_script(format!(
+        "const handleId = '{handle_id}', panelId = '{panel_id}', cssVar = '{css_var}', sign = {sign};\n{}",
+        include_str!("panel_resize.js")
+    ))
+}
+
 fn control_script(script: String) -> document::Eval {
     document::eval(&script)
 }
 
+/// Focus the "Replace the current label" bar and bring it into view: it sits below the cards,
+/// so with many cards a press on "Use" would otherwise seem to do nothing. Waits (bounded) for
+/// the bar to be drawn.
 fn focus_confirm() {
-    focus_after_render("recent-confirm-save");
+    control_script(
+        "let tries = 0; const show = () => { const e = document.getElementById('recent-confirm-save'); if (e) { e.focus(); e.scrollIntoView({ block: 'center' }); } else if (++tries < 40) { setTimeout(show, 25); } }; setTimeout(show, 0);"
+            .to_string(),
+    );
 }
 
 /// Save the current label first, then apply the preset (never losing unsaved work).
@@ -746,6 +792,30 @@ mod tests {
         reset_dom.rebuild_to_vec();
     }
 
+    /// RL4a-03: test sheets sit under their own heading, never among the quick templates.
+    #[test]
+    fn quick_templates_keep_test_sheets_under_their_own_heading() {
+        fn app() -> Element {
+            let editor = use_signal(|| Editor::new(crate::test_label_document(40_000, 30_000)));
+            let selected = use_signal(|| None::<usize>);
+            rsx! { QuickTemplates { editor, selected, on_templates: |_| {} } }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        let quick = html.find("Quick templates").expect("heading");
+        let calibration = html.find("Calibration").expect("calibration heading");
+        let blank = html.find("Start blank").expect("blank heading");
+        assert!(quick < calibration && calibration < blank, "{html}");
+        let everyday = &html[quick..calibration];
+        assert!(!everyday.contains("Alignment test") && !everyday.contains("QR test"));
+        let sheets = &html[calibration..blank];
+        assert!(
+            sheets.contains("Alignment test") && sheets.contains("QR test"),
+            "{sheets}"
+        );
+    }
+
     #[test]
     fn the_presets_surface_mounts() {
         fn clear() -> Element {
@@ -909,5 +979,19 @@ mod tests {
         }
         let mut dom = VirtualDom::new(app);
         assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+
+    /// The focus script waits for the control, bounded, and does not trust one focus call.
+    #[test]
+    fn focus_when_present_waits_a_bounded_time_for_a_steady_focus() {
+        assert!(FOCUS_WHEN_PRESENT.contains("++tries < 40"));
+        assert!(FOCUS_WHEN_PRESENT.contains("held < 3"));
+        assert!(FOCUS_WHEN_PRESENT.contains("e.focus()"));
+        assert!(!FOCUS_WHEN_PRESENT.contains("setInterval"));
     }
 }

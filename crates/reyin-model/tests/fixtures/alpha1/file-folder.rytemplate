@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "file-folder",
+  "media": {
+    "size": {
+      "width": 30000,
+      "length": 90000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "title",
+      "kind": {
+        "type": "text",
+        "maxLen": 60
+      },
+      "label": "Title",
+      "required": true
+    },
+    {
+      "key": "category",
+      "kind": {
+        "type": "text",
+        "maxLen": 30
+      },
+      "label": "Category",
+      "required": false
+    },
+    {
+      "key": "year",
+      "kind": {
+        "type": "number"
+      },
+      "label": "Year",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "title-line",
+      "frame": {
+        "x": 2540,
+        "y": 2540,
+        "w": 25000,
+        "h": 30000
+      },
+      "text": "{{title}}",
+      "sizePt": 12,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "wrap"
+    },
+    {
+      "type": "text",
+      "id": "category-line",
+      "frame": {
+        "x": 2540,
+        "y": 34000,
+        "w": 25000,
+        "h": 8000
+      },
+      "printIf": "category",
+      "text": "{{default category \"—\"}}",
+      "sizePt": 9,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "text",
+      "id": "year-line",
+      "frame": {
+        "x": 2540,
+        "y": 43000,
+        "w": 25000,
+        "h": 8000
+      },
+      "printIf": "year",
+      "text": "{{#if year}}{{number year \"0\"}}{{/if}}",
+      "sizePt": 9,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

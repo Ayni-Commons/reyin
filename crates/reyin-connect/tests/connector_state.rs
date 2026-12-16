@@ -70,7 +70,7 @@ fn welcome(
         seq_base: 0,
         issued_at: now,
     };
-    let signature = welcome.sign(signing);
+    let signature = welcome.sign(signing).unwrap();
     (welcome, signature)
 }
 
@@ -135,7 +135,7 @@ async fn a_reloaded_connector_rejects_a_replayed_offer() {
         body,
         signature: [0u8; 64],
     };
-    envelope.signature = envelope.signature(&signing);
+    envelope.signature = envelope.signature(&signing).unwrap();
     connector.accept_offer(&envelope, now).await.unwrap();
 
     // The state directory is exclusively locked while a connector is open.
@@ -150,7 +150,7 @@ async fn a_reloaded_connector_rejects_a_replayed_offer() {
         .sign(&canonical("reyin connect crl v1", fresh.crl.value()).unwrap())
         .to_bytes();
     fresh.crl_signature = fresh_sig;
-    let fresh_sig = fresh.sign(&signing);
+    let fresh_sig = fresh.sign(&signing).unwrap();
     reloaded
         .apply_welcome(&fresh, &fresh_sig, &[1u8; 32], now)
         .await

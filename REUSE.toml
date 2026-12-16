@@ -102,12 +102,13 @@ SPDX-FileCopyrightText = "2026 Fernando Sanjar Mazzilli"
 SPDX-License-Identifier = "MIT OR Apache-2.0"
 
 # Notices of third-party components: the compilation is project text; each quoted licence text
-# belongs to its authors.
+# belongs to its authors. The file ships the CDLA-Permissive-2.0 text that covers the bundled WebPKI roots
+# data (the recorded licence exception for the crate `webpki-roots`).
 [[annotations]]
 path = ["THIRD_PARTY_NOTICES"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Fernando Sanjar Mazzilli; quoted licence texts: their respective authors"
-SPDX-License-Identifier = "MIT OR Apache-2.0"
+SPDX-License-Identifier = "(MIT OR Apache-2.0) AND CDLA-Permissive-2.0"
 
 # Patched third-party crates, vendored byte for byte with their patches. Each keeps its own licence.
 [[annotations]]

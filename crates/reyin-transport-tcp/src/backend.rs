@@ -3,6 +3,7 @@
 use std::io;
 
 use async_trait::async_trait;
+use reyin_channel::destination::{LOOPBACK_PRINTER_PORTS, LocalKind, classify_local};
 use reyin_model::transport::{PermissionKind, TransportError};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -42,7 +43,10 @@ pub(crate) trait Connector: Send + Sync {
 }
 
 /// The production connector: tokio TCP with `TCP_NODELAY` and a 30 s keepalive.
-pub(crate) struct TokioConnector;
+pub(crate) struct TokioConnector {
+    /// Test seam: allow loopback on any port (tests listen on ephemeral ports).
+    pub(crate) any_loopback_port: bool,
+}
 
 #[async_trait]
 impl Connector for TokioConnector {
@@ -59,6 +63,10 @@ impl Connector for TokioConnector {
                     tracing::debug!(host, port, %error, "DNS resolution failed");
                     TransportError::Gone
                 })?;
+            // Check the addresses actually connected to, not the text the user
+            // saved: a hand-edited record, a sync or an import skips the entry-time
+            // check, and a name can resolve to anything.
+            let addrs = local_only(addrs.collect(), self.any_loopback_port)?;
             let mut last_error = None;
             for addr in addrs {
                 match TcpStream::connect(addr).await {
@@ -80,6 +88,37 @@ impl Connector for TokioConnector {
         tracing::debug!(host, port, "TCP transport connected");
         Ok(Box::new(TokioBackend::new(stream)))
     }
+}
+
+/// Keeps the local addresses (private, link-local, and loopback on a printer port)
+/// of a resolved name. A name may answer with local and global addresses together
+/// (a printer with SLAAC), so global ones are skipped, never connected to; when
+/// none is left the connection is refused. This differs on purpose from the mobile
+/// `mobile_net::first_local`, which refuses the whole name when any answer is
+/// global: that path serves an HTTP print server whose name is not trusted, while
+/// here the skipped answers are never connected to, so a mixed name is safe and a
+/// real printer with a global IPv6 address still works. The refusal is an
+/// invalid-input error: retrying the same name cannot make it local.
+fn local_only(
+    addrs: Vec<std::net::SocketAddr>,
+    any_loopback_port: bool,
+) -> Result<Vec<std::net::SocketAddr>, TransportError> {
+    let local: Vec<_> = addrs
+        .into_iter()
+        .filter(|addr| match classify_local(addr.ip()) {
+            Some(LocalKind::Loopback) => {
+                any_loopback_port || LOOPBACK_PRINTER_PORTS.contains(&addr.port())
+            }
+            kind => kind.is_some(),
+        })
+        .collect();
+    if local.is_empty() {
+        return Err(TransportError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the printer address is not on a local network",
+        )));
+    }
+    Ok(local)
 }
 
 /// Longest the peer may accept no bytes at all before a write is a stall. This is a
@@ -241,6 +280,53 @@ mod tests {
     }
 
     #[test]
+    fn only_local_addresses_are_kept() {
+        let addr = |text: &str| text.parse::<std::net::SocketAddr>().unwrap();
+        let mixed = vec![
+            addr("[2001:db8::1]:9100"),
+            addr("192.168.1.5:9100"),
+            addr("8.8.8.8:9100"),
+            addr("[fe80::1]:9100"),
+        ];
+        assert_eq!(
+            local_only(mixed, false).unwrap(),
+            vec![addr("192.168.1.5:9100"), addr("[fe80::1]:9100")]
+        );
+        for text in [
+            "8.8.8.8:9100",
+            "[2606:4700::1111]:9100",
+            "169.254.169.254:80",
+        ] {
+            let error = local_only(vec![addr(text)], false).unwrap_err();
+            assert!(
+                matches!(&error, TransportError::Io(e) if e.kind() == io::ErrorKind::InvalidInput),
+                "{text}: {error:?}"
+            );
+        }
+        assert!(local_only(Vec::new(), false).is_err());
+        // Loopback is only a printer on a printer port, never another local service.
+        assert!(local_only(vec![addr("127.0.0.1:9100")], false).is_ok());
+        assert!(local_only(vec![addr("[::1]:631")], false).is_ok());
+        assert!(local_only(vec![addr("127.0.0.1:6379")], false).is_err());
+        assert!(local_only(vec![addr("[::1]:22")], false).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_public_literal_is_refused_before_any_connection() {
+        let error = TokioConnector {
+            any_loopback_port: false,
+        }
+        .connect("8.8.8.8", 9100)
+        .await
+        .err()
+        .unwrap();
+        assert!(
+            matches!(&error, TransportError::Io(e) if e.kind() == io::ErrorKind::InvalidInput),
+            "{error:?}"
+        );
+    }
+
+    #[test]
     fn permission_denied_maps_to_local_network_permission() {
         assert!(matches!(
             map_io(io::Error::from(io::ErrorKind::PermissionDenied)),
@@ -276,9 +362,11 @@ mod tests {
         // `.invalid` is reserved (RFC 2606) and never resolves; std reports the
         // getaddrinfo failure as Uncategorized, which the connector must turn
         // into `Gone` (reconnectable), not a permanent `Io` error.
-        let result = TokioConnector
-            .connect("no-such-host.reyin-core.invalid", 9100)
-            .await;
+        let result = TokioConnector {
+            any_loopback_port: false,
+        }
+        .connect("no-such-host.reyin-core.invalid", 9100)
+        .await;
         assert!(matches!(result, Err(TransportError::Gone)));
     }
 

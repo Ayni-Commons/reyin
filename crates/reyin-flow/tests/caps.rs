@@ -910,6 +910,23 @@ fn a_definite_refusal_gives_the_reservation_back() {
 }
 
 #[test]
+fn a_host_without_batches_fails_the_run_with_the_setting_named() {
+    let r = rig();
+    r.fake_print.fail_next(PrintError::Disabled);
+    r.put(&webhook_flow(json!([print_step("p")])));
+    let info = r.deliver_and_run(event(1, 1, "id:1"));
+    assert_eq!(info.state, RunState::Failed);
+    let failure = info.failure.unwrap();
+    assert_eq!(failure.code, FailureCode::PrintDisabled);
+    assert!(failure.code.message().contains("[batch] enabled = true"));
+    assert_eq!(
+        info.steps[0].attempts.len(),
+        1,
+        "a permanent refusal is not retried"
+    );
+}
+
+#[test]
 fn an_unknown_outcome_keeps_the_reservation() {
     // `Unavailable` at start may have been after the batch was made: the labels stay
     // counted, and a retry with the same key does not count them twice.

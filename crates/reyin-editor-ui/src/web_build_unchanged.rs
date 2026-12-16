@@ -42,11 +42,14 @@ fn render() -> String {
 
 #[test]
 fn menus_and_welcome_golden() {
-    // The shortcut hints differ in the desktop build; this golden is the web build's.
+    // The shortcut hints differ in the desktop build, and the mobile app (iOS and Android) uses
+    // phone words on the Welcome cards (`welcome::the_mobile_app_uses_phone_words`); this golden
+    // is the web build's.
     if cfg!(any(
         feature = "desktop",
         feature = "wasm-public",
-        feature = "native-api"
+        feature = "native-api",
+        kind_mobile
     )) {
         return;
     }

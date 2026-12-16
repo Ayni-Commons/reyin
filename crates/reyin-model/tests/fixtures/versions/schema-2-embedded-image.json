@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 2,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "Embedded image",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 30000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "variables": [
+    {
+      "key": "name",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Name",
+      "required": false,
+      "default": "world"
+    }
+  ],
+  "elements": [
+    {
+      "type": "image",
+      "id": "logo",
+      "frame": {
+        "x": 2540,
+        "y": 14000,
+        "w": 20000,
+        "h": 10000
+      },
+      "source": "sha256:eaa4a94ea300e0d2c775968cbe42f0b5b51ceafdeb73d64e9efddf6d4e880865"
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "sample"
+    ],
+    "template": true,
+    "images": {
+      "sha256:eaa4a94ea300e0d2c775968cbe42f0b5b51ceafdeb73d64e9efddf6d4e880865": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="
+    }
+  }
+}

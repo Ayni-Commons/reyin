@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "id": "01J8PK2R0V0A1B2C3D4E5FGH6J",
+  "name": "asset-tag",
+  "media": {
+    "size": {
+      "width": 50000,
+      "length": 25000
+    },
+    "kind": "die-cut",
+    "dpi": "use-printer"
+  },
+  "margins": {
+    "top": 2000,
+    "right": 2000,
+    "bottom": 2000,
+    "left": 2000
+  },
+  "variables": [
+    {
+      "key": "asset_id",
+      "kind": {
+        "type": "text",
+        "maxLen": 11
+      },
+      "label": "Asset id (at most 11 characters fit the barcode)",
+      "required": true
+    },
+    {
+      "key": "owner",
+      "kind": {
+        "type": "text",
+        "maxLen": 40
+      },
+      "label": "Owner",
+      "required": false
+    }
+  ],
+  "elements": [
+    {
+      "type": "barcode",
+      "id": "asset-barcode",
+      "frame": {
+        "x": 2000,
+        "y": 2000,
+        "w": 45500,
+        "h": 6000
+      },
+      "symbology": "code128",
+      "data": "{{asset_id}}",
+      "moduleUm": 254,
+      "heightUm": 6000,
+      "humanReadable": "none"
+    },
+    {
+      "type": "qr",
+      "id": "asset-qr",
+      "frame": {
+        "x": 33200,
+        "y": 8200,
+        "w": 14800,
+        "h": 14800
+      },
+      "payload": {
+        "format": "text",
+        "text": "{{asset_id}}"
+      },
+      "minModuleUm": 400
+    },
+    {
+      "type": "text",
+      "id": "owner-line",
+      "frame": {
+        "x": 2000,
+        "y": 9000,
+        "w": 29000,
+        "h": 6000
+      },
+      "text": "{{default owner \"Unassigned\"}}",
+      "sizePt": 8,
+      "weight": 400,
+      "align": "left",
+      "valign": "top",
+      "fit": "none"
+    },
+    {
+      "type": "counter",
+      "id": "seq-no",
+      "frame": {
+        "x": 2000,
+        "y": 16000,
+        "w": 29000,
+        "h": 5000
+      },
+      "name": "serials",
+      "start": 1,
+      "step": 1,
+      "pad": 6,
+      "prefix": "SEQ-",
+      "style": {
+        "sizePt": 9,
+        "weight": 600,
+        "align": "left"
+      }
+    }
+  ],
+  "meta": {
+    "created": "2024-01-01T00:00:00Z",
+    "modified": "2024-01-01T00:00:00Z",
+    "tags": [
+      "builtin"
+    ],
+    "template": true
+  }
+}

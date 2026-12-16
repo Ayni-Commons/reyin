@@ -43,10 +43,12 @@ pub(crate) fn transport_of(choice: &str) -> PrintTransport {
     }
     #[cfg(not(feature = "desktop"))]
     {
-        if crate::raster_job::profile_of_choice(choice).is_some() {
-            PrintTransport::WebUsb
-        } else {
+        if crate::raster_job::profile_of_choice(choice).is_none() {
             PrintTransport::WebServer
+        } else if crate::raster_job::ble_id_of_choice(choice).is_some() {
+            PrintTransport::WebBluetooth
+        } else {
+            PrintTransport::WebUsb
         }
     }
 }
@@ -58,14 +60,16 @@ pub(crate) fn is_server(choice: &str) -> bool {
 
 // ---- Desktop: real printers + the simulator -------------------------------------------------
 
-/// Send one rendered label to `target`.
+/// Send one rendered label to `target`. `calibrate`: the printer offers "Calibrate for this
+/// roll" for the label's stock, which the stop advice then names.
 #[cfg(feature = "desktop")]
 pub(crate) async fn send(
     target: String,
-    png: Vec<u8>,
+    png: std::sync::Arc<[u8]>,
     w: i32,
     l: i32,
     adjust: Adjust,
+    calibrate: bool,
 ) -> Result<SendResult, String> {
     // Every copy of every job comes through here: wait until no printer search
     // is using the transports, then own them until this copy returns.
@@ -88,7 +92,7 @@ pub(crate) async fn send(
             })
         } else {
             let outcome = crate::real_print::print(&target, &png, w, l, adjust)?;
-            Ok(crate::print::status::from_outcome(&outcome))
+            Ok(crate::print::status::from_outcome(&outcome, calibrate))
         }
     })
     .await
@@ -101,12 +105,23 @@ pub(crate) async fn send(
 #[cfg(not(feature = "desktop"))]
 pub(crate) async fn send(
     target: String,
-    png: Vec<u8>,
+    png: std::sync::Arc<[u8]>,
     w: i32,
     l: i32,
     adjust: Adjust,
     usb: Option<&crate::web_print::UsbSelection>,
 ) -> Result<SendResult, String> {
+    #[cfg(kind_mobile)]
+    if let (Some(profile), Some(id)) = (
+        crate::raster_job::profile_of_choice(&target),
+        crate::raster_job::ble_id_of_choice(&target),
+    ) {
+        let detail = crate::mobile_ble::print(id, profile, &png, w, l, adjust).await?;
+        return Ok(SendResult {
+            origin: SendOrigin::Printer,
+            outcome: SendOutcome::Sent { detail },
+        });
+    }
     if let Some(profile) = crate::raster_job::profile_of_choice(&target) {
         let detail = crate::web_print::print_usb(usb, profile, &png, w, l, adjust).await?;
         return Ok(SendResult {
@@ -161,5 +176,19 @@ mod tests {
     fn a_server_target_has_a_server_origin() {
         assert_eq!(origin_of("http://127.0.0.1:8632"), SendOrigin::Server);
         assert!(is_server("http://127.0.0.1:8632"));
+    }
+
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn a_bluetooth_choice_has_its_own_transport() {
+        assert_eq!(transport_of("usb|generic-tspl-203"), PrintTransport::WebUsb);
+        assert_eq!(
+            transport_of("ble|generic-tspl-203|A1B2"),
+            PrintTransport::WebBluetooth
+        );
+        assert_eq!(
+            transport_of("http://127.0.0.1:8632"),
+            PrintTransport::WebServer
+        );
     }
 }

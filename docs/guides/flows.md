@@ -1,9 +1,128 @@
-# Flows: first-run guide
+# Flows: what they are and how to turn one on
 
-A flow is a small JSON file (`.reyinflow.json`, at most 32 KiB) that says what starts it,
-and which labels to print or requests to make. This guide covers what a person needs to know
-before turning one on. The engine is the `reyin-flow` crate; its API documentation
-describes the format in detail.
+## What a flow is
+
+A flow is a rule you write down once: **when this happens, print that label.** It is a small
+JSON file (`.reyinflow.json`, at most 32 KiB) that names
+
+* what starts it: a shop telling Reyin an order was paid, a timer, or you (a *manual* flow),
+* the labels to print, from a template and a printer you already set up,
+* limits: how many labels one run, and one day, may print.
+
+You do not need a flow to print a label. Use the [editor](editor.md) for one label and the
+[batch guide](batch.md) for a spreadsheet. A flow is for printing *without you pressing the
+button*, and that is why Reyin makes you read and approve each one before it can run.
+Flows run inside the background service `reyind` ([daemon guide](daemon.md)), not in the
+`reyin` command, and the commands that manage them (`reyin flow ...`) talk to that service.
+
+## One example, start to finish
+
+This flow prints one shipping label for a name and an order number you hand it. It starts from
+a command (a *manual* trigger), so you can try it without a shop. Save it as
+`label-on-request.reyinflow.json`:
+
+    {
+      "format": "reyin-flow", "format_version": 1,
+      "id": "label-on-request", "name": "Print a shipping label on request", "revision": 1,
+      "requires": {
+        "printers":  [{"alias": "label-printer"}],
+        "templates": [{"alias": "shipping-label"}]
+      },
+      "trigger": {"kind": "manual"},
+      "limits": {"max_prints_per_run": 1, "max_prints_per_day": 20, "run_timeout_secs": 120},
+      "steps": [{
+        "id": "label", "name": "Print the label", "kind": "print_label",
+        "params": {
+          "template": "shipping-label", "printer": "label-printer", "copies": 1,
+          "data": {
+            "sender": "Example Shop",
+            "recipient": "{{ trigger.payload.name }}",
+            "order_no": "{{ trigger.payload.order }}"
+          }
+        },
+        "timeout_ms": 30000, "on_error": "stop"
+      }]
+    }
+
+The flow names a printer and a template only by **alias**. You say what each alias means in
+the daemon's configuration file, so a flow file you downloaded cannot choose your printer
+or read your files. In `reyind.toml` (for the simulator the printer id was
+`usb-printer-reyind-sim`; use `reyin daemon printers` to list yours):
+
+    [automation]
+    enabled = true
+    # auto_start_flows = ["label-on-request"]   # see "Held labels" below
+
+    [automation.printers]
+    label-printer = "usb-printer-reyind-sim"
+
+    [automation.templates]
+    shipping-label = "builtin:shipping-100x150"
+
+    [batch]
+    enabled = true
+
+Both `[automation] enabled` and `[batch] enabled` are needed for a flow that prints: without
+the batch service every print step fails at once, and `flow status RUN` says so on a `failure`
+line: "batch printing is off: set [batch] enabled = true in the daemon configuration". Start the daemon (see the [daemon guide](daemon.md#running-it-yourself)), then,
+in another terminal, with the same `--data-dir`:
+
+    reyin --data-dir DIR flow validate label-on-request.reyinflow.json
+    reyin --data-dir DIR flow import label-on-request.reyinflow.json \
+          --bind printer:label-printer=label-printer --bind template:shipping-label=shipping-label
+    reyin --data-dir DIR flow approve label-on-request \
+          --bind printer:label-printer=label-printer --bind template:shipping-label=shipping-label
+    reyin --data-dir DIR flow enable label-on-request
+    reyin --data-dir DIR flow run label-on-request --dry --payload request.json
+    reyin --data-dir DIR flow run label-on-request --live --payload request.json
+    reyin --data-dir DIR flow status RUN
+
+with `request.json` holding `{"name": "Ada Example", "order": "#1001"}`.
+
+What each step does:
+
+* `validate` checks the file against the daemon and says whether every alias is bound. It
+  changes nothing.
+* `import` **holds** the flow. Nothing is stored and nothing can run.
+* `approve` shows the whole document with your bindings, and asks you to type the flow id
+  (`label-on-request`) at a terminal. It refuses without a terminal. Only then is the flow
+  stored, still disabled.
+* `enable` is a separate step. `flow run` is a **dry run** unless you add `--live`.
+* `status RUN` shows each step and the batch it made, for example
+  `batch  bat_01m9e091a7rpxs8qkrs68jmkx4  completed`.
+
+### Held labels (pending batches)
+
+A flow that prints does not send the label straight away: it makes a **batch**. Unless the flow
+is listed in `auto_start_flows`, that batch waits as *pending* until a person releases it. With
+`auto_start_flows = ["label-on-request"]` the batch starts at once, as in the run above (state
+`completed`). Without it, the run succeeds and its batch stays `pending`. Releasing a held
+batch with `reyin batch release ID` needs the daemon to be stopped (the batch commands run in
+the `reyin` process and refuse a data directory in use). That path was not run on a real printer
+here.
+
+Add a flow to `auto_start_flows` only after you have read its approval summary: the list is
+exactly the flows that print with nobody pressing anything.
+
+### What the shop version looks like
+
+`crates/reyin-flow/flows/examples/` has two flows (Shopify and WooCommerce) that start from a
+paid order. They use **invented** data and claim no conformance with any shop platform. They
+are written for built-in templates: bind the Shopify flow's `shipping-label` to
+`builtin:shipping-100x150` (variables `sender`, `recipient`, `order_no`) and the WooCommerce
+flow's `item-label` to `builtin:product-price` (`product`, `price`, `sku`). The shipping
+`recipient` is a multiline variable, but a flow cannot write a line break: the file format
+refuses control characters and a placeholder default knows only the escapes `\"` and `\\`.
+So the example joins name, street and postcode with commas on one line; a value that comes
+from an order may carry its own line breaks. The WooCommerce `price` arrives as text, as the shop API
+sends it (`"9.90"`): a `number` variable reads a text value that is a plain dot decimal (`"9.90"`,
+`"10"`, `"-1.5"`; the rule `reyin print --data` uses, no grouping, no spaces) and refuses any
+other text with the variable named, because `"9,90"` and `"1,234.50"` need a locale a flow cannot
+give. A plain number is an optional `+` or `-`, digits with no leading zero, an optional `.` and digits, and an optional exponent (`1e3`); spaces, `.5`, `9.`, `09.90` and `NaN` are refused. A JSON number works too. An empty string counts as no value, as everywhere in templates: an optional number variable then takes its default, a required one is refused with its name. The template's `sku` holds at most 10 characters. With a template of
+your own, the data names have to match its variables, or `flow validate` lists each mismatch
+(`unknown_template_variable`); a test checks both examples against the built-in templates. A shop flow also needs a
+connection in the configuration, with its signing secret kept in a file or an environment
+variable, never in the flow.
 
 ## Read this first
 

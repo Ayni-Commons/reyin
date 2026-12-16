@@ -42,6 +42,19 @@ mod tests {
         assert!(flap, "the vermilion flap is missing from the icon");
     }
 
+    /// S8: the window icon (Linux and Windows) has a dark edge on its light tile, not the
+    /// faint hairline: the left edge of the tile, halfway down, is the mid grey `#8E9488`.
+    #[test]
+    fn the_light_tile_has_a_dark_edge_in_the_window_icon() {
+        let side = ICON_SIDE as usize;
+        let at = (side / 2 * side + 1) * 4;
+        let [r, g, b, a] = [0, 1, 2, 3].map(|i| ICON_RGBA[at + i]);
+        assert_eq!(a, 255);
+        for (got, want) in [(r, 0x8E), (g, 0x94), (b, 0x88)] {
+            assert!(got.abs_diff(want) < 12, "edge pixel {r:#x} {g:#x} {b:#x}");
+        }
+    }
+
     #[cfg(feature = "desktop")]
     #[test]
     fn the_window_icon_builds() {

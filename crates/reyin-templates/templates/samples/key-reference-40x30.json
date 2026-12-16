@@ -1,0 +1,6 @@
+{
+  "key_name": "Key name",
+  "key_type": "Type of key",
+  "stored_in": "Where it is kept",
+  "fingerprint": "Fingerprint or key ID"
+}

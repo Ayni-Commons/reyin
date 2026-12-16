@@ -42,6 +42,9 @@ pub(crate) fn printer_display_stored(choice: &str) -> String {
 }
 
 fn display(choice: &str, fetched_name: bool) -> String {
+    // The desktop has no print server field, so it never reads the fetched name.
+    #[cfg(feature = "desktop")]
+    let _ = fetched_name;
     if choice.is_empty() {
         return "Not chosen".to_string();
     }
@@ -162,20 +165,35 @@ pub(crate) fn PrinterPicker(
         scanning.set(true);
         let want_bt = bluetooth();
         note.set(if want_bt {
-            "Looking for printers (USB, network, Bluetooth)…".into()
+            crate::print::bluetooth_look::LOOKING.into()
         } else {
             "Looking for printers (USB, network)…".into()
         });
         // Counted here, on the UI thread, before the search is handed over.
         let running = crate::print::wire::SearchInFlight::start();
         spawn(async move {
-            let found = tokio::task::spawn_blocking(move || {
+            // Printers are listed as they appear: USB and network first, then Bluetooth
+            // printers round by round (a slow one can take seconds to be heard).
+            let (progress, mut lists) = tokio::sync::mpsc::unbounded_channel();
+            let search = tokio::task::spawn_blocking(move || {
                 let _running = running;
-                discover(want_bt)
-            })
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|r| r);
+                // One check, one answer: the search and the note use the same one.
+                crate::real_print::discover_progressively(want_bt, |list| {
+                    let _ = progress.send(list);
+                })
+            });
+            while let Some(list) = lists.recv().await {
+                if scan_token() != token || paused() || printing() {
+                    break;
+                }
+                printers.set(crate::printer_picker::with_saved_rows(
+                    list.clone(),
+                    crate::printer_picker::saved_rows(),
+                ));
+                discovered.set(list);
+            }
+            let (found, bluetooth_note) =
+                search.await.unwrap_or_else(|e| (Err(e.to_string()), None));
             // H3: a newer search owns the flags; otherwise Stop/print mid-scan
             // releases the scanning state without publishing stale results.
             if scan_token() != token {
@@ -188,7 +206,7 @@ pub(crate) fn PrinterPicker(
             scanning.set(false);
             match found {
                 Ok(list) => {
-                    note.set(if list.is_empty() {
+                    let mut text = if list.is_empty() {
                         format!(
                             "No printer found. Check it is on and connected (USB cable, or the same network), then Search again. Last search: {}.",
                             crate::print::status::clock_now()
@@ -198,9 +216,16 @@ pub(crate) fn PrinterPicker(
                         if ready {
                             format!("Found {}.", list.len())
                         } else {
-                            format!("Found {}. No printer is ready; set one up from its row.", list.len())
+                            format!(
+                                "Found {}. No printer is ready; set one up from its row.",
+                                list.len()
+                            )
                         }
-                    });
+                    };
+                    if let Some(reason) = bluetooth_note {
+                        text.push_str(&format!(" Bluetooth was skipped: {reason}."));
+                    }
+                    note.set(text);
                     // Publish the rows before the automatic choice, so a choice
                     // effect does not mistake a fresh row for a stale one.
                     printers.set(crate::printer_picker::with_saved_rows(
@@ -337,6 +362,14 @@ pub(crate) fn PrinterPicker(
             on_setup_device,
             on_choice,
             initial_setup,
+            // A printer typed in by hand is known to be there: it counts as seen, so the Print
+            // screen does not say "Not found" about an address the person just entered.
+            on_added: Some(EventHandler::new(move |entry: PrinterEntry| {
+                crate::printer_picker::push_new_device(&mut discovered.write(), entry);
+                if let Some(found) = on_found {
+                    found.call(discovered.peek().clone());
+                }
+            })),
         }
     }
 }
@@ -484,6 +517,7 @@ pub(crate) fn PrinterPicker(
                 if let Some((name, selection, target, selected)) = shown {
                     BrowserUsbRow {
                         name,
+                        detail: "USB · Connected",
                         selected,
                         disabled: printing,
                         on_select: move |()| {
@@ -498,9 +532,10 @@ pub(crate) fn PrinterPicker(
             if !note.read().is_empty() {
                 p { class: "hint", "{note}" }
             }
+            {bluetooth_section(choice, printing, on_choice)}
             details { class: "printer-advanced", "data-testid": "print-server-toggle",
                 summary { "Advanced: print through a server" }
-                p { class: "hint", "Optional. A print server (reyin-server, started with --allow-origin for this page) sends labels from this page to a printer on another computer. Today it only drives the built-in test printer." }
+                p { class: "hint", "{SERVER_NOTE}" }
                 label { class: "hint", r#for: "{server_id}", "Print server address" }
                 ServerAddressInput {
                     id: server_id.clone(),
@@ -524,17 +559,33 @@ pub(crate) fn PrinterPicker(
                     },
                 }
                 if invalid_server {
-                    p { id: "{server_error_id}", class: "notice warn", "Enter a print server address such as {crate::web_print::DEFAULT_SERVER}." }
+                    p { id: "{server_error_id}", class: "notice warn", "Enter a print server address such as {crate::web_print::server_example()}." }
                 }
             }
         }
     }
 }
 
+/// The phone app's Bluetooth action; nothing in the browser build.
+#[cfg(kind_mobile)]
+fn bluetooth_section(
+    choice: Signal<String>,
+    printing: bool,
+    on_choice: Option<EventHandler<String>>,
+) -> Element {
+    rsx! { crate::mobile_ble::BluetoothPrinters { choice, printing, on_choice } }
+}
+
+#[cfg(all(not(feature = "desktop"), not(kind_mobile)))]
+fn bluetooth_section(_: Signal<String>, _: bool, _: Option<EventHandler<String>>) -> Element {
+    rsx! {}
+}
+
 #[cfg(not(feature = "desktop"))]
 #[component]
-fn BrowserUsbRow(
+pub(crate) fn BrowserUsbRow(
     name: String,
+    detail: String,
     selected: bool,
     disabled: bool,
     on_select: EventHandler<()>,
@@ -550,7 +601,7 @@ fn BrowserUsbRow(
                 }
                 span { class: "printer-copy",
                     b { "{name}" }
-                    small { "USB · Connected" }
+                    small { "{detail}" }
                 }
             }
         }
@@ -584,7 +635,7 @@ fn ServerAddressInput(
             id: "{id}",
             "data-testid": "print-server",
             r#type: "text",
-            placeholder: crate::web_print::DEFAULT_SERVER,
+            placeholder: crate::web_print::server_example(),
             value: "{value}",
             disabled,
             autocapitalize: "none",
@@ -597,6 +648,16 @@ fn ServerAddressInput(
         }
     }
 }
+
+/// What the print server is, in the words of this build. The web page needs the server to allow
+/// its origin; the mobile app (iOS and Android) talks to the server directly, so it has no page
+/// origin to name.
+#[cfg(not(feature = "desktop"))]
+pub(crate) const SERVER_NOTE: &str = if cfg!(kind_mobile) {
+    "Optional. A print server (reyin-server on a computer on your network) sends labels from this device to a printer there. Today it only drives the built-in test printer."
+} else {
+    "Optional. A print server (reyin-server, started with --allow-origin for this page) sends labels from this page to a printer on another computer. Today it only drives the built-in test printer."
+};
 
 #[cfg(test)]
 mod tests {
@@ -674,6 +735,7 @@ mod tests {
         fn row() -> Element {
             rsx! { BrowserUsbRow {
                 name: "Test USB printer".to_string(),
+                detail: "USB · Connected".to_string(),
                 selected: true,
                 disabled: true,
                 on_select: |()| {},

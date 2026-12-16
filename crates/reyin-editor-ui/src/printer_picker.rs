@@ -304,6 +304,32 @@ impl SetupSession {
     }
 }
 
+/// Adds a row unless one already names the same device; whether it was added.
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
+pub(crate) fn push_new_device(rows: &mut Vec<PrinterEntry>, entry: PrinterEntry) -> bool {
+    let new = !rows.iter().any(|row| row.device == entry.device);
+    if new {
+        rows.push(entry);
+    }
+    new
+}
+
+/// The hand setup of a network printer: desktop only (the browser reaches printers through the
+/// browser's own dialog or a print server, and says so on the Print screen).
+#[cfg(feature = "desktop")]
+fn hand_setup(
+    id_prefix: &str,
+    disabled: bool,
+    on_add: impl FnMut(PrinterEntry) + 'static,
+) -> Element {
+    rsx! { crate::network_printer::NetworkPrinterForm { id_prefix: id_prefix.to_string(), disabled, on_add: EventHandler::new(on_add) } }
+}
+
+#[cfg(not(feature = "desktop"))]
+fn hand_setup(_: &str, _: bool, _: impl FnMut(PrinterEntry) + 'static) -> Element {
+    rsx! {}
+}
+
 /// Picker controls with injected observations and search action; no transport I/O.
 ///
 /// `on_stop` cancels an in-flight search and pauses the automatic hot-plug poll.
@@ -327,6 +353,8 @@ pub fn PrinterPickerView(
     #[props(default)] on_setup_device: Option<EventHandler<PrinterEntry>>,
     #[props(default)] on_choice: Option<EventHandler<String>>,
     #[props(default)] initial_setup: Option<PrinterEntry>,
+    // Told when a printer was typed in by hand (the Print screen counts it as seen).
+    #[props(default)] on_added: Option<EventHandler<PrinterEntry>>,
 ) -> Element {
     let mut setup = use_signal(|| None::<SetupSession>);
     let mut seeded = use_signal(|| false);
@@ -475,6 +503,16 @@ pub fn PrinterPickerView(
                     },
                 }
             }
+            {hand_setup(&id_prefix, scanning() || printing, move |entry: PrinterEntry| {
+                // The row joins the list first, so the model step can replace it.
+                push_new_device(&mut entries.write(), entry.clone());
+                if let Some(added) = on_added { added.call(entry.clone()); }
+                if let Some(open) = on_setup_device {
+                    open.call(entry);
+                } else {
+                    setup.set(Some(SetupSession::new(entry, choice())));
+                }
+            })}
             div { class: "printer-picker-foot",
                 label { class: "hint",
                     input { r#type: "checkbox", disabled: scanning() || printing, checked: bluetooth(), onchange: move |e| bluetooth.set(e.checked()) }
@@ -772,6 +810,44 @@ mod tests {
         let mut other = row;
         other.device.address = "fake-address-b".into();
         assert!(!choice_is_listed(&[other], &saved));
+    }
+
+    #[test]
+    fn a_device_already_listed_is_not_added_twice() {
+        let mut rows = vec![bluetooth_entry()];
+        assert!(!push_new_device(&mut rows, bluetooth_entry()));
+        let mut other = bluetooth_entry();
+        other.device.address = "fake-address-b".into();
+        assert!(push_new_device(&mut rows, other));
+        assert_eq!(rows.len(), 2);
+    }
+
+    /// The desktop picker has the hand setup of a network printer; the browser build has none.
+    #[test]
+    fn the_picker_offers_a_network_printer_by_hand_on_the_desktop_only() {
+        fn app() -> Element {
+            let choice = use_signal(String::new);
+            let entries = use_signal(Vec::new);
+            let bluetooth = use_signal(|| false);
+            let scanning = use_signal(|| false);
+            let note = use_signal(String::new);
+            rsx! {
+                PrinterPickerView { choice, entries, bluetooth, scanning, printing: false, note, on_search: move |_| {} }
+            }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert_eq!(
+            html.contains("Set it up by hand"),
+            cfg!(feature = "desktop"),
+            "{html}"
+        );
+        assert_eq!(
+            html.contains("id=\"printer-hand-address\"") && html.contains("value=\"9100\""),
+            cfg!(feature = "desktop"),
+            "{html}"
+        );
     }
 
     /// The picker offers the way to the list of printers in Settings.

@@ -1,6 +1,6 @@
 PODS:
   - Flutter (1.0.0)
-  - reyin (0.1.0):
+  - reyin (0.1.0-alpha.3):
     - Flutter
 
 DEPENDENCIES:
@@ -15,7 +15,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
-  reyin: d31c17170416f79275221eebe6dd445a08bef535
+  reyin: be28a840de389576e595f7ca604072f84ec5ad2d
 
 PODFILE CHECKSUM: 3ba3a73b1b12adcf321a227a745625fe0888cc82
 

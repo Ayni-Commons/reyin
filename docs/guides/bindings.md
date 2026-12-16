@@ -1,5 +1,7 @@
 # Bindings guide
 
+Per-language entry guides: [C](binding-c.md), [Node.js](binding-node.md), [Python](binding-python.md), [Dart and Flutter](binding-dart.md) and [the mobile toolkit](binding-mobile.md). This page is the overview.
+
 Three language bindings expose the same Reyin engine API on top of the Rust core:
 Node.js (`npm` package), Python (`PyPI` wheel) and Dart/Flutter (`pub` package).
 Each is built from this repository and none is published to a package registry yet;
@@ -33,9 +35,10 @@ await manager.close();           // printer/job handles then reject with E_CLOSE
 
 The full documented API also covers events (bounded, lagging events skipped),
 cancellation, `capabilities`/`status`, `applySettings`/`setMedia`, `renderPreview`,
-`qr.fit`/`qr.toSvg` and the Document input variants. PDF is compiled in: macOS/iOS
-use the CoreGraphics backend, Linux/Windows need the PDFium bundle or
-`REYIN_PDFIUM_PATH` (release packaging). **Python, Node and Dart still
+`qr.fit`/`qr.toSvg` and the Document input variants. PDF is compiled in but **PDF input is off by default** (the renderer has no sandbox): a PDF job
+is refused with `E_UNSUPPORTED_FORMAT` until the manager option is set (Python `pdf_input=True`,
+Node `pdfInput: true`, Dart `ReyinConfig(pdfInput: true)`, C ABI `"pdf_input": true`). With it on,
+macOS/iOS Node uses the CoreGraphics backend and the other bindings hayro. **Python, Node and Dart
 render PDFs in-process**; their language bindings have no worker option yet. For
 untrusted PDFs use the daemon or the worker-enabled CLI/C ABI. Binding worker
 support is tracked as the follow-up package `embedders-bindings`. TypeScript declarations and `tsd`
@@ -110,4 +113,6 @@ published on pub.dev.
   `E_*` code.
 - Event streams are bounded and live-only; lagged events are skipped, and job
   streams end with a terminal event.
-- See each binding's README and type declarations for the full API surface and limits.
+- See each binding's README and type declarations for the full API surface and limits, and
+  [binding parity](binding-parity.md) for which operation each binding offers and the shared
+  error codes.

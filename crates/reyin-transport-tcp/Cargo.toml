@@ -11,12 +11,15 @@ repository.workspace = true
 [features]
 default = []
 discovery = ["dep:mdns-sd"]
+# Only for this crate's own loopback tests: allows loopback on any port.
+test-any-loopback-port = []
 
 [dependencies]
 async-trait = "0.1"
 futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 mdns-sd = { version = "0.13", optional = true }
+reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.3" }
 reyin-model.workspace = true
 socket2 = "0.6"
 tokio = { version = "1", default-features = false, features = [
@@ -29,6 +32,7 @@ tokio = { version = "1", default-features = false, features = [
 tracing = "0.1"
 
 [dev-dependencies]
+reyin-transport-tcp = { path = ".", features = ["test-any-loopback-port"] }
 tokio = { version = "1", default-features = false, features = [
     "io-util",
     "macros",

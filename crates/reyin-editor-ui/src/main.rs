@@ -4,6 +4,13 @@
 use reyin_editor_ui::App;
 
 fn main() {
+    // Hidden child mode: the macOS Bluetooth preflight (see `reyin::bluetooth_check`).
+    #[cfg(all(feature = "desktop", target_os = "macos"))]
+    if let Some(code) =
+        reyin::bluetooth_check::answer_child(&std::env::args_os().collect::<Vec<_>>())
+    {
+        std::process::exit(i32::from(code));
+    }
     // Debug builds log every template resolve at DEBUG level; keep the terminal readable.
     dioxus::logger::init(dioxus::logger::tracing::Level::INFO).ok();
     #[cfg(feature = "desktop")]
@@ -11,7 +18,7 @@ fn main() {
         use dioxus::desktop::{Config, WindowBuilder, tao::dpi::LogicalSize};
         // The window is resized to the screen once it is up (see `view_scale`).
         let window = WindowBuilder::new()
-            .with_title("Reyin")
+            .with_title("reyin")
             .with_inner_size(LogicalSize::new(1440.0, 900.0))
             .with_min_inner_size(LogicalSize::new(1000.0, 640.0));
         // The batch and automation screens: the real adapters (local batch engine, control client)
@@ -42,8 +49,9 @@ fn main() {
 }
 
 /// The iOS app: the native host is installed before the window, the page runs under the same
-/// content security policy as the desktop, and any navigation the framework does not handle
-/// itself is refused.
+/// content security policy as the desktop (plus the typing echo guard of the mobile builds, iOS
+/// and Android, `page::mobile_head`), and
+/// any navigation the framework does not handle itself is refused.
 #[cfg(kind_mobile)]
 fn launch_mobile() {
     #[cfg(target_os = "ios")]
@@ -51,6 +59,10 @@ fn launch_mobile() {
         let vtable = reyin_mobile_host::swift_vtable();
         let host = reyin_mobile_host::BridgeHost::new(vtable)
             .expect("the Swift host speaks a bridge version this build knows");
+        // Installing it does not touch Bluetooth: the permission question waits for the person.
+        reyin_editor_ui::mobile_native::install_ble(std::sync::Arc::new(
+            reyin_mobile_host::BridgeBle::new(&host),
+        ));
         if let Err(problem) = reyin_editor_ui::mobile_native::start(std::sync::Arc::new(host)) {
             // Without its folders the app cannot keep anything; say so on stderr and go on, so
             // the person can still design a label (saving then reports the problem).
@@ -60,7 +72,8 @@ fn launch_mobile() {
     dioxus::LaunchBuilder::mobile()
         .with_cfg(
             dioxus::mobile::Config::new()
-                .with_custom_head(reyin_editor_ui::page::csp_meta())
+                .with_custom_index(reyin_editor_ui::page::mobile_index())
+                .with_custom_head(reyin_editor_ui::page::mobile_head())
                 .with_navigation_handler(|_| false),
         )
         .launch(App);
