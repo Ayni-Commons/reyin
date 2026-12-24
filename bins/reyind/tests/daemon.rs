@@ -487,7 +487,7 @@ fn hayro_worker_renders_an_ordinary_page() {
 
 /// A 70-byte-class "dash bomb": a dash period of one hundred-thousandth of a
 /// point makes the interpreter emit billions of segments. Run in-process, hayro
-/// used 8.7 GB for this input (review 2026-11-09). The worker must refuse it
+/// used 8.7 GB for this input. The worker must refuse it
 /// well before that, and the parent must stay healthy. Windows has no limits
 /// yet, so the test does not run there.
 #[cfg(any(target_os = "linux", target_os = "macos"))]

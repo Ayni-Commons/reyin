@@ -241,9 +241,22 @@ mod tests {
             stall_timeout: std::time::Duration::from_millis(200),
         };
         let started = std::time::Instant::now();
-        // Far more than any socket buffer holds.
-        let data = vec![0u8; 64 * 1024 * 1024];
-        let error = backend.write_all(&data).await.unwrap_err();
+        // Written in several calls: Windows accepts one whole send into its buffers however large
+        // it is, so only a later send waits; on Unix the first one already does. The cap is far
+        // above what the system buffers of either side hold, even with automatic tuning; the
+        // message names how much was accepted, should a platform ever take it all.
+        let chunk = vec![0u8; 1024 * 1024];
+        let mut accepted_mib = 0;
+        let mut error = None;
+        while error.is_none() && accepted_mib < 512 {
+            match backend.write_all(&chunk).await {
+                Ok(()) => accepted_mib += 1,
+                Err(e) => error = Some(e),
+            }
+        }
+        let error = error.unwrap_or_else(|| {
+            panic!("a peer that never reads took {accepted_mib} MiB without a stall")
+        });
         assert!(matches!(error, TransportError::Timeout), "{error:?}");
         assert!(started.elapsed() < std::time::Duration::from_secs(30));
     }

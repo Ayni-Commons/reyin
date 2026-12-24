@@ -318,9 +318,38 @@ fn run_actions_follow_the_phase() {
         v.actions(),
         vec![PackRunAction::Resume, PackRunAction::Cancel]
     );
-    // After an interruption a label may have printed: only stopping is offered.
+    // After an interruption a label may have printed: going on is offered, and says so.
     v.phase = PackRunPhase::Interrupted;
+    assert_eq!(
+        v.actions(),
+        vec![PackRunAction::Resume, PackRunAction::Cancel]
+    );
+    assert!(v.phase.sentence().contains("some may come out twice"));
+    // A label that cannot be sent again is never promised.
+    v.phase = PackRunPhase::PausedInDoubt;
+    assert_eq!(
+        v.actions(),
+        vec![PackRunAction::Resume, PackRunAction::Cancel]
+    );
+    assert!(v.phase.sentence().contains("does not send it again"));
+    v.phase = PackRunPhase::TooLate;
     assert_eq!(v.actions(), vec![PackRunAction::Cancel]);
+    assert!(!v.phase.ended() && v.phase.in_doubt());
+    // A part waited more than 24 hours with no label in doubt: what can still go out is offered,
+    // and nothing claims that a label may have printed.
+    v.phase = PackRunPhase::PartExpired;
+    assert_eq!(
+        v.actions(),
+        vec![PackRunAction::Resume, PackRunAction::Cancel]
+    );
+    v.phase = PackRunPhase::Expired;
+    assert_eq!(v.actions(), vec![PackRunAction::Cancel]);
+    for phase in [PackRunPhase::PartExpired, PackRunPhase::Expired] {
+        let sentence = phase.sentence();
+        assert!(!phase.ended() && !phase.in_doubt(), "{phase:?}");
+        assert!(sentence.contains("24 hours"), "{sentence}");
+        assert!(!sentence.contains("may or may not"), "{sentence}");
+    }
     v.phase = PackRunPhase::DoneWithFailures;
     assert_eq!(v.actions(), vec![PackRunAction::RetryFailed]);
     v.phase = PackRunPhase::Done;

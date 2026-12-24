@@ -14,18 +14,21 @@
 //! * **Fixed sentences.** An error becomes an [`ApiError`] with the sentence of its kind and
 //!   at most a short code; no daemon text reaches the screens, and the text of an answer goes
 //!   through `display_text` (via [`ApiInfo::from_parts`]).
-//! * **Where the daemon lives.** [`data_dir`] copies the daemon's rule: `REYIN_DATA_DIR`, else
-//!   the platform default of `bins/reyind/src/config.rs` (`default_data_dir`, and the
-//!   `REYIN_DATA_DIR` override in `load_with_env`). It does not read the daemon's configuration
-//!   file, so a data directory set there is not found; set `REYIN_DATA_DIR` for both. The test
-//!   `data_dir_matches_the_daemon_rule` compares the three platform strings with the daemon's
-//!   source so the two cannot drift. Windows has no named-pipe transport yet: it reports
-//!   "not on this platform".
+//! * **Where the engine and the daemon live.** [`data_dir`] asks the rule every program shares
+//!   (`reyin-paths`, as the service): `REYIN_DATA_DIR`, else the service's default. It does
+//!   not read the daemon's configuration file, so a data directory set there is not found; set
+//!   `REYIN_DATA_DIR` for both. The editor holds no copy of the platform folders; the test
+//!   `the_editor_holds_no_copy_of_the_rule` keeps it so, and `root_tests` keeps the daemon's
+//!   own text from drifting until the daemon calls the rule too. The engine's folder and the
+//!   daemon's endpoint are two answers: Windows has an engine folder (the local application-data
+//!   folder, or none when Windows gives no such folder) but no named-pipe transport yet, so
+//!   [`daemon_data_dir`] is `None` there and the control calls report "not on this platform".
 
 use async_trait::async_trait;
 use reyin_editor_core::screens::{ApiError, ApiErrorKind, ApiInfo, AutomationApi};
 use reyin_model::ErrorCode;
-use std::path::{Path, PathBuf};
+use reyin_paths as paths;
+use std::path::PathBuf;
 
 mod answers;
 mod batch;
@@ -42,81 +45,26 @@ use crate::host::confirm::ConfirmPort;
 use crate::host::pick::{FilePicker, PickedFiles};
 use std::rc::Rc;
 
-/// The directory of the macOS default, below the home directory.
-const MACOS_DEFAULT: &str = "Library/Application Support/Reyin";
-/// The Windows default is `%ProgramData%\Reyin`, with this fallback for the base.
-const WINDOWS_BASE_FALLBACK: &str = "C:/ProgramData";
-/// The directory name of the Windows default.
-const WINDOWS_DIR: &str = "Reyin";
-/// The default on every other Unix.
-const UNIX_DEFAULT: &str = "/var/lib/reyin";
-
-/// The operating systems the default depends on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Platform {
-    /// macOS.
-    MacOs,
-    /// Windows.
-    Windows,
-    /// Linux and the other Unixes.
-    Other,
-}
-
-impl Platform {
-    /// The platform this program runs on.
-    #[must_use]
-    pub const fn current() -> Self {
-        if cfg!(target_os = "macos") {
-            Self::MacOs
-        } else if cfg!(windows) {
-            Self::Windows
-        } else {
-            Self::Other
-        }
-    }
-}
-
-/// The platform default data directory, as the daemon computes it.
-#[must_use]
-pub fn default_data_dir(
-    platform: Platform,
-    home: Option<&Path>,
-    program_data: Option<&Path>,
-) -> PathBuf {
-    match platform {
-        Platform::MacOs => home.unwrap_or_else(|| Path::new(".")).join(MACOS_DEFAULT),
-        Platform::Windows => program_data
-            .map_or_else(|| PathBuf::from(WINDOWS_BASE_FALLBACK), Path::to_path_buf)
-            .join(WINDOWS_DIR),
-        Platform::Other => PathBuf::from(UNIX_DEFAULT),
-    }
-}
-
-/// The data directory to look for the daemon in, or `None` where there is no way to reach it
-/// (Windows). `REYIN_DATA_DIR` wins when it is set to something.
+/// The data directory of the engine: `REYIN_DATA_DIR` when it is set to something, else the
+/// service's default of the shared rule. `None` only when Windows gives no local
+/// application-data folder: the engine is then unavailable and no other folder is tried.
 #[must_use]
 pub fn data_dir() -> Option<PathBuf> {
-    data_dir_from(
-        Platform::current(),
-        std::env::var_os("REYIN_DATA_DIR"),
-        std::env::var_os("HOME").map(PathBuf::from).as_deref(),
-    )
+    data_dir_from(std::env::var_os(paths::DATA_DIR_ENV))
 }
 
-/// [`data_dir`] with its inputs given, so tests need no process-wide environment changes.
+/// [`data_dir`] with the variable given, so tests need no process-wide environment changes.
 #[must_use]
-pub fn data_dir_from(
-    platform: Platform,
-    override_dir: Option<std::ffi::OsString>,
-    home: Option<&Path>,
-) -> Option<PathBuf> {
-    if platform == Platform::Windows {
-        return None;
-    }
-    match override_dir.filter(|d| !d.is_empty()) {
-        Some(dir) => Some(PathBuf::from(dir)),
-        None => Some(default_data_dir(platform, home, None)),
-    }
+pub fn data_dir_from(variable: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    paths::resolve(None, variable, paths::Program::Service).ok()
+}
+
+/// The data directory to look for the daemon in, or `None` where there is no way to reach it.
+/// Windows has an engine folder but no named-pipe transport yet, so there it is `None` and
+/// the control calls report "not on this platform"; elsewhere it is the engine's folder.
+#[must_use]
+pub fn daemon_data_dir() -> Option<PathBuf> {
+    if cfg!(windows) { None } else { data_dir() }
 }
 
 /// How far a call got when it failed (the two stages mean different things for the screens).
@@ -297,13 +245,13 @@ impl ControlAutomationApi {
     /// An adapter for this machine. The service-user mode is explicit: when
     /// `REYIN_CONTROL_DIR` is set (to anything, even a value the facade will refuse) it is the
     /// only place tried and the data directory is never used; when it is not set the default
-    /// mode applies with the data directory of [`data_dir`], and no service directory is looked
+    /// mode applies with the data directory of [`daemon_data_dir`], and no service directory is looked
     /// for. There is no fall back in either direction.
     #[must_use]
     pub fn from_environment(port: Rc<dyn ConfirmPort>) -> Self {
         Self::from_settings(
             std::env::var_os(reyin::control::CONTROL_DIR_ENV).as_deref(),
-            data_dir(),
+            daemon_data_dir(),
             port,
         )
     }
@@ -381,5 +329,7 @@ mod hub_tests;
 mod import_tests;
 #[cfg(test)]
 mod inbound_tests;
+#[cfg(test)]
+mod root_tests;
 #[cfg(test)]
 mod tests;

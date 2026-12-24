@@ -26,11 +26,11 @@ tokio = { version = "1", optional = true, default-features = false, features = [
 # The queue's event stream (`PrintQueueContract::events`): a broadcast receiver as a stream.
 tokio-stream = { version = "0.1", optional = true, default-features = false, features = ["sync"] }
 async-trait = { version = "0.1", optional = true }
-reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.3", optional = true, default-features = false, features = ["templates"] }
-reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.3", default-features = false, features = ["pack"] }
-reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.3" }
+reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.4", optional = true, default-features = false, features = ["templates"] }
+reyin-data = { path = "../reyin-data", version = "0.1.0-alpha.4", default-features = false, features = ["pack"] }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.4" }
 reyin-model = { workspace = true }
-reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.3", default-features = false }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.4", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -67,5 +67,7 @@ reyin-alloc-probe = { workspace = true }
 sha1 = "0.10"
 md-5 = "0.11"
 tokio = { version = "1", default-features = false, features = ["macros", "rt-multi-thread", "time", "test-util"] }
+# The queue tests age a paused job past core's 24-hour keep by editing its expiry in the journal.
+rusqlite = { version = "0.41", features = ["bundled"] }
 # Test builds get the proof constructors and the `Allow` policy; product builds never do.
 reyin-batch = { path = ".", features = ["test-util", "core"] }

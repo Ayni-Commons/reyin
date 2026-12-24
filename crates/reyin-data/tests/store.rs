@@ -667,9 +667,19 @@ mod fs_store {
         let sc = Scratch::new("names");
         let s = sc.store();
         s.save(&preset("ok")).unwrap();
-        let evil = format!("\u{1b}]0;pwn\u{7}\u{202e}evil{}", "x".repeat(200));
+        // Windows refuses control characters in a file name and turns `nul` into the null
+        // device, so there such names cannot reach the list; the rest of the evil name can.
+        let controls = if cfg!(windows) {
+            "]0;pwn"
+        } else {
+            "\u{1b}]0;pwn\u{7}"
+        };
+        let evil = format!("{controls}\u{202e}evil{}", "x".repeat(200));
         fs::write(file(&sc.dir(), &evil), b"{}").unwrap();
-        fs::write(file(&sc.dir(), "nul"), preset("nul").to_bytes()).unwrap();
+        let reserved = !cfg!(windows);
+        if reserved {
+            fs::write(file(&sc.dir(), "nul"), preset("nul").to_bytes()).unwrap();
+        }
         let list = s.list().unwrap();
         for e in &list {
             assert!(
@@ -681,7 +691,8 @@ mod fs_store {
         }
         let bad = list.iter().filter(|e| e.error.is_some()).count();
         assert_eq!(
-            bad, 2,
+            bad,
+            1 + usize::from(reserved),
             "the evil name and the reserved name are reported, not loaded"
         );
         assert!(list.iter().any(|e| e.id == "ok" && e.error.is_none()));

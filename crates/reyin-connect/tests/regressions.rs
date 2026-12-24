@@ -1,7 +1,7 @@
 //! Regression tests for the connector.
 //!
-//! Every test here fails on the reviewed head unless the finding is fixed; the
-//! test is kept as the regression for the fix.
+//! Every test here reproduces a defect that was fixed; it is kept as the
+//! regression test for the fix.
 
 #![allow(clippy::unwrap_used)]
 

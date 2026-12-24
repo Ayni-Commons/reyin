@@ -126,6 +126,7 @@ fn group_pause_sentences_are_fixed_and_unknown_is_generic() {
             size: hostile.clone(),
         },
         GroupStateView::NeedsKey { item_number: 4 },
+        GroupStateView::HeldByItem { item_number: 5 },
         GroupStateView::Other,
     ];
     assert_eq!(GroupStateView::Running.sentence(), None);
@@ -151,6 +152,14 @@ fn group_pause_sentences_are_fixed_and_unknown_is_generic() {
     // continued from here.
     assert!(!GroupStateView::NeedsKey { item_number: 1 }.can_continue());
     assert!(!GroupStateView::Other.can_continue());
+    // Continue would not move an item that cannot be resumed; the sentence names what does.
+    let held = GroupStateView::HeldByItem { item_number: 5 };
+    assert!(!held.can_continue());
+    assert!(
+        held.sentence()
+            .expect("says why")
+            .ends_with("Remove item 5 to free the printer.")
+    );
     assert!(GroupStateView::AfterFailure.can_continue());
 }
 
@@ -388,6 +397,14 @@ fn secret_item_says_memory_only_and_removable_only() {
     assert!(MEMORY_ONLY_SENTENCE.contains("cannot be resumed after a restart"));
     item.state = ItemStateView::NotResumable;
     assert_eq!(item.note(), Some(REMOVE_ONLY_SENTENCE));
+    item.kept_by_clear = true;
+    assert_eq!(item.note(), Some(MAY_RECOVER_SENTENCE));
+    // The waiting part of a batch says why Clear leaves it, and nothing once it prints.
+    let mut part = view_of(&FakeQueueApi::new()).items.remove(0);
+    part.kept_by_clear = true;
+    assert_eq!(part.note(), Some(BATCH_PART_SENTENCE));
+    part.state = ItemStateView::Printing;
+    assert_eq!(part.note(), None);
     assert!(!item.movable());
     assert!(item.removable());
     assert!(!item.can_open() || item.kind == QueueKindView::Pack);
@@ -450,6 +467,22 @@ fn group_pending_prints_leave_out_ended_entries() {
     items[1].shares[0].state = ItemStateView::Done;
     let group = group_of(0, "A", &items, GroupStateView::Running);
     assert_eq!(group.pending_prints(), 30);
+}
+
+/// Print all sends neither a run that stopped nor a part whose run is gone, so neither counts as
+/// waiting: with nothing else in the queue the button says so instead of asking for nothing.
+#[test]
+fn what_print_all_does_not_send_is_not_counted_as_waiting() {
+    let mut view = view_of(&FakeQueueApi::new());
+    for state in [ItemStateView::Paused, ItemStateView::NotResumable] {
+        for group in &mut view.groups {
+            for entry in &mut group.entries {
+                entry.state = state;
+                assert_eq!(entry.release_prints(true), 0, "{state:?}");
+            }
+            assert_eq!(group.pending_prints(), 0);
+        }
+    }
 }
 
 #[test]

@@ -313,7 +313,7 @@ mod discovery_paths {
     #[tokio::test]
     async fn the_shared_usb_id_without_a_label_product_string_is_not_chosen() {
         let catalog = Catalog::builtin();
-        // Owner's label printer: the product string decides it.
+        // A label printer on the shared id: the product string decides it.
         let label = unknown(DeviceIds {
             usb_vid: Some(0x0416),
             usb_pid: Some(0x5011),

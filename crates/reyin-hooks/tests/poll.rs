@@ -863,7 +863,19 @@ async fn failures_back_off_and_never_spin() {
     let p = poller(&r, shopify_source(r.server.port), base_config());
     let control = p.control();
     let run = start(p);
+    // The server has a request before the poller has counted its failure and set the next time from
+    // the clock: wait for the count before the clock moves.
+    let counted = |n| {
+        let control = control.clone();
+        async move {
+            eventually("a counted failure", || {
+                control.health().consecutive_failures >= n
+            })
+            .await;
+        }
+    };
     eventually("first failure", || r.server.count() == 1).await;
+    counted(1).await;
     settle().await;
     assert_eq!(
         r.server.count(),
@@ -873,17 +885,16 @@ async fn failures_back_off_and_never_spin() {
     assert_eq!(control.health().state, PollState::Backoff);
     r.clock.advance(Duration::from_secs(1));
     eventually("second try", || r.server.count() == 2).await;
+    counted(2).await;
+    settle().await; // the next time is set just after the count
     // The backoff doubled: 1 s is no longer enough.
     r.clock.advance(Duration::from_secs(1));
     settle().await;
     assert_eq!(r.server.count(), 2);
     r.clock.advance(Duration::from_secs(1));
     eventually("third try", || r.server.count() == 3).await;
-    let h = control.health();
-    assert_eq!(
-        (h.consecutive_failures >= 3, h.last_error),
-        (true, Some(PollErrorKind::Http))
-    );
+    counted(3).await;
+    assert_eq!(control.health().last_error, Some(PollErrorKind::Http));
     // The poller is never terminal: a long outage and then a good answer recovers.
     run.stop().await;
 }

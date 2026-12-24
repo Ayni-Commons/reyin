@@ -1,4 +1,4 @@
-//! Channel policy for Reyin (finding CH-01).
+//! Channel policy for Reyin.
 //!
 //! Every channel that reaches another process or another machine is either a
 //! local operating-system channel that checks its peer or TLS 1.3 with server

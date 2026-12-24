@@ -9,7 +9,9 @@
 //! the behaviour put back. The question itself is drawn in the file strip, next to
 //! the New label question (`file_bar`).
 
-use crate::file_bar::{self, FILE_NOTE, NEW_PENDING, SAVE_FAILED, fingerprint, is_unsaved};
+use crate::file_bar::{
+    self, FILE_NOTE, NEW_PENDING, SAVE_FAILED, SaveError, fingerprint, is_unsaved,
+};
 use dioxus::desktop::{WindowCloseBehaviour, window};
 use dioxus::prelude::*;
 use reyin_editor_core::Editor;
@@ -69,7 +71,10 @@ pub(crate) enum Next {
 
 /// Decide what an answer does. `save` writes the label (the same Save as the New
 /// label question); the window never closes after a save that did not happen.
-pub(crate) fn answer(given: Answer, save: impl FnOnce() -> Result<Option<String>, String>) -> Next {
+pub(crate) fn answer(
+    given: Answer,
+    save: impl FnOnce() -> Result<Option<String>, SaveError>,
+) -> Next {
     match given {
         Answer::Cancel => Next::Back,
         Answer::DontSave => Next::Quit,
@@ -77,7 +82,8 @@ pub(crate) fn answer(given: Answer, save: impl FnOnce() -> Result<Option<String>
             Ok(Some(_path)) => Next::Quit,
             // No file was written (only the browser build offers a download).
             Ok(None) => Next::Keep("The label was not saved. Save it before closing.".to_string()),
-            Err(why) => Next::Keep(format!("{SAVE_FAILED} ({why})")),
+            Err(SaveError::Refused(sentence)) => Next::Keep(sentence),
+            Err(SaveError::Write(why)) => Next::Keep(format!("{SAVE_FAILED} ({why})")),
         },
     }
 }
@@ -207,6 +213,8 @@ pub(crate) fn CloseQuestion(editor: Signal<Editor>) -> Element {
     if !CLOSE_PENDING() {
         return VNode::empty();
     }
+    // What Save first would leave out, said before the button.
+    let left_out = file_bar::not_kept_sentence(&editor.read());
     rsx! {
         span {
             class: "confirm",
@@ -219,7 +227,7 @@ pub(crate) fn CloseQuestion(editor: Signal<Editor>) -> Element {
                     respond(editor, Answer::Cancel);
                 }
             },
-            "Close reyin? The current label has unsaved changes."
+            "Close reyin? The current label has unsaved changes.{left_out}"
             button {
                 id: "close-confirm-save",
                 class: "primary",
@@ -284,6 +292,21 @@ mod tests {
     }
 
     #[test]
+    fn the_close_question_names_a_value_the_file_does_not_keep() {
+        fn app() -> Element {
+            let editor = use_signal(crate::file_bar::test_editor_with_logo);
+            use_hook(|| *CLOSE_PENDING.write() = true);
+            rsx! { CloseQuestion { editor } }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        let question = "Close reyin? The current label has unsaved changes. Logo will not be saved in the file.";
+        let at = html.find(question).unwrap_or_else(|| panic!("{html}"));
+        assert!(at < html.find("Save first").expect("button"), "{html}");
+    }
+
+    #[test]
     fn cancel_goes_back_and_never_saves() {
         let next = answer(Answer::Cancel, || panic!("Cancel must not save"));
         assert_eq!(next, Next::Back);
@@ -303,11 +326,22 @@ mod tests {
 
     #[test]
     fn a_failed_save_keeps_the_window_and_says_why() {
-        let next = answer(Answer::Save, || Err("disk full".to_string()));
+        let next = answer(Answer::Save, || {
+            Err(SaveError::Write("disk full".to_string()))
+        });
         match next {
             Next::Keep(note) => assert!(note.contains("disk full"), "{note}"),
             other => panic!("expected to keep asking, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_label_too_large_to_save_keeps_the_window_with_its_own_sentence() {
+        let sentence = "This label is too large to save. Remove an image or some values.";
+        let next = answer(Answer::Save, || {
+            Err(SaveError::Refused(sentence.to_string()))
+        });
+        assert_eq!(next, Next::Keep(sentence.to_string()));
     }
 
     #[test]

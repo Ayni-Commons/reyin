@@ -18,6 +18,7 @@ use reyin_model::units::Dpi;
 use crate::bitmap::Bitmap;
 use crate::error::RenderError;
 use crate::fonts::Fonts;
+use crate::layout::past_tolerance;
 
 /// How a text run fits its frame (the element `TextFit` plus `invert`).
 #[derive(Copy, Clone, Debug)]
@@ -59,6 +60,14 @@ pub(crate) struct TextMask {
     /// Glyphs the shaper had to substitute with a font's notdef glyph: the
     /// character is not covered by any bundled font and prints as a tofu box.
     pub missing_glyphs: u32,
+    /// A line starts before the mask and dots of it are never drawn, by more than
+    /// rounding (right-to-left text, mostly).
+    pub cut_at_start: bool,
+    /// `cut_at_start`, or a line ends past the mask and dots of it are lost there.
+    pub cut_at_side: bool,
+    /// `cut_at_side`, or dots lie above or below the mask: the box of
+    /// inverted or clipped text, or above the top of any box.
+    pub cut_anywhere: bool,
 }
 
 /// One styled piece of a text: a byte range and the style of its characters, as
@@ -185,6 +194,17 @@ impl Fonts {
             mask.fill_rect(0, 0, shaped_mask_w.max(1), mask_h.max(1));
         }
 
+        // How far the lines' own advance boxes reach before the text's origin and
+        // past the width it is shaped in.
+        let (mut line_before, mut line_past) = (0f32, 0f32);
+        for glyph in buffer.layout_runs().flat_map(|run| run.glyphs.iter()) {
+            line_before = line_before.max(-glyph.x);
+            line_past = line_past.max(glyph.x + glyph.w - shaped_frame_w as f32);
+        }
+        // How far the farthest dot lies outside the mask: before its start, past
+        // its end, and above or below it.
+        let (mut before, mut past_end, mut above_below) = (0i64, 0i64, 0i64);
+        let (bound_w, bound_h) = (i64::from(mask.width()), i64::from(mask.height()));
         buffer.draw(
             &mut self.system,
             &mut self.swash,
@@ -192,7 +212,16 @@ impl Fonts {
             |x, y, width, height, color| {
                 // `left` is 0 unless a slanted first letter leans before the origin.
                 let x = i64::from(x) + i64::from(left);
-                if (color.0 >> 24) < 128 || x < 0 || y < 0 {
+                if (color.0 >> 24) < 128 {
+                    return;
+                }
+                if width > 0 && height > 0 {
+                    let y = i64::from(y);
+                    before = before.max(-x);
+                    past_end = past_end.max(x + i64::from(width) - bound_w);
+                    above_below = above_below.max(-y).max(y + i64::from(height) - bound_h);
+                }
+                if x < 0 || y < 0 {
                     return;
                 }
                 let (x, y) = (x.min(i64::from(u32::MAX)) as u32, y as u32);
@@ -212,6 +241,17 @@ impl Fonts {
                 }
             },
         );
+
+        // A glyph can hang outside its own advance box (the tail of a large "j",
+        // the tip of a slanted "f"). That is how the font draws it and no size of
+        // box keeps it, so dots lost at a side count only when the line itself
+        // also lies outside there. Shaping pixels are dots of the vertical
+        // resolution on both axes.
+        let lost_at =
+            |dots: i64, line: f32| past_tolerance(dots.min(line.round() as i64), style.dpi.y);
+        let cut_at_start = lost_at(before, line_before);
+        let cut_at_side = cut_at_start || lost_at(past_end, line_past);
+        let cut_anywhere = cut_at_side || past_tolerance(above_below, style.dpi.y);
 
         // A non-square device stretches the shaped mask horizontally, so the
         // glyphs are physically sized in the right proportion. Clip and invert
@@ -245,6 +285,9 @@ impl Fonts {
             used_pt,
             left,
             missing_glyphs,
+            cut_at_start,
+            cut_at_side,
+            cut_anywhere,
         })
     }
 }

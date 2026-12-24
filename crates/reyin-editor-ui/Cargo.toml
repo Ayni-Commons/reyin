@@ -1,6 +1,6 @@
 [package]
 name = "reyin-editor-ui"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 # An application crate whose public/ and assets/ folders hold brand assets that are not under this licence
@@ -9,35 +9,44 @@ publish = false
 description = "Dioxus editor UI — label canvas and panels."
 
 [dependencies]
-dioxus = "0.7"
-reyin-editor-core = { path = "../reyin-editor-core", version = "0.1.0-alpha.3" }
+# The framework's defaults minus `devtools`: its developer-server client dials 127.0.0.1:8080 at
+# start in a debug build, where any app on a phone could answer. `web` and `desktop` turn it back
+# on; the phone build never has it. The vendored `dioxus-desktop` has it off by default for the same reason.
+dioxus = { version = "0.7", default-features = false, features = ["launch", "logger", "lib"] }
+# Desktop only: hot reload and the web view inspector (`dioxus/desktop` alone no longer brings them).
+dioxus-desktop = { version = "0.7", optional = true, features = ["devtools"] }
+reyin-editor-core = { path = "../reyin-editor-core", version = "0.1.0-alpha.4" }
 base64 = "0.22"
 # The print queue contract's `PictureJob` carries `Bytes` (already in the lockfile).
 bytes = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 reyin-model = { workspace = true }
-reyin-target = { path = "../reyin-target", version = "0.1.0-alpha.3" }
+reyin-target = { path = "../reyin-target", version = "0.1.0-alpha.4" }
 serde_json = "1"
 # SHA-256 of what a confirmation is bound to (already in the lockfile).
 sha2 = "0.10"
 # The pure parts of the print pipeline, shared by the browser (no reyin-core there) and the tests.
-reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.3" }
-reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.3" }
-reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.3", default-features = false }
-reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.3" }
+reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.4" }
+reyin-profiles = { path = "../reyin-profiles", version = "0.1.0-alpha.4" }
+reyin-driver-tspl = { path = "../reyin-driver-tspl", version = "0.1.0-alpha.4", default-features = false }
+reyin-qr = { path = "../reyin-qr", version = "0.1.0-alpha.4" }
 # The bundled demo documents of capture mode (`reyin_templates::demo`); already in the graph through `reyin-editor-core`.
-reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.3", default-features = false }
-reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.3" }
+reyin-templates = { path = "../reyin-templates", version = "0.1.0-alpha.4", default-features = false }
+reyin-render = { path = "../reyin-render", version = "0.1.0-alpha.4" }
 time = "0.3"
+# The computer's time zone for the times shown after a print (already in the lockfile).
+time-tz = { version = "2", default-features = false, features = ["db"] }
 url = "2"
-reyin-fake = { path = "../reyin-fake", version = "0.1.0-alpha.3", optional = true }
+reyin-fake = { path = "../reyin-fake", version = "0.1.0-alpha.4", optional = true }
 # `data`, `batch` and `control-client` are the facade parts of the batch and automation screens
 # (feature `native-api`); `desktop` implies them.
-reyin = { path = "../reyin", version = "0.1.0-alpha.3", optional = true, features = ["blocking", "sim", "data", "batch", "control-client"] }
+reyin = { path = "../reyin", version = "0.1.0-alpha.4", optional = true, features = ["blocking", "sim", "data", "batch", "control-client"] }
 # `LocalUserStart` for the one place that builds a person's start of a batch (`src/host/origin.rs`).
-reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.3", optional = true, default-features = false }
+reyin-core = { path = "../reyin-core", version = "0.1.0-alpha.4", optional = true, default-features = false }
+# The one rule for the data folder, named directly: `host/control.rs` may not name `reyin-core` (test `mint_points`).
+reyin-paths = { path = "../reyin-paths", version = "0.1.0-alpha.4", optional = true }
 # Only `reyin-core`, `reyin-cli` and this crate may name it (deny.toml wrappers, the `mint` and `build` tests).
-reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.3", optional = true }
+reyin-local-origin = { path = "../reyin-local-origin", version = "0.1.0-alpha.4", optional = true }
 # Wipes the text of a table built from the entry form.
 zeroize = { version = "1", optional = true }
 tokio = { version = "1", optional = true, default-features = false, features = ["rt", "sync", "time"] }
@@ -58,15 +67,15 @@ rfd = { version = "0.17", optional = true, default-features = false }
 # network printer uses it too); port 9100 and Bluetooth LE go through the transport crates (`reyin-transport-ble` links `btleplug` on desktop systems only).
 hyper = { version = "1", optional = true, default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", optional = true, default-features = false, features = ["tokio"] }
-reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.3", optional = true }
+reyin-channel = { path = "../reyin-channel", version = "0.1.0-alpha.4", optional = true }
 http-body-util = { version = "0.1", optional = true }
-reyin-transport-tcp = { path = "../reyin-transport-tcp", version = "0.1.0-alpha.3", optional = true }
-reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.3", optional = true }
+reyin-transport-tcp = { path = "../reyin-transport-tcp", version = "0.1.0-alpha.4", optional = true }
+reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.4", optional = true }
 
 # Mobile: the native host (the only crate of the app with native glue), linked into the iOS and
 # Android app only.
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
-reyin-mobile-host = { path = "../reyin-mobile-host", version = "0.1.0-alpha.3", optional = true }
+reyin-mobile-host = { path = "../reyin-mobile-host", version = "0.1.0-alpha.4", optional = true }
 
 # The open flags of a pack file the person chose (no link followed, no wait on a pipe) and the
 # temporary files of an export (already in the lockfile through `reyin-data`).
@@ -88,6 +97,8 @@ futures-core = "0.3"
 dioxus-ssr = "0.7"
 # The fake daemon of the control adapter tests (a socket in a temporary directory).
 tempfile = "3"
+# Lets a day pass in the journal of a stopped engine (the version `reyin-core` uses).
+rusqlite = { version = "0.41", features = ["bundled"] }
 tokio = { version = "1", features = ["rt", "sync", "net", "io-util", "time", "macros", "test-util"] }
 # The canary tests of the key packs capture what the engine logs (a subscriber of their own, no
 # subscriber crate); already in the lockfile through `reyin`.
@@ -96,18 +107,21 @@ tracing = "0.1"
 uuid = "1"
 # The scripted Bluetooth radio (a printer that advertises every few seconds) of the desktop
 # print tests; already a dependency of the phone build.
-reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.3" }
+reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.4" }
+# The phone's network printer tests listen on a free loopback port, which the transport accepts
+# only through this test seam (the app's own provider takes printer ports only).
+reyin-transport-tcp = { path = "../reyin-transport-tcp", version = "0.1.0-alpha.4", features = ["test-any-loopback-port"] }
 
 [lints]
 workspace = true
 
 [features]
 default = ["web"]
-web = ["dioxus/web", "reyin-target/web"]
+web = ["dioxus/web", "dioxus/devtools", "reyin-target/web"]
 wasm-public = ["web"]
 # The batch and automation screens and their host adapters (no webview, builds on a headless host).
-native-api = ["dep:reyin", "reyin/bluetooth-check", "dep:reyin-core", "dep:reyin-local-origin", "dep:tokio", "dep:dirs", "dep:zeroize", "dep:libc"]
-desktop = ["native-api", "dioxus/desktop", "dep:reyin-channel", "reyin-target/desktop", "dep:reyin-fake", "dep:rfd", "dep:webbrowser"]
+native-api = ["dep:reyin", "reyin/bluetooth-check", "dep:reyin-core", "dep:reyin-paths", "dep:reyin-local-origin", "dep:tokio", "dep:dirs", "dep:zeroize", "dep:libc"]
+desktop = ["native-api", "dioxus/desktop", "dioxus/devtools", "dep:dioxus-desktop", "dep:reyin-channel", "reyin-target/desktop", "dep:reyin-fake", "dep:rfd", "dep:webbrowser"]
 # The iOS and Android app: the web kind of the editor compiled natively in the system
 # web view. Build with `--no-default-features --features mobile`; never with `web`, `desktop` or
 # `native-api` (a `compile_error!` guard on iOS and Android). No behaviour yet.

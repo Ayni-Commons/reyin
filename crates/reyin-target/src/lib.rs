@@ -24,8 +24,8 @@ mod native;
 
 pub use native::{
     AppPaths, ConfirmRequest, ContentType, ExternalUrl, MAX_CONFIRM_TEXT_BYTES,
-    MAX_CONFIRM_WORD_BYTES, MAX_EXTERNAL_URL_BYTES, NativeError, NativeFuture, NativeHost, Pending,
-    RequestId,
+    MAX_CONFIRM_WORD_BYTES, MAX_EXTERNAL_URL_BYTES, MAX_SAVE_NAME_BYTES, NativeError, NativeFuture,
+    NativeHost, Pending, RequestId, SaveAnswer, SaveName,
 };
 
 /// The abstraction the editor and per-target binaries program against.

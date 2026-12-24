@@ -368,6 +368,12 @@ async fn fake_relay_runs_operations_and_prints_through_the_simulator() {
 
         tokio::time::sleep(Duration::from_millis(100)).await;
         let _ = socket.close(None).await;
+        // Finish the close handshake as a relay does: wait for the connector's own close.
+        // Dropping the socket at once resets the connection, and on Windows a reset throws
+        // away the close frame the connector has not read yet. Bounded, so a connector that
+        // keeps its end open cannot hang the test.
+        let drain = async { while let Some(Ok(_)) = socket.next().await {} };
+        let _ = tokio::time::timeout(Duration::from_secs(5), drain).await;
     });
 
     let mut policy = local_policy(&printer_uid);

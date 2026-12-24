@@ -16,7 +16,7 @@ Python layer, asyncio and blocking facades, and a `reyin` console script.
 
 ## Install
 
-This is a pre-release (`0.1.0a3`); publishing it to PyPI is a maintainer step, so until it appears there, build
+This is a pre-release (`0.1.0a4`); publishing it to PyPI is a maintainer step, so until it appears there, build
 and install the wheel from a checkout (requires Rust and maturin):
 
 ```console

@@ -77,7 +77,11 @@ pub(crate) fn save_problem(why: &str) -> String {
 #[cfg(not(feature = "native-api"))]
 pub const CAPABILITY_NOTES: [&str; 3] = [
     "Label packs and batches are in the desktop app.",
-    "Your computer keeps the history; if the page closes while printing, check the last label.",
+    if cfg!(kind_mobile) {
+        "This app keeps the history; if it closes while printing, check the last label."
+    } else {
+        "Your computer keeps the history; if the page closes while printing, check the last label."
+    },
     "Labels with secret fields can only be queued in the desktop app.",
 ];
 
@@ -293,10 +297,13 @@ fn queue_lock_held() -> bool {
 /// a file in the app's folder: the first thread to ask takes both and keeps them until the
 /// process ends, and every other asker finds the queue taken and sends nothing. The answer is
 /// cached per thread (`HELD_HERE`), so it is the thread that asked first that owns the queue.
-/// On iOS the app has one scene and one UI thread, so that is the editor. Android needs
-/// ownership per editor instance (an activity recreated by a dark-mode or locale change runs a
-/// new instance in the same process, which today would find the queue taken by the old one),
-/// so release on destroy has to come with that port.
+/// On iOS the app has one scene and one UI thread, so that is the editor. On Android the app
+/// declares every configuration change itself and opens once, in a task of its own, so nothing
+/// recreates the activity; and when Android does destroy it, the framework ends the whole
+/// process, which the system frees the lock with. So there is never a second editor instance in
+/// a process, and no ownership per instance is built. The process-wide flag and the lock stay
+/// the guard, in case that ever stops being true. The process ending is an observation, not a
+/// mitigation: a restart is a new process that reads the saved queue and comes back idle.
 #[cfg(kind_mobile)]
 mod owner {
     use std::cell::Cell;
@@ -908,6 +915,7 @@ impl WebQueueApi {
                 counter_when_printing: false,
                 secret_present: item.secret,
                 failure: item.failure.as_deref().map(|r| display_text(r, 200)),
+                kept_by_clear: false,
             })
             .collect();
         let groups: Vec<GroupView> = read
@@ -962,6 +970,7 @@ impl WebQueueApi {
                                 counter_when_printing: false,
                                 secret_present: item.secret,
                                 failure: item.failure.as_deref().map(|r| display_text(r, 200)),
+                                kept_by_clear: false,
                             })
                         })
                         .collect(),
@@ -1499,6 +1508,10 @@ mod tests {
 
     #[test]
     fn the_print_screen_stops_saying_the_queue_runs_when_its_send_ends() {
+        // The queue's host reads the process-wide test storage when it starts.
+        let _storage = crate::storage::TEST_SETTINGS_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let mut dom = VirtualDom::new(PrintScreenModel);
         dom.rebuild_in_place();
         dom.in_runtime(reset_for_tests);
@@ -1551,12 +1564,15 @@ mod tests {
         }
     }
 
-    fn reset_storage() {
-        let _guard = crate::storage::TEST_SETTINGS_LOCK
+    /// An empty queue, and the storage lock for the rest of the test: the native test storage is
+    /// process-wide, and a test that saves the queue while another reads it fails at random.
+    fn reset_storage() -> std::sync::MutexGuard<'static, ()> {
+        let guard = crate::storage::TEST_SETTINGS_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         reset_for_tests();
         crate::storage::write_print_queue("").unwrap();
+        guard
     }
 
     fn view_with_two_items() -> QueueView {
@@ -1584,7 +1600,7 @@ mod tests {
     #[test]
     fn a_counter_that_does_not_fit_is_not_queued_half_way() {
         in_runtime(|| {
-            reset_storage();
+            let _storage = reset_storage();
             let api = WebQueueApi::new();
             let tiny = |title: &str| PictureRequest {
                 png: b"\x89PNG\r\n\x1a\n".to_vec(),
@@ -1619,7 +1635,7 @@ mod tests {
     #[test]
     fn the_confirm_text_states_items_prints_printers_and_titles() {
         in_runtime(|| {
-            reset_storage();
+            let _storage = reset_storage();
             let view = view_with_two_items();
             let text = confirm_text(&view, PrintScopeView::All, false);
             assert!(
@@ -1664,7 +1680,7 @@ mod tests {
     #[test]
     fn a_secret_label_is_refused_before_it_reaches_the_queue() {
         in_runtime(|| {
-            reset_storage();
+            let _storage = reset_storage();
             let api = WebQueueApi::new();
             let result = block_on(QueueApi::queue_add_picture(&api, request("Secret", true)));
             assert!(result.is_err(), "a secret label is refused");
@@ -1677,7 +1693,7 @@ mod tests {
     #[test]
     fn a_stale_revision_releases_nothing() {
         in_runtime(|| {
-            reset_storage();
+            let _storage = reset_storage();
             let api = Rc::new(WebQueueApi::new());
             block_on(QueueApi::queue_add_picture(&*api, request("One", false))).unwrap();
             // The window is answered, but the queue changes before the answer is acted on: the
@@ -1712,7 +1728,7 @@ mod tests {
     #[test]
     fn a_declined_window_sends_nothing() {
         in_runtime(|| {
-            reset_storage();
+            let _storage = reset_storage();
             let api = WebQueueApi::new();
             block_on(QueueApi::queue_add_picture(&api, request("One", false))).unwrap();
             TEST_CONFIRM.with(|answer| *answer.borrow_mut() = Some(Box::new(|_| false)));
@@ -1728,13 +1744,13 @@ mod tests {
         });
     }
 
-    /// A second editor instance in the same process (an Android activity recreated, say) finds
+    /// A second editor instance in the same process (not expected on a phone, but the guard stays) finds
     /// the queue taken: its loop sends nothing and its screens are refused.
     #[cfg(kind_mobile)]
     #[test]
     fn a_second_editor_instance_finds_the_queue_taken_and_sends_nothing() {
         in_runtime(|| {
-            reset_storage();
+            let _storage = reset_storage();
             let first = host();
             assert!(queue_lock_held(), "the first instance owns the queue");
             drop(first);
@@ -1772,7 +1788,7 @@ mod tests {
     #[test]
     fn a_v1_stored_queue_is_discarded_with_a_notice() {
         in_runtime(|| {
-            reset_storage();
+            let _storage = reset_storage();
             crate::storage::write_print_queue("{\"version\":1,\"nextId\":2,\"jobs\":[]}").unwrap();
             let host = host();
             assert!(
@@ -1841,6 +1857,72 @@ mod tests {
             assert!(!host.queue.to_json().contains("remote-response-marker"));
             assert!(!host.is_sending(), "the loop cleared its sending flag");
             TEST_SEND.with(|answers| *answers.borrow_mut() = None);
+            reset_for_tests();
+            crate::storage::write_print_queue("").unwrap();
+        });
+    }
+
+    /// Android ends the whole process when it destroys the activity, so a restart is a new process
+    /// reading the saved queue. Three labels were waiting and the first was on its way when it
+    /// ended: the new queue lists three, none of them done, and sends nothing until a person
+    /// releases it, with a token made after the restart.
+    #[test]
+    fn a_restarted_queue_lists_what_was_queued_and_sends_nothing_without_a_tap() {
+        in_runtime(|| {
+            let _storage = reset_storage();
+            let before = host();
+            for title in ["One", "Two", "Three"] {
+                let job = PictureJob::new(
+                    bytes::Bytes::from_static(b"\x89PNG\r\n\x1a\n"),
+                    MediaSize {
+                        width: Um::from_mm(50),
+                        length: Some(Um::from_mm(30)),
+                    },
+                    Dpi { x: 203, y: 203 },
+                    1,
+                    title,
+                    PrinterId("http://127.0.0.1:8632".to_string()),
+                )
+                .with_contains_secrets(false);
+                before.queue.add_picture(job).unwrap();
+            }
+            let old = before.queue.revision();
+            before
+                .queue
+                .print_all(PrintScope::All, ConfirmationToken::new(old))
+                .unwrap();
+            assert!(matches!(before.queue.next_copy(), WebStep::Send(_)));
+            before.save();
+
+            // The restart: a new process reads what the old one saved.
+            reset_for_tests();
+            let after = host();
+            let items = after.queue.list().unwrap();
+            assert_eq!(items.len(), 3, "all three are still listed");
+            assert!(
+                items.iter().all(|i| i.state == QueueItemState::Pending),
+                "the copy that was on its way is not shown as printed: {items:?}"
+            );
+            assert!(
+                after.queue.revision() != old,
+                "an old answer is out of date"
+            );
+
+            TEST_SEND.with(|answers| *answers.borrow_mut() = Some(vec![Ok(()); 3]));
+            block_on(after.pump());
+            // A release made before the restart does not release anything after it.
+            let _ = after
+                .queue
+                .print_all(PrintScope::All, ConfirmationToken::new(old));
+            block_on(after.pump());
+            TEST_SEND.with(|answers| {
+                assert_eq!(
+                    answers.borrow().as_ref().map(Vec::len),
+                    Some(3),
+                    "no copy was handed to the sender"
+                );
+                *answers.borrow_mut() = None;
+            });
             reset_for_tests();
             crate::storage::write_print_queue("").unwrap();
         });

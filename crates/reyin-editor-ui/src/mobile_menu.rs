@@ -27,9 +27,10 @@ pub(crate) struct Section {
     pub(crate) items: Vec<Entry>,
 }
 
-/// One command in the drawer. `hint` is the shortcut; `reason` says how to
-/// enable a greyed command (empty when it can run), kept separate so it can be a visible line instead of a
-/// squeezed right-hand hint.
+/// One command in the drawer. `hint` is the shortcut, empty in the phone app (a touch screen has
+/// no keys to press it with) but kept in a narrow browser window, where a keyboard may be;
+/// `reason` says how to enable a greyed command (empty when it can run), a visible line instead
+/// of a squeezed right-hand hint.
 pub(crate) struct Entry {
     pub(crate) label: &'static str,
     pub(crate) hint: &'static str,
@@ -37,6 +38,20 @@ pub(crate) struct Entry {
     pub(crate) cmd: Cmd,
     pub(crate) enabled: bool,
     pub(crate) checked: bool,
+}
+
+/// The shortcut the drawer shows for a menu entry: none in the phone app.
+fn shown_hint(hint: &'static str) -> &'static str {
+    if cfg!(kind_mobile) { "" } else { hint }
+}
+
+/// The reason a greyed command gives, worded for a phone: it has no Design tab, it goes to Design.
+fn phone_reason(reason: &'static str) -> &'static str {
+    if reason == menu_bar::NEEDS_DESIGN {
+        "Go to Design to use this."
+    } else {
+        reason
+    }
 }
 
 /// The drawer's inventory and applicability, built from the one menu definition
@@ -54,8 +69,8 @@ pub(crate) fn sections(ctx: Ctx, checks: menu_bar::Checks) -> Vec<Section> {
                     Item::Sep => None,
                     Item::Entry { label, hint, cmd } => Some(Entry {
                         label,
-                        hint,
-                        reason: menu_bar::disabled_reason(cmd, ctx),
+                        hint: shown_hint(hint),
+                        reason: phone_reason(menu_bar::disabled_reason(cmd, ctx)),
                         cmd,
                         enabled: menu_bar::enabled(cmd, ctx),
                         checked: menu_bar::checked(cmd, checks),
@@ -91,6 +106,13 @@ pub(crate) fn open_from_trigger() {
 /// know whether a command is about to run.
 pub(crate) fn dismiss() {
     *OPEN.write() = false;
+}
+
+/// Close the drawer the way its Close button does, so the trigger gets the focus back (Back
+/// uses it).
+pub(crate) fn close() {
+    dismiss();
+    web::close_and_focus_trigger();
 }
 
 /// Run a command chosen in the drawer. The drawer closes and the trigger gets
@@ -219,10 +241,7 @@ pub(crate) fn MobileMenu(
                     id: CLOSE_ID,
                     class: "small",
                     r#type: "button",
-                    onclick: move |_| {
-                        dismiss();
-                        web::close_and_focus_trigger();
-                    },
+                    onclick: move |_| close(),
                     "Close"
                 }
             }
@@ -236,8 +255,8 @@ pub(crate) fn MobileMenu(
                                 class: "mobile-menu-item",
                                 r#type: "button",
                                 disabled: !entry.enabled,
-                                // The title is only the disabled reason; the
-                                // shortcut already has its own visible span.
+                                // The title is only the disabled reason; a shortcut,
+                                // where one is shown, has its own visible span.
                                 title: entry.reason,
                                 "aria-current": "{entry.checked}",
                                 onclick: move |_| activate(entry.cmd, editor, selected, tab, print_opened),
@@ -406,6 +425,48 @@ mod tests {
             let drawn_labels: Vec<_> = drawn.items.iter().map(|e| e.label).collect();
             assert_eq!(drawn_labels, labels, "{}", menu.title);
         }
+    }
+
+    /// The phone app's menu shows no "Cmd/Ctrl+Z" (a touch screen has no keys) while a narrow
+    /// browser window keeps its hints (a keyboard may be there), and a greyed command on the
+    /// Print screen says to go to Design, not to open a tab the phone does not have. The menu
+    /// bar of a wide window keeps both its hints and its words.
+    #[test]
+    fn the_phone_menu_has_no_keyboard_hints_and_says_go_to_design() {
+        use crate::palette::Kind;
+        let print = sections(ctx(false, false), menu_bar::Checks::default());
+        let entries: Vec<_> = print.iter().flat_map(|s| &s.items).collect();
+        if cfg!(kind_mobile) {
+            assert!(
+                entries.iter().all(|e| e.hint.is_empty()),
+                "no shortcut is drawn in the phone app"
+            );
+        } else {
+            let hinted = entries.iter().find(|e| !e.hint.is_empty());
+            assert!(hinted.is_some(), "a browser window keeps its hints");
+        }
+        let reasons: Vec<_> = entries
+            .iter()
+            .filter(|e| !e.reason.is_empty())
+            .map(|e| e.reason)
+            .collect();
+        assert!(
+            reasons.contains(&"Go to Design to use this."),
+            "{reasons:?}"
+        );
+        assert!(
+            !reasons.iter().any(|r| r.contains("Design tab")),
+            "{reasons:?}"
+        );
+        let bar = menu_bar::disabled_reason(Cmd::Insert(Kind::Text), ctx(false, false));
+        assert_eq!(bar, "Open the Design tab to use this.");
+        assert!(
+            menu_bar::menus_shown()
+                .iter()
+                .flat_map(|m| &m.items)
+                .any(|i| matches!(i, Item::Entry { hint, .. } if !hint.is_empty())),
+            "the wide menu keeps its hints"
+        );
     }
 
     #[test]

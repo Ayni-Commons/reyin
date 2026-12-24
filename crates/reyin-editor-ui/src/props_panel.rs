@@ -70,9 +70,11 @@ pub(crate) fn with_frame(el: &LabelElement, frame: Rect, old: Rect) -> Option<La
     Some(LabelElement::Barcode(b))
 }
 
-/// Whether the label draws at all at `printer_dpi` (the error text if not).
+/// Whether the label draws at all at `printer_dpi` (the error text if not), as the canvas
+/// draws it: a label saved without its values still draws its design, so an edit to it is
+/// checked like any other.
 pub(crate) fn draws(ed: &Editor, printer_dpi: Option<u16>) -> Result<(), String> {
-    let resolved = crate::resolve_at(ed, printer_dpi)?;
+    let (resolved, _) = crate::resolve_for_view(ed, printer_dpi)?;
     crate::render_preview(&resolved).map(|_| ())
 }
 

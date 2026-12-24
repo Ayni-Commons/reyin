@@ -51,7 +51,7 @@ Binary `e2e` (`tests/e2e/`); a test is `<module>::<scenario>`, the scenario part
 | `harness_wiring_matches_the_daemon` | the harness's wiring and `daemon::start` answer `api.info` alike (method list, features, limits only) |
 | `daemon_start_signed_delivery_reaches_exactly_one_printed_job` | over `daemon::start` itself: a signed delivery makes one run, one batch and one confirmed label in the daemon's own simulator, read from the journal (weaker proof than the emulator count) |
 | `non_loopback_listener_needs_tls_even_when_every_other_gate_is_met` | the TLS requirement of the bind check is the only gate left, and the refusal names it |
-| `example_updated_at_string_is_a_version` | finding D-1 (fixed): the example's RFC 3339 `updated_at` is the version; a newer one is a second run and label, an older or equal one (new body, new delivery id) makes none |
+| `example_updated_at_string_is_a_version` | the example's RFC 3339 `updated_at` is the version; a newer one is a second run and label, an older or equal one (new body, new delivery id) makes none |
 | `cli_batch_run_prints_rows_times_copies_on_the_simulator` | `reyin batch run` with 3 rows and 2 copies: the plan says 6 labels; the simulator trips its paper-out fault at 6 and not at 7, so exactly 6 reached it; `--yes` is an unattended start |
 | `cli_batch_refused_while_the_daemon_holds_the_lock` | exit 2, nothing started, then the same command is not refused once the daemon is stopped |
 | `cli_import_bind_approve_enable_then_signed_delivery_prints_once` | `flow put` holds the flow, `approve` needs a terminal and the flow id, `enable`, a signed delivery prints once (the plan's `import` step is the next row) |
@@ -92,7 +92,7 @@ Binary `e2e` (`tests/e2e/`); a test is `<module>::<scenario>`, the scenario part
    (the plan said "retry reuses the step key"). The scenario is named for what it shows.
 4. **Version guard.** The dedupe scenarios use an integer `revision` variant of the example, so a
    version is one number to bump. The shipped example's own RFC 3339 `updated_at` is exercised by
-   `example_updated_at_string_is_a_version` (finding D-1, fixed).
+   `example_updated_at_string_is_a_version` (see below).
 5. **Delivery dedupe.** The plan implied dedupe by delivery id. For Shopify the key is the digest of
    the verified body (the id header is not signed), so "the same delivery" is the same body; a
    different body under the same id is a new delivery.
@@ -117,7 +117,7 @@ crate (`platform::seams`) uses `GuardedClient::with_test_roots`. The crate is `p
 must never be part of a release build (`scripts/build.sh` builds `-p reyind`), and
 `cargo xtask release-check features` passes with it in the workspace.
 
-## Product finding D-1 (fixed)
+## RFC 3339 versions
 
 The shipped Shopify example reads its version from `trigger.payload.updated_at`, an RFC 3339
 string. The engine's `keys_of` once accepted only integer versions, the daemon never binds the

@@ -26,6 +26,17 @@ compile_error!("kind_browser and kind_mobile are exclusive");
 const PUBLIC_AUTOMATIONS_NOTICE: &str =
     "Automations run in the Reyin desktop app, not in the browser.";
 
+/// A shortcut hint: the macOS app names its one modifier, `Cmd`; elsewhere both are named.
+macro_rules! cmd_hint {
+    ($before:literal, $after:literal) => {
+        if cfg!(all(target_os = "macos", feature = "desktop")) {
+            concat!($before, "Cmd", $after)
+        } else {
+            concat!($before, "Cmd/Ctrl", $after)
+        }
+    };
+}
+
 mod actions;
 pub mod app_icon;
 mod app_toolbar;
@@ -72,8 +83,11 @@ mod mobile_menu;
 pub mod mobile_native;
 #[cfg(kind_mobile)]
 mod mobile_net;
+#[cfg(kind_mobile)]
+mod mobile_tcp;
 #[cfg(feature = "desktop")]
 mod native_menu;
+mod note_expiry;
 mod palette;
 mod panel_dock;
 mod panel_resize;
@@ -82,6 +96,7 @@ mod preview;
 mod print;
 mod rail_layout;
 mod toolbar_layout;
+mod toolbar_menu;
 /// Launch the browser editor after checking whether this page can own the print queue.
 #[cfg(all(not(feature = "desktop"), target_arch = "wasm32"))]
 pub fn launch_web() {
@@ -172,7 +187,7 @@ pub use print::PrintPanel;
 mod web_print;
 #[cfg(not(feature = "desktop"))]
 pub use web_print::WebPrintPanel;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", kind_mobile))]
 mod network_printer;
 mod print_tab;
 pub mod printer_picker;
@@ -773,6 +788,154 @@ pub(crate) fn close_setup() {
     *print_tab::SETUP_ENTRY.write() = None;
 }
 
+/// Something Escape or Back can close. A layer is only ever closed, never answered: a question
+/// that is dismissed counts as "no", so nothing is confirmed, printed, saved or discarded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Layer {
+    Setup,
+    SaveTemplate,
+    ImagePicker,
+    Browse,
+    Help,
+    Settings,
+    MobileMenu,
+    LabelMenu,
+    PaperPicker,
+    /// Panels, More tools or Fit in the Design toolbar.
+    ToolbarMenu,
+    MenuBar,
+    ContextMenu,
+    Queue,
+    Tools,
+    OpenQuestion,
+    NewQuestion,
+    Welcome,
+}
+
+impl Layer {
+    /// What Back closes, topmost first: modal dialogs, then the phone's menu drawer, the small
+    /// pop-ups, the sheets, the questions in the file strip and last the Welcome screen. Which
+    /// of two open ones was opened later is not recorded; this order is the one the screens
+    /// can reach (a dialog is never opened from under a sheet).
+    #[cfg_attr(not(kind_mobile), allow(dead_code))]
+    pub(crate) const BACK: [Self; 17] = [
+        Self::Setup,
+        Self::SaveTemplate,
+        Self::ImagePicker,
+        Self::Browse,
+        Self::Help,
+        Self::Settings,
+        Self::MobileMenu,
+        Self::LabelMenu,
+        Self::PaperPicker,
+        Self::ToolbarMenu,
+        Self::MenuBar,
+        Self::ContextMenu,
+        Self::Queue,
+        Self::Tools,
+        Self::OpenQuestion,
+        Self::NewQuestion,
+        Self::Welcome,
+    ];
+
+    /// What the page's Escape handler closes itself. The others take the key through their own
+    /// handlers, which a second close here would double.
+    const ESCAPE: [Self; 4] = [Self::Setup, Self::Browse, Self::Help, Self::MenuBar];
+
+    fn is_open(self) -> bool {
+        match self {
+            Self::Setup => *SETUP_OPEN.peek(),
+            Self::SaveTemplate => *library::mine::SAVE_TEMPLATE_OPEN.peek(),
+            Self::ImagePicker => label_images::PICKER.peek().is_some(),
+            Self::Browse => *library_panel::BROWSE_OPEN.peek(),
+            Self::Help => menu_bar::HELP.peek().is_some(),
+            Self::Settings => *settings::SETTINGS_OPEN.peek(),
+            Self::MobileMenu => mobile_menu::is_open(),
+            Self::LabelMenu => *label_menu::OPEN.peek(),
+            Self::PaperPicker => paper_picker::is_open(),
+            Self::ToolbarMenu => toolbar_menu::any_open(),
+            Self::MenuBar => menu_bar::OPEN_MENU.peek().is_some(),
+            Self::ContextMenu => actions::MENU.peek().is_some(),
+            Self::Queue => *print::queue_drawer::QUEUE_OPEN.peek(),
+            Self::Tools => shell::overlay_shown(*shell::OVERLAY_PANEL.peek()),
+            Self::OpenQuestion => file_bar::OPEN_PENDING.peek().is_some(),
+            Self::NewQuestion => *file_bar::NEW_PENDING.peek(),
+            Self::Welcome => *welcome::WELCOME_OPEN.peek(),
+        }
+    }
+
+    fn close(self, tab: Signal<Tab>) {
+        match self {
+            Self::Setup => close_setup(),
+            Self::SaveTemplate => *library::mine::SAVE_TEMPLATE_OPEN.write() = false,
+            Self::ImagePicker => *label_images::PICKER.write() = None,
+            Self::Browse => *library_panel::BROWSE_OPEN.write() = false,
+            Self::Help => *menu_bar::HELP.write() = None,
+            Self::Settings => settings::back(),
+            Self::MobileMenu => mobile_menu::close(),
+            Self::LabelMenu => label_menu::close(),
+            Self::PaperPicker => paper_picker::close(),
+            Self::ToolbarMenu => toolbar_menu::close_all(),
+            Self::MenuBar => *menu_bar::OPEN_MENU.write() = None,
+            Self::ContextMenu => *actions::MENU.write() = None,
+            Self::Queue => print::queue_drawer::close_drawer(),
+            Self::Tools => shell::close_overlay(),
+            // "Cancel": the offered file is dropped and the label stays as it is.
+            Self::OpenQuestion => file_bar::dismiss_open_offer(),
+            Self::NewQuestion => *file_bar::NEW_PENDING.write() = false,
+            Self::Welcome => welcome::go_design(tab),
+        }
+    }
+}
+
+/// The first of `order` that `open` says is open.
+fn topmost(order: &[Layer], open: impl Fn(Layer) -> bool) -> Option<Layer> {
+    order.iter().copied().find(|layer| open(*layer))
+}
+
+/// Closes the topmost of `order` that is open; `false` when none was.
+fn close_topmost(order: &[Layer], tab: Signal<Tab>) -> bool {
+    let Some(layer) = topmost(order, Layer::is_open) else {
+        return false;
+    };
+    layer.close(tab);
+    true
+}
+
+/// What one press of Back does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(kind_mobile), allow(dead_code))]
+enum BackStep {
+    /// Closes this layer.
+    Close(Layer),
+    /// Goes from a side screen back to Design.
+    Design,
+    /// Nothing is open: the app moves to the background.
+    Leave,
+}
+
+/// Back's order: the topmost open layer; else a side screen goes back to Design; else leave.
+#[cfg_attr(not(kind_mobile), allow(dead_code))]
+fn back_step(open: impl Fn(Layer) -> bool, tab: Tab) -> BackStep {
+    match topmost(&Layer::BACK, open) {
+        Some(layer) => BackStep::Close(layer),
+        None if tab != Tab::Design => BackStep::Design,
+        None => BackStep::Leave,
+    }
+}
+
+/// One press of Back, as the phone's system button sends it. It never leaves the app while
+/// something could be closed first, and it never answers a question.
+#[cfg(kind_mobile)]
+fn back_pressed(mut tab: Signal<Tab>) {
+    let shown = *tab.peek();
+    match back_step(Layer::is_open, shown) {
+        BackStep::Close(layer) => layer.close(tab),
+        BackStep::Design => tab.set(Tab::Design),
+        BackStep::Leave => mobile_native::leave(),
+    }
+}
+
 /// The label with its effective resolution written into it (its own, else the
 /// printer's, else 203 dpi), ready to draw or print.
 pub(crate) fn resolve_at(
@@ -780,6 +943,77 @@ pub(crate) fn resolve_at(
     printer_dpi: Option<u16>,
 ) -> Result<reyin_render::ResolvedLabel, String> {
     Ok(resolve_copies_at(editor, printer_dpi, 1)?.remove(0))
+}
+
+/// The label for a view (the canvas, the properties, the Date and Counter example): as
+/// [`resolve_at`], except that a label whose required values are missing still draws its
+/// design, with [`missing_values_sentence`] to show beside it. Printing keeps
+/// [`resolve_at`].
+pub(crate) fn resolve_for_view(
+    editor: &Editor,
+    printer_dpi: Option<u16>,
+) -> Result<(reyin_render::ResolvedLabel, String), String> {
+    let missing = missing_values_sentence(editor);
+    if missing.is_empty() {
+        return resolve_at(editor, printer_dpi).map(|label| (label, missing));
+    }
+    // The design copy has a stand-in for every missing value, so an error here is a fault
+    // of its own (a text longer than its limit): say it, or it would stay hidden until
+    // the missing values are typed.
+    let label = editor.resolve_design().map_err(|e| e.to_string())?;
+    Ok((at_dpi(label.document, printer_dpi), missing))
+}
+
+/// What a label with missing values says, in plain words; empty when none is missing.
+/// "Type a value for Product and Price in Variables to see the whole label."
+pub(crate) fn missing_values_sentence(editor: &Editor) -> String {
+    use reyin_model::label::VariableKind;
+    let missing = editor.missing_values();
+    let decls = || {
+        editor
+            .document()
+            .variables
+            .iter()
+            .filter(|v| missing.contains(&v.key))
+    };
+    let typed: Vec<String> = decls()
+        .filter(|v| !matches!(v.kind, VariableKind::Qr))
+        .map(variable_name)
+        .collect();
+    let mut sentences = Vec::new();
+    if !typed.is_empty() {
+        sentences.push(format!(
+            "Type a value for {} in Variables to see the whole label.",
+            and_list(&typed)
+        ));
+    }
+    if decls().any(|v| matches!(v.kind, VariableKind::Qr)) {
+        sentences.push("QR code is filled by its template or batch.".to_string());
+    }
+    sentences.join(" ")
+}
+
+pub(crate) use reyin_editor_core::variable_name;
+
+/// "A", "A and B", "A, B and C".
+pub(crate) fn and_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// A resolved document with its effective resolution written in.
+fn at_dpi(
+    mut resolved: reyin_model::label::LabelDocument,
+    printer_dpi: Option<u16>,
+) -> reyin_model::label::LabelDocument {
+    resolved.media.dpi = reyin_model::media::DpiChoice::Fixed(reyin_editor_core::effective_dpi(
+        resolved.media.dpi,
+        printer_dpi,
+    ));
+    resolved
 }
 
 /// The labels of `copies` printed copies, each with its resolution written in. A Counter
@@ -794,13 +1028,7 @@ pub(crate) fn resolve_copies_at(
         .map_err(|e| e.to_string())?;
     Ok(labels
         .drain(..)
-        .map(|label| {
-            let mut resolved = label.document;
-            resolved.media.dpi = reyin_model::media::DpiChoice::Fixed(
-                reyin_editor_core::effective_dpi(resolved.media.dpi, printer_dpi),
-            );
-            resolved
-        })
+        .map(|label| at_dpi(label.document, printer_dpi))
         .collect())
 }
 
@@ -853,6 +1081,25 @@ pub fn App() -> Element {
             Tab::Presets
         }
     });
+    // The phone's own time zone, for the time in a print result.
+    #[cfg(kind_mobile)]
+    use_hook(|| spawn(print::status::watch_local_offset()));
+    // The system bars take the page's colour (Android paints them; iOS has no such request).
+    #[cfg(target_os = "android")]
+    use_hook(|| spawn(ui::tokens::follow_page_colour()));
+    // The phone's Back button: each press waits in a small queue and is answered here, on the
+    // editor's own thread, with one `back_pressed`.
+    #[cfg(kind_mobile)]
+    use_hook(|| {
+        spawn(async move {
+            let Some(mut presses) = mobile_native::take_back_events() else {
+                return;
+            };
+            while presses.recv().await.is_some() {
+                back_pressed(tab);
+            }
+        })
+    });
     // Leaving for another screen (header tabs, Print) also closes the Welcome screen.
     let mut last_tab = use_signal(|| *tab.peek());
     use_effect(move || {
@@ -893,6 +1140,7 @@ pub fn App() -> Element {
     let toolbar_zoom = 1.0;
     use_effect(move || *menu_bar::DESIGN_OPEN.write() = tab() == Tab::Design);
     title::use_window_title(editor);
+    note_expiry::use_expire_saved_note();
     #[cfg(feature = "desktop")]
     close_guard::use_close_guard(editor);
     // System menu (desktop): events arrive outside the page, so they are handed over
@@ -998,18 +1246,15 @@ pub fn App() -> Element {
                 if e.key() == Key::Escape && mobile_menu::is_open() {
                     return;
                 }
-                if e.key() == Key::Escape && *SETUP_OPEN.peek() {
-                    close_setup();
+                // The setup dialog, the template browser, Help and the menu bar close here, in
+                // the order Back uses (`Layer`).
+                if e.key() == Key::Escape && close_topmost(&Layer::ESCAPE, tab) {
                     return;
                 }
-                // The Welcome screen closes on Escape once nothing above it is open.
+                // The Welcome screen closes on Escape once nothing above it is open
+                // (Settings takes the key itself).
                 if e.key() == Key::Escape
-                    && welcome::escape_closes(
-                        *settings::SETTINGS_OPEN.peek()
-                            || menu_bar::HELP.peek().is_some()
-                            || menu_bar::OPEN_MENU.peek().is_some()
-                            || *library_panel::BROWSE_OPEN.peek(),
-                    )
+                    && welcome::escape_closes(*settings::SETTINGS_OPEN.peek())
                 {
                     welcome::go_design(tab);
                     return;
@@ -1023,20 +1268,6 @@ pub fn App() -> Element {
                     e.prevent_default();
                     go_print();
                     return;
-                }
-                if e.key() == Key::Escape {
-                    if *library_panel::BROWSE_OPEN.peek() {
-                        *library_panel::BROWSE_OPEN.write() = false;
-                        return;
-                    }
-                    if menu_bar::HELP.peek().is_some() {
-                        *menu_bar::HELP.write() = None;
-                        return;
-                    }
-                    if menu_bar::OPEN_MENU.peek().is_some() {
-                        *menu_bar::OPEN_MENU.write() = None;
-                        return;
-                    }
                 }
                 // Web: Cmd/Ctrl+S and O (the desktop build has them in its system menu).
                 if let Some(cmd) = actions::shortcuts::app_command(&e.key().to_string(), command) {
@@ -1139,7 +1370,7 @@ pub fn App() -> Element {
         }
         // The narrow/drawer sheet is a native dialog outside the zoomed shell,
         // so its geometry, backdrop and focus containment are unscaled.
-        if shell::OVERLAY_PANEL().is_some_and(|panel| panel != "panels" || shell::drawer_has_panels(layout::current())) {
+        if shell::overlay_shown(shell::OVERLAY_PANEL()) {
             shell::OverlaySheet { editor, selected, draft, on_templates: move |_| { *library_panel::BROWSE_OPEN.write() = true; } }
         }
         // The print queue drawer: a native dialog outside the zoomed shell.
@@ -1250,10 +1481,16 @@ pub(crate) fn selection_status(
     primary: Option<usize>,
 ) -> Option<String> {
     let name = |i: usize| {
-        ed.document()
-            .elements
-            .get(i)
-            .map(|el| format!("{} {}", layers_panel::kind_name(el), el.common().id))
+        ed.document().elements.get(i).map(|el| {
+            let kind = layers_panel::kind_name(el);
+            let id = &el.common().id;
+            // A first Counter is called "counter": say it once.
+            if id.eq_ignore_ascii_case(kind) {
+                kind.to_string()
+            } else {
+                format!("{kind} {id}")
+            }
+        })
     };
     if indices.len() > 1 {
         return Some(format!("{} elements selected", indices.len()));
@@ -1444,24 +1681,7 @@ fn DesignTab(
                 if layout_mode().rail_docked() {
                     {zoom_controls.clone()}
                 } else {
-                    details {
-                        class: "zoom-menu",
-                        onkeydown: move |e| {
-                            if e.key() == Key::Escape {
-                                e.stop_propagation();
-                                let _ = document::eval("document.querySelector('.zoom-menu')?.removeAttribute('open')");
-                            }
-                        },
-                        summary { title: "Zoom", "{zoom_label(zoom_choice(), zoom)}" }
-                        div {
-                            class: "zoom-menu-body",
-                            // Pressing a zoom button closes the menu.
-                            onclick: move |_| {
-                                let _ = document::eval("setTimeout(() => document.querySelector('.zoom-menu')?.removeAttribute('open'), 0)");
-                            },
-                            {zoom_controls}
-                        }
-                    }
+                    toolbar_menu::FitMenu { label: zoom_label(zoom_choice(), zoom), {zoom_controls} }
                 }
             } else if show_actual {
                 {zoom_actual}
@@ -1563,12 +1783,17 @@ pub(crate) fn LabelSettings(
 ) -> Element {
     use inspector::label::{size_key, size_name, size_presets};
     let printer_dpi = try_consume_context::<PrinterDpi>().and_then(|p| (p.0)());
-    let (name, saved, w_mm, length_mm, dpi_choice) = {
+    let (name, saved, left_out, w_mm, length_mm, dpi_choice) = {
         let ed = editor.read();
         let doc = ed.document();
         (
             doc.name.clone(),
             !file_bar::is_unsaved(&ed),
+            // "Saved" never stands alone while a typed value is not in the file.
+            match file_bar::saved_but_not_kept(&ed) {
+                said if said.is_empty() => String::new(),
+                said => format!(".{said}"),
+            },
             f64::from(doc.media.size.width.0) / 1_000.0,
             doc.media.size.length.map(|l| f64::from(l.0) / 1_000.0),
             doc.media.dpi,
@@ -1630,7 +1855,7 @@ pub(crate) fn LabelSettings(
                 id: "label-saved-state",
                 class: if saved { "name-state saved" } else { "name-state unsaved" },
                 if !saved { span { class: "unsaved-dot", "aria-hidden": "true", "●" } }
-                if saved { "Saved" } else { "Unsaved changes" }
+                if saved { "Saved{left_out}" } else { "Unsaved changes" }
             }
             fieldset { class: "label-settings-section",
                 legend { "Size" }
@@ -1832,6 +2057,19 @@ mod app_tests {
             Some("2 elements selected")
         );
         assert_eq!(selection_status(&ed, &[], None), None);
+    }
+
+    /// The first Counter is named "counter", so the line read "Counter counter selected".
+    #[test]
+    fn the_status_line_does_not_say_the_kind_twice() {
+        let mut ed = Editor::new(test_label_document(40_000, 40_000));
+        palette::add(&mut ed, palette::Kind::Counter).expect("add");
+        let last = ed.document().elements.len() - 1;
+        assert_eq!(ed.document().elements[last].common().id, "counter");
+        assert_eq!(
+            selection_status(&ed, &[], Some(last)).as_deref(),
+            Some("Counter selected")
+        );
     }
 
     use reyin_editor_core::DataRecord;
@@ -2463,6 +2701,310 @@ mod app_tests {
                 .unwrap_or_else(|e| panic!("{}: {e}", p.id));
             preview_png(&resolved).unwrap_or_else(|e| panic!("{}: {e}", p.id));
         }
+    }
+}
+
+/// Back and Escape: what is closed, in which order, and what is never answered.
+#[cfg(test)]
+mod back_tests {
+    use super::*;
+
+    /// What a test does inside a running page, with its own `Tab` signal. Two of them never need
+    /// to compare as different: each test mounts once.
+    #[derive(Clone, Copy)]
+    struct Run(Tab, fn(Signal<Tab>));
+
+    impl PartialEq for Run {
+        fn eq(&self, _: &Self) -> bool {
+            true
+        }
+    }
+
+    #[component]
+    fn Page(run: Run) -> Element {
+        let tab = use_signal(|| run.0);
+        use_hook(|| {
+            // The page swallows a panic of its own render, so the test keeps it and raises it.
+            let run_it = std::panic::AssertUnwindSafe(|| (run.1)(tab));
+            if let Err(failure) = std::panic::catch_unwind(run_it) {
+                FAILURE.with(|slot| *slot.borrow_mut() = Some(failure));
+            }
+        });
+        rsx! {}
+    }
+
+    thread_local! {
+        static FAILURE: std::cell::RefCell<Option<Box<dyn std::any::Any + Send>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    fn in_page(tab: Tab, run: fn(Signal<Tab>)) {
+        let mut dom = VirtualDom::new_with_props(Page, PageProps { run: Run(tab, run) });
+        dom.rebuild_in_place();
+        if let Some(failure) = FAILURE.with(|slot| slot.borrow_mut().take()) {
+            std::panic::resume_unwind(failure);
+        }
+    }
+
+    /// The tests below assert inside a mounted page; this proves a failed assertion there fails
+    /// the test, so none of them passes without having checked anything.
+    #[test]
+    #[should_panic(expected = "seen from inside the page")]
+    fn a_failed_assertion_inside_the_page_fails_the_test() {
+        in_page(Tab::Design, |_| panic!("seen from inside the page"));
+    }
+
+    fn only(open: &'static [Layer]) -> impl Fn(Layer) -> bool {
+        move |layer| open.contains(&layer)
+    }
+
+    #[test]
+    fn back_closes_the_topmost_layer_at_every_level() {
+        // With this layer and everything below it open, this is the one Back closes.
+        for (level, layer) in Layer::BACK.iter().enumerate() {
+            let below = &Layer::BACK[level..];
+            let open = |l: Layer| below.contains(&l);
+            assert_eq!(
+                back_step(open, Tab::Print),
+                BackStep::Close(*layer),
+                "{layer:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn dialogs_close_before_the_drawer_pop_ups_sheets_questions_and_welcome() {
+        let at = |layer: Layer| {
+            Layer::BACK
+                .iter()
+                .position(|l| *l == layer)
+                .expect("listed")
+        };
+        let groups: [&[Layer]; 6] = [
+            &[
+                Layer::Setup,
+                Layer::SaveTemplate,
+                Layer::ImagePicker,
+                Layer::Browse,
+                Layer::Help,
+                Layer::Settings,
+            ],
+            &[Layer::MobileMenu],
+            &[
+                Layer::LabelMenu,
+                Layer::PaperPicker,
+                Layer::ToolbarMenu,
+                Layer::MenuBar,
+                Layer::ContextMenu,
+            ],
+            &[Layer::Queue, Layer::Tools],
+            &[Layer::OpenQuestion, Layer::NewQuestion],
+            &[Layer::Welcome],
+        ];
+        for pair in groups.windows(2) {
+            let last_of_first = pair[0].iter().map(|l| at(*l)).max();
+            let first_of_next = pair[1].iter().map(|l| at(*l)).min();
+            assert!(last_of_first < first_of_next, "{pair:?}");
+        }
+    }
+
+    #[test]
+    fn every_layer_is_in_the_order_once() {
+        let mut seen = Layer::BACK.to_vec();
+        seen.sort_by_key(|layer| format!("{layer:?}"));
+        seen.dedup();
+        assert_eq!(seen.len(), Layer::BACK.len());
+        // Escape keeps the relative order Back uses.
+        let at = |layer: &Layer| Layer::BACK.iter().position(|l| l == layer);
+        assert!(
+            Layer::ESCAPE
+                .windows(2)
+                .all(|pair| at(&pair[0]) < at(&pair[1]))
+        );
+    }
+
+    #[test]
+    fn with_nothing_open_a_side_screen_goes_to_design_and_design_leaves() {
+        let nothing = only(&[]);
+        assert_eq!(back_step(&nothing, Tab::Print), BackStep::Design);
+        assert_eq!(back_step(&nothing, Tab::Presets), BackStep::Design);
+        assert_eq!(back_step(&nothing, Tab::Design), BackStep::Leave);
+        // An open layer comes first, on any screen.
+        let menu = only(&[Layer::Queue]);
+        assert_eq!(back_step(&menu, Tab::Design), BackStep::Close(Layer::Queue));
+    }
+
+    /// Opens `layer` the way its screen does, by the signal that screen reads. The match has no
+    /// catch-all: a new layer cannot be added without saying how to open it here.
+    fn open(layer: Layer) {
+        match layer {
+            Layer::Setup => *SETUP_OPEN.write() = true,
+            Layer::SaveTemplate => *library::mine::SAVE_TEMPLATE_OPEN.write() = true,
+            Layer::ImagePicker => {
+                *label_images::PICKER.write() = Some(label_images::Picker::Image);
+            }
+            Layer::Browse => *library_panel::BROWSE_OPEN.write() = true,
+            Layer::Help => *menu_bar::HELP.write() = Some("Help"),
+            Layer::Settings => *settings::SETTINGS_OPEN.write() = true,
+            Layer::MobileMenu => *mobile_menu::OPEN.write() = true,
+            Layer::LabelMenu => *label_menu::OPEN.write() = true,
+            Layer::PaperPicker => paper_picker::open_picker(),
+            Layer::ToolbarMenu => toolbar_menu::ToolbarMenu::Fit.toggle(),
+            Layer::MenuBar => *menu_bar::OPEN_MENU.write() = Some("File"),
+            Layer::ContextMenu => {
+                *actions::MENU.write() = Some(actions::MenuState {
+                    x: 0.0,
+                    y: 0.0,
+                    target: None,
+                });
+            }
+            Layer::Queue => *print::queue_drawer::QUEUE_OPEN.write() = true,
+            Layer::Tools => *shell::OVERLAY_PANEL.write() = Some("rail"),
+            Layer::OpenQuestion => {
+                let document = test_label_document(40_000, 30_000);
+                *file_bar::OPEN_PENDING.write() = Some((
+                    "other.reyin.json".into(),
+                    None,
+                    document,
+                    Default::default(),
+                ));
+            }
+            Layer::NewQuestion => *file_bar::NEW_PENDING.write() = true,
+            Layer::Welcome => *welcome::WELCOME_OPEN.write() = true,
+        }
+    }
+
+    #[test]
+    fn every_layer_is_opened_and_closed_by_the_signal_its_screen_uses() {
+        // One layer at a time: it reads as open only once opened, and as closed once Back has
+        // closed it. A layer that read or cleared some other signal would be skipped by Back,
+        // and the layer under it would close first.
+        in_page(Tab::Design, |tab| {
+            *welcome::WELCOME_OPEN.write() = false;
+            for layer in Layer::BACK {
+                assert!(
+                    Layer::BACK.iter().all(|l| !l.is_open()),
+                    "{layer:?} starts closed"
+                );
+                open(layer);
+                for other in Layer::BACK {
+                    assert_eq!(
+                        other.is_open(),
+                        other == layer,
+                        "{layer:?} opened, {other:?}"
+                    );
+                }
+                assert_eq!(topmost(&Layer::BACK, Layer::is_open), Some(layer));
+                layer.close(tab);
+                assert!(!layer.is_open(), "{layer:?} is closed by its own close");
+            }
+        });
+    }
+
+    #[test]
+    fn back_closes_whichever_toolbar_menu_is_open() {
+        use toolbar_menu::ToolbarMenu::{Fit, MoreTools, Panels};
+        in_page(Tab::Design, |tab| {
+            *welcome::WELCOME_OPEN.write() = false;
+            for menu in [Panels, MoreTools, Fit] {
+                menu.toggle();
+                assert!(Layer::ToolbarMenu.is_open(), "{menu:?} is a layer");
+                assert!(close_topmost(&Layer::BACK, tab));
+                assert!(!menu.is_open() && !Layer::ToolbarMenu.is_open(), "{menu:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn back_cancels_the_open_offer_the_way_its_cancel_button_does() {
+        in_page(Tab::Design, |tab| {
+            let before = *file_bar::OPEN_REQUEST.peek();
+            open(Layer::OpenQuestion);
+            assert!(close_topmost(&Layer::BACK, tab));
+            // The Cancel button invalidates a read of the file that is still under way.
+            assert_ne!(*file_bar::OPEN_REQUEST.peek(), before);
+        });
+    }
+
+    #[test]
+    fn two_quick_backs_close_at_most_two_things() {
+        in_page(Tab::Design, |tab| {
+            *settings::SETTINGS_OPEN.write() = true;
+            *print::queue_drawer::QUEUE_OPEN.write() = true;
+            *file_bar::NEW_PENDING.write() = true;
+            assert!(close_topmost(&Layer::BACK, tab));
+            assert!(close_topmost(&Layer::BACK, tab));
+            assert!(!*settings::SETTINGS_OPEN.peek(), "the dialog went first");
+            assert!(!*print::queue_drawer::QUEUE_OPEN.peek(), "then the sheet");
+            assert!(
+                *file_bar::NEW_PENDING.peek(),
+                "the third is left for a third Back"
+            );
+        });
+    }
+
+    #[test]
+    fn back_answers_no_to_a_question_and_changes_nothing() {
+        in_page(Tab::Design, |tab| {
+            let before = *file_bar::LABEL_EPOCH.peek();
+            let document = test_label_document(40_000, 30_000);
+            *file_bar::OPEN_PENDING.write() = Some((
+                "other.reyin.json".into(),
+                None,
+                document,
+                Default::default(),
+            ));
+            assert!(close_topmost(&Layer::BACK, tab));
+            assert!(
+                file_bar::OPEN_PENDING.peek().is_none(),
+                "the offer is dropped"
+            );
+            *file_bar::NEW_PENDING.write() = true;
+            assert!(close_topmost(&Layer::BACK, tab));
+            assert!(!*file_bar::NEW_PENDING.peek());
+            assert_eq!(
+                *file_bar::LABEL_EPOCH.peek(),
+                before,
+                "no label was replaced"
+            );
+        });
+    }
+
+    #[test]
+    fn back_closes_the_welcome_screen_onto_the_canvas() {
+        in_page(Tab::Print, |tab| {
+            *welcome::WELCOME_OPEN.write() = true;
+            assert!(close_topmost(&Layer::BACK, tab));
+            assert!(!*welcome::WELCOME_OPEN.peek());
+            assert_eq!(*tab.peek(), Tab::Design);
+        });
+    }
+
+    #[test]
+    fn a_panels_sheet_that_is_not_drawn_does_not_take_a_back() {
+        in_page(Tab::Design, |tab| {
+            // The docked panels asked for where the layout has no drawer panels draw nothing.
+            *welcome::WELCOME_OPEN.write() = false;
+            *shell::OVERLAY_PANEL.write() = Some("panels");
+            assert!(!Layer::Tools.is_open());
+            assert!(!close_topmost(&Layer::BACK, tab));
+            *shell::OVERLAY_PANEL.write() = Some("rail");
+            assert!(Layer::Tools.is_open());
+        });
+    }
+
+    #[cfg(kind_mobile)]
+    #[test]
+    fn back_leaves_only_when_the_screen_is_the_design_canvas_with_nothing_open() {
+        // A real press: the open dialog first, then the app is left (no host here, so nothing
+        // moves, but the step is the one that would).
+        in_page(Tab::Design, |tab| {
+            *welcome::WELCOME_OPEN.write() = false;
+            *settings::SETTINGS_OPEN.write() = true;
+            back_pressed(tab);
+            assert!(!*settings::SETTINGS_OPEN.peek());
+            assert_eq!(back_step(Layer::is_open, *tab.peek()), BackStep::Leave);
+        });
     }
 }
 

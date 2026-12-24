@@ -94,14 +94,16 @@ fn the_frozen_record_matches_the_code() {
         listed.iter().collect::<Vec<_>>()
     );
     // A new revision is an additive 1.x change: list it in the record, add a fixture
-    // under fixtures/versions and a gate here.
+    // under fixtures/versions and a gate here. Revision 5 is read by the editor only (the
+    // model ignores its key), so its fixture and gate live in reyin-editor-core.
     assert_eq!(
         [
             EMBEDDED_IMAGE_SCHEMA_VERSION,
             TEXT_DECORATION_SCHEMA_VERSION,
-            TEXT_RUNS_SCHEMA_VERSION
+            TEXT_RUNS_SCHEMA_VERSION,
+            EDITOR_VALUES_SCHEMA_VERSION
         ],
-        [2, 3, 4]
+        [2, 3, 4, 5]
     );
     let schema = std::fs::read_to_string(root.join(record["schema"].as_str().expect("schema")))
         .expect("the schema file the record names");

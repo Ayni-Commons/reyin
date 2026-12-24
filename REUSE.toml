@@ -147,6 +147,12 @@ precedence = "override"
 SPDX-FileCopyrightText = "The Servo Project Developers"
 SPDX-License-Identifier = "MPL-2.0"
 
+[[annotations]]
+path = ["vendor/tao-0.34.8/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2014-2021 The winit contributors", "2021-2023 Tauri Programme within The Commons Conservancy"]
+SPDX-License-Identifier = "Apache-2.0"
+
 # The placeholder launcher icons and launch images of the Flutter example come from the Flutter
 # project templates.
 [[annotations]]
@@ -183,6 +189,12 @@ path = ["vendor/patches/rav1e-*.patch"]
 precedence = "override"
 SPDX-FileCopyrightText = ["2017-2023 the rav1e contributors", "2026 Fernando Sanjar Mazzilli"]
 SPDX-License-Identifier = "BSD-2-Clause"
+
+[[annotations]]
+path = ["vendor/patches/tao-*.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2021-2023 Tauri Programme within The Commons Conservancy", "2026 Fernando Sanjar Mazzilli"]
+SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
 path = ["vendor/patches/selectors-*.patch"]

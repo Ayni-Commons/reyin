@@ -330,12 +330,8 @@ class BleHost(
     fun cancelAll() {
         scanCallback?.let { runCatching { adapter?.bluetoothLeScanner?.stopScan(it) } }
         scanCallback = null
-        val pending = pendingOperation.keys.toList()
-        for (key in pending) {
-            val target = pendingOperation.remove(key) ?: continue
-            handler.post {
-                target.error("E_TRANSPORT_TIMEOUT", "Host request timed out", null)
-            }
+        failPending(pendingOperation, "E_TRANSPORT_TIMEOUT", "Host request timed out") {
+            handler.post(it)
         }
     }
 
@@ -464,11 +460,16 @@ class BleHost(
     }
 
     private fun disconnect(state: GattConnection) {
-        pendingOperation.remove(state.id)
-        runCatching { state.gatt.disconnect() }
-        runCatching { state.gatt.close() }
-        connections.remove(state.id)
-        emit("ble.disconnect", mapOf("connection" to state.id))
+        endLink(
+            pendingOperation,
+            state.id,
+            teardown = {
+                runCatching { state.gatt.disconnect() }
+                runCatching { state.gatt.close() }
+                connections.remove(state.id)
+            },
+            tellRust = { emit("ble.disconnect", mapOf("connection" to state.id)) },
+        )
     }
 
     private fun hasProperty(
@@ -484,10 +485,44 @@ class BleHost(
             runCatching { state.gatt.close() }
         }
         connections.clear()
-        pendingOperation.clear()
+        failPending(pendingOperation, "E_TRANSPORT_GONE", "BLE stopped") { handler.post(it) }
     }
 
     private companion object {
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+    }
+}
+
+/**
+ * Ends one link on request: tears it down, tells Rust the link is down and settles the
+ * request that asked for it. Kept apart from the Bluetooth stack so it can be tested.
+ */
+internal fun endLink(
+    pending: MutableMap<Long, MethodChannel.Result>,
+    id: Long,
+    teardown: () -> Unit,
+    tellRust: () -> Unit,
+) {
+    val request = pending.remove(id)
+    teardown()
+    tellRust()
+    // Rust waits for this answer: without it a disconnect only ends by timeout.
+    request?.success(emptyMap<String, Any?>())
+}
+
+/**
+ * Answers every waiting request once with an error and forgets it. Rust waits for each
+ * answer, so clearing the map without this leaves them to end only by timeout.
+ */
+internal fun failPending(
+    pending: MutableMap<Long, MethodChannel.Result>,
+    code: String,
+    message: String,
+    post: (() -> Unit) -> Unit,
+) {
+    for (key in pending.keys.toList()) {
+        // remove() hands each request to exactly one caller, so none is answered twice.
+        val target = pending.remove(key) ?: continue
+        post { target.error(code, message, null) }
     }
 }

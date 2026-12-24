@@ -327,7 +327,7 @@ pub fn LayersPanel(mut editor: Signal<Editor>, selected: Signal<Option<usize>>) 
                     }
                     button {
                         class: "small",
-                        title: if sel_locked { "Locked: unlock to duplicate" } else { "Duplicate (Cmd/Ctrl+D)" },
+                        title: if sel_locked { "Locked: unlock to duplicate" } else { cmd_hint!("Duplicate (", "+D)") },
                         disabled: sel_locked,
                         onclick: move |_| { actions::run(editor, selected, Action::Duplicate); },
                         "Duplicate"
@@ -361,7 +361,7 @@ pub fn LayersPanel(mut editor: Signal<Editor>, selected: Signal<Option<usize>>) 
                     p { class: "status bad", role: "status", "{note()}" }
                 }
             }
-            p { class: "hint", "Drag rows to reorder; the Order menu and Cmd/Ctrl+Arrow keys do the same. Hidden layers stay listed and do not print." }
+            p { class: "hint", {cmd_hint!("Drag rows to reorder; the Order menu and ", "+Arrow keys do the same. Hidden layers stay listed and do not print.")} }
         }
     }
 }

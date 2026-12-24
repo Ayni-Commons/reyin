@@ -61,6 +61,10 @@ pub(crate) struct Inner {
     /// Makes every attempt's producer stop at this point (SE-3 M3 tests).
     #[cfg(test)]
     pub(crate) producer_fault: Mutex<Option<crate::pipeline::ProducerFault>>,
+    /// Moves the wall clock that pause expiry is measured against, so a test ages a
+    /// paused job without waiting a day.
+    #[cfg(test)]
+    pub(crate) clock_skew: Mutex<time::Duration>,
     /// Documents of `contains_secrets` jobs, kept in memory only.
     pub(crate) secrets: Mutex<HashMap<JobId, Bytes>>,
 }
@@ -425,6 +429,12 @@ impl Manager {
         Ok(())
     }
 
+    /// Move the wall clock that pause expiry is checked against (tests only).
+    #[cfg(test)]
+    pub(crate) fn skew_clock(&self, by: time::Duration) {
+        *crate::error::lock(&self.inner.clock_skew) = by;
+    }
+
     /// Subscribe to engine events.
     pub fn events(&self) -> tokio::sync::broadcast::Receiver<Event> {
         self.inner.bus.subscribe()
@@ -777,6 +787,8 @@ impl ManagerBuilder {
             teardown_gate: Mutex::new(None),
             #[cfg(test)]
             producer_fault: Mutex::new(None),
+            #[cfg(test)]
+            clock_skew: Mutex::new(time::Duration::ZERO),
             secrets: Mutex::new(HashMap::new()),
         });
 
@@ -807,8 +819,13 @@ impl ManagerBuilder {
 }
 
 /// Boot-time recovery: jobs interrupted by a host restart move to
-/// `paused(host-restarted)`; jobs whose data was never written to disk move
+/// `paused(host-restarted)`; jobs still waiting to start move to
+/// `held(host-restarted)`; jobs whose data was never written to disk move
 /// to `held(secrets-not-retained)`.
+///
+/// After a restart nothing prints until a person acts: a pending job left in
+/// the journal would otherwise start as soon as its printer's actor is free,
+/// for example when a paused job ahead of it expires to `held`.
 async fn startup_reload(inner: &Arc<Inner>) {
     let non_terminal = [
         JobState::Pending,
@@ -826,6 +843,9 @@ async fn startup_reload(inner: &Arc<Inner>) {
             row.pause_reason = Some(PauseReason::SecretsNotRetained);
         } else if matches!(row.state, JobState::Processing | JobState::Reconnecting) {
             row.state = JobState::Paused;
+            row.pause_reason = Some(PauseReason::HostRestarted);
+        } else if row.state == JobState::Pending {
+            row.state = JobState::Held;
             row.pause_reason = Some(PauseReason::HostRestarted);
         } else {
             continue;

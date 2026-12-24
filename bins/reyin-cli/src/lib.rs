@@ -32,25 +32,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::ArgMatches;
-
-/// The default data directory for this platform.
-///
-/// Journal, spool and control files live here, so the CLI and `reyind` agree on
-/// the same directory when no `--data-dir` is given.
-fn default_data_dir() -> PathBuf {
-    if cfg!(target_os = "macos") {
-        if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home).join("Library/Application Support/Reyin");
-        }
-    } else if cfg!(windows) {
-        if let Some(program_data) = std::env::var_os("ProgramData") {
-            return PathBuf::from(program_data).join("Reyin");
-        }
-    } else if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join(".local/share/reyin");
-    }
-    std::env::temp_dir().join("reyin-cli")
-}
+use reyin_core::paths::{self, PathsError, Program};
 
 /// Global flags shared by every command.
 pub(crate) struct Global {
@@ -61,6 +43,11 @@ pub(crate) struct Global {
     /// The control directory of the service-user mode as given (`--control-dir`, else the
     /// environment variable `REYIN_CONTROL_DIR`), unchecked: only the commands that talk to
     /// the daemon read it, and they refuse a value that is set but unusable.
+    // Windows has no service-user mode yet: the value is parsed there and read by nothing.
+    #[cfg_attr(
+        not(unix),
+        allow(dead_code, reason = "only the Unix control commands read it")
+    )]
     pub(crate) control_dir: Option<std::ffi::OsString>,
     /// Use simulator transports instead of hardware.
     pub(crate) sim: bool,
@@ -71,12 +58,15 @@ pub(crate) struct Global {
 }
 
 impl Global {
-    fn from(matches: &ArgMatches) -> Self {
-        let data_dir = matches
-            .get_one::<PathBuf>("data-dir")
-            .cloned()
-            .unwrap_or_else(default_data_dir);
-        Self {
+    /// The global flags, with the data folder from the rule every program shares: the flag,
+    /// else `REYIN_DATA_DIR`, else the platform default (which Windows may refuse).
+    fn from(matches: &ArgMatches) -> Result<Self, PathsError> {
+        let data_dir = paths::resolve(
+            matches.get_one::<PathBuf>("data-dir").cloned(),
+            std::env::var_os(paths::DATA_DIR_ENV),
+            Program::Cli,
+        )?;
+        Ok(Self {
             json: matches.get_flag("json"),
             data_dir,
             control_dir: matches
@@ -91,13 +81,22 @@ impl Global {
                 .cloned()
                 .collect(),
             pdf_input: matches.get_flag("pdf-input"),
-        }
+        })
     }
+}
+
+/// The sentence for a data folder that cannot be named: the error and its fixed code, never a path.
+fn refusal_text(error: PathsError) -> String {
+    format!("{error} ({})", error.code())
 }
 
 /// Run one command tree invocation and return its process exit code.
 pub async fn dispatch(matches: &ArgMatches) -> ExitCode {
-    let global = Global::from(matches);
+    let global = match Global::from(matches) {
+        Ok(global) => global,
+        // A plain refusal with a fixed code; no other folder is tried instead.
+        Err(error) => return output::usage(matches.get_flag("json"), &refusal_text(error)),
+    };
     let Some((name, sub)) = matches.subcommand() else {
         return output::usage(global.json, "a command is required");
     };
@@ -154,18 +153,15 @@ pub fn command() -> clap::Command {
 mod tests {
     use super::*;
 
+    /// The one refusal this rule can give: a fixed sentence and its code, never a path, and
+    /// nothing that names another folder to use instead.
     #[test]
-    fn default_data_dir_is_home_relative() {
-        let dir = default_data_dir();
-        if cfg!(target_os = "macos") {
-            assert!(
-                dir.to_string_lossy()
-                    .ends_with("Library/Application Support/Reyin")
-            );
-        } else if cfg!(windows) {
-            assert!(dir.to_string_lossy().ends_with("Reyin"));
-        } else {
-            assert!(dir.to_string_lossy().ends_with(".local/share/reyin"));
-        }
+    fn a_missing_windows_folder_is_refused_in_plain_words() {
+        let text = refusal_text(PathsError::LocalDataFolderMissing);
+        assert_eq!(
+            text,
+            "Windows did not give Reyin a local application-data folder, so it has no data folder to use (local_data_folder_missing)"
+        );
+        assert!(!text.contains(['/', '\\']));
     }
 }

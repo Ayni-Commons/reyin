@@ -347,6 +347,17 @@ pub fn effective_dpi(
     }
 }
 
+/// A variable as a sentence names it: its label up to any note in brackets
+/// ("SKU (at most 10 characters fit the barcode)" is "SKU"), else its key.
+pub fn variable_name(decl: &reyin_model::label::VariableDecl) -> String {
+    let label = decl.label.split(" (").next().unwrap_or_default().trim();
+    if label.is_empty() {
+        decl.key.clone()
+    } else {
+        label.to_string()
+    }
+}
+
 /// The largest text size in points the renderer accepts at `dpi_y`: at most 1000 pt
 /// and at most 2048 device pixels.
 pub fn max_text_size_pt(dpi_y: u16) -> f32 {
@@ -515,6 +526,81 @@ impl Editor {
             engine: Engine::new(),
             date_clock: DateClock::Live,
         }
+    }
+
+    /// A new editor holding `document` and the values typed for it, as a label file is
+    /// opened: the values are where the panel shows them, and there is nothing to undo.
+    pub fn with_values(document: LabelDocument, values: DataRecord) -> Self {
+        Self {
+            variables: values,
+            ..Self::new(document)
+        }
+    }
+
+    /// The keys of the required variables that have no value and no default, in
+    /// declaration order: what a person must type before the label prints. A Counter and
+    /// a Date with a rule are never missing (the label supplies them).
+    pub fn missing_values(&self) -> Vec<String> {
+        use reyin_model::label::VariableKind;
+        self.document
+            .variables
+            .iter()
+            .filter(|v| v.required && v.default.as_ref().is_none_or(Value::is_null))
+            .filter(|v| {
+                !matches!(
+                    v.kind,
+                    VariableKind::Counter { .. } | VariableKind::Date { rule: Some(_) }
+                )
+            })
+            .filter(|v| self.variables.get(&v.key).is_none_or(Value::is_null))
+            .map(|v| v.key.clone())
+            .collect()
+    }
+
+    /// The label as designed, for a view: a required variable with no value does not stop
+    /// the whole label. It is drawn with a stand-in: a text shows the variable's name (so
+    /// a barcode it feeds still draws), a number 0, a choice its first option, a date
+    /// today; the other kinds are drawn empty. Printing never uses this; it resolves with
+    /// [`Editor::resolve`], which still asks for every required value.
+    pub fn resolve_design(&self) -> Result<ResolvedLabel, ResolveError> {
+        use reyin_model::label::VariableKind;
+        let missing = self.missing_values();
+        if missing.is_empty() {
+            return self.resolve(&DataRecord::new());
+        }
+        let mut design = self.document.clone();
+        let mut values = self.variables.clone();
+        let today = || {
+            let format = time::format_description::well_known::Rfc3339;
+            self.date_clock.at().0.format(&format).ok()
+        };
+        for decl in &mut design.variables {
+            if !missing.contains(&decl.key) {
+                continue;
+            }
+            // A stand-in the engine accepts: a text shows the variable's name, which also
+            // gives a barcode it feeds something to draw; the others the nearest neutral value.
+            let stand_in = match &decl.kind {
+                VariableKind::Text { max_len } | VariableKind::Multiline { max_len } => {
+                    let cut = max_len.map_or(usize::MAX, |n| n as usize);
+                    Some(Value::from(
+                        variable_name(decl).chars().take(cut).collect::<String>(),
+                    ))
+                }
+                VariableKind::Number { .. } => Some(Value::from(0)),
+                VariableKind::Choice { options } => options.first().cloned().map(Value::from),
+                VariableKind::Date { .. } => today().map(Value::from),
+                _ => None,
+            };
+            match stand_in {
+                Some(value) => {
+                    values.insert(decl.key.clone(), value);
+                }
+                None => decl.required = false,
+            }
+        }
+        let (mut labels, _) = self.resolve_document(&design, &values, &DataRecord::new(), 1)?;
+        Ok(labels.remove(0))
     }
 
     /// The clock Date elements resolve against.
@@ -843,16 +929,8 @@ impl Editor {
     /// caller has its styled runs checked; one from the history is the exact state
     /// this editor held before and is put back as it was.
     fn mutate(&mut self, cmd: &Command, trust: Trust) -> Result<Command, EditError> {
-        use reyin_model::label::{EMBEDDED_IMAGE_SCHEMA_VERSION, TEXT_RUNS_SCHEMA_VERSION};
-        let needed = |doc: &LabelDocument| {
-            LabelDocument::required_element_schema_version(&doc.elements).max(
-                if doc.meta.images.is_empty() {
-                    1
-                } else {
-                    EMBEDDED_IMAGE_SCHEMA_VERSION
-                },
-            )
-        };
+        use reyin_model::label::TEXT_RUNS_SCHEMA_VERSION;
+        let needed = LabelDocument::required_schema_version;
         // Styled runs are the only thing that needs their label version, so an
         // element edit that removes the last of them gives the version back: a
         // word made bold and plain again leaves the file as it was.

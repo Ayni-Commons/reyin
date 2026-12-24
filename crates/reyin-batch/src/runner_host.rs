@@ -163,6 +163,21 @@ pub trait RunnerHost: Send + Sync {
         }
     }
 
+    /// Release a job that core holds (`Job::release`). The runner calls this only for a chunk
+    /// job that core held at a restart before it started (reason `HostRestarted`), when a
+    /// person resumes the batch: nothing of it was sent, so nothing can print twice.
+    ///
+    /// The default refuses (`E_UNSUPPORTED_OPTION`): the job stays held and the batch waits.
+    fn release_job(&self, job: &JobId) -> impl Future<Output = Result<(), Error>> + Send {
+        let _ = job;
+        async {
+            Err(Error::new(
+                ErrorCode::EUnsupportedOption,
+                "this host cannot release a job",
+            ))
+        }
+    }
+
     /// A chunk's job reached a terminal state in core, or core no longer knows it. The
     /// runner calls it every time it learns that, and it can call it again for the same
     /// chunk. A host that holds secret values for the chunk's rows overwrites them here

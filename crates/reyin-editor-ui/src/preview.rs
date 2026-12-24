@@ -137,6 +137,128 @@ pub(crate) fn render_preview_with_assets(
     })
 }
 
+/// Text that had to shrink below this size (points) is worth a word to the person.
+const SMALL_TEXT_PT: f32 = 6.0;
+
+/// What drawing the text of the printed copies shows.
+#[derive(Debug, Default)]
+pub(crate) struct TextCheck {
+    /// Elements with text cut off on some copy.
+    pub(crate) cut_off: Vec<String>,
+    /// Elements whose text shrank below [`SMALL_TEXT_PT`] on some copy, with the
+    /// smallest size in points.
+    pub(crate) small: Vec<(String, f32)>,
+}
+
+impl TextCheck {
+    fn add(&mut self, warnings: Vec<reyin_render::LayoutWarning>) {
+        use reyin_render::LayoutWarning;
+        for warning in warnings {
+            match warning {
+                LayoutWarning::TextCutOff { element } if !self.cut_off.contains(&element) => {
+                    self.cut_off.push(element);
+                }
+                LayoutWarning::TextShrunk { element, to_pt } if to_pt < SMALL_TEXT_PT => {
+                    match self.small.iter_mut().find(|(id, _)| *id == element) {
+                        Some((_, smallest)) => *smallest = smallest.min(to_pt),
+                        None => self.small.push((element, to_pt)),
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Lay out the printed copies of one label and collect what happens to their text.
+/// A label that cannot be laid out gives nothing: the drawing error already says why.
+///
+/// The first copy is laid out whole. A later copy differs only where a Counter
+/// runs, so only its text is looked at again, without drawing its pictures and
+/// codes. That keeps the longest run one press sends quick enough for the screen.
+pub(crate) fn text_check(copies: &[ResolvedLabel]) -> TextCheck {
+    let mut check = TextCheck::default();
+    let Some((first, rest)) = copies.split_first() else {
+        return check;
+    };
+    let Ok(assets) = reyin_model::label::decode_embedded_images(&first.meta.images) else {
+        return check;
+    };
+    let dpi = reyin_editor_core::effective_dpi(first.media.dpi, None);
+    let Ok(target) = device(media_profile(&first.media), dpi) else {
+        return check;
+    };
+    let renderer = Renderer::new(FontSet::bundled());
+    let mut lay_out = |label: &ResolvedLabel| {
+        if let Ok(layout) = renderer.layout(label, &assets, &target, NOW) {
+            check.add(layout.warnings);
+        }
+    };
+    lay_out(first);
+    for copy in rest {
+        if let Some(changed) = changed_text(first, copy) {
+            lay_out(&changed);
+        }
+    }
+    check
+}
+
+/// What of `copy` has to be laid out to check text it does not share with `first`,
+/// or `None` when they are the same. On a fixed length that is the elements with
+/// different text. A length that follows its content depends on every element, so
+/// all stay, with pictures and codes as plain boxes.
+fn changed_text(first: &ResolvedLabel, copy: &ResolvedLabel) -> Option<ResolvedLabel> {
+    use reyin_model::label::{Element, LengthMode};
+    if copy.elements == first.elements {
+        return None;
+    }
+    let mut changed = copy.clone();
+    if !matches!(copy.length_mode, LengthMode::Fixed) {
+        changed.elements = copy.elements.iter().map(boxed).collect();
+    } else {
+        changed.elements = copy
+            .elements
+            .iter()
+            .enumerate()
+            .filter(|&(index, element)| {
+                first.elements.get(index) != Some(element)
+                    && matches!(
+                        element,
+                        Element::Text(_)
+                            | Element::Date(_)
+                            | Element::Counter(_)
+                            | Element::Table(_)
+                            | Element::Group(_)
+                    )
+            })
+            .map(|(_, element)| boxed(element))
+            .collect();
+    }
+    Some(changed)
+}
+
+/// `element`, with a picture or a code as an empty box in the same place. The box
+/// ends where the element ends, so an automatic length stays the same, and costs
+/// next to nothing to lay out.
+fn boxed(element: &reyin_model::label::Element) -> reyin_model::label::Element {
+    use reyin_model::label::{Element, Fill, GroupElement, RectElement};
+    match element {
+        Element::Image(_) | Element::Barcode(_) | Element::Qr(_) | Element::Matrix2d(_) => {
+            Element::Rect(RectElement {
+                common: element.common().clone(),
+                stroke_um: Um(0),
+                fill: Fill::None,
+                corner_radius_um: Um(0),
+            })
+        }
+        Element::Group(group) => Element::Group(GroupElement {
+            common: group.common.clone(),
+            children: group.children.iter().map(boxed).collect(),
+        }),
+        other => other.clone(),
+    }
+}
+
 /// Why a bounded drawing was not made (the host turns each into a fixed sentence).
 #[cfg(feature = "native-api")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -309,6 +431,82 @@ mod tests {
             render_preview_png_scaled(&resolved, k)
                 .unwrap_or_else(|e| panic!("continuous stock draws at k={k}: {e}"));
         }
+    }
+
+    /// A continuous label's length follows its content, so a later copy keeps what
+    /// sets it. A picture or a code only has to end where it ends: drawing it again
+    /// for every number is what made the check slow.
+    #[test]
+    fn a_later_copy_of_a_fixed_label_draws_no_code_again() {
+        use reyin_model::label::Element;
+        let json = r#"{"schemaVersion":1,"id":"01J8PK2R0V0A1B2C3D4E5FGH6J","name":"t",
+            "media":{"size":{"width":50000,"length":50000},"kind":"die-cut","dpi":"use-printer"},
+            "variables":[{"key":"lot","label":"Lot","kind":{"type":"counter","start":1,"step":1,"pad":0}}],
+            "elements":[{"type":"group","id":"pair","frame":{"x":0,"y":0,"w":50000,"h":40000},"children":[
+                {"type":"text","id":"line","frame":{"x":2000,"y":2000,"w":40000,"h":8000},"text":"Lot {{lot}}"},
+                {"type":"qr","id":"code","frame":{"x":2000,"y":12000,"w":22000,"h":22000},
+                 "payload":{"format":"url","url":"https://reyin.example.com"},"ecc":"M","minModuleUm":400}]}],
+            "meta":{"created":"2026-01-01T00:00:00Z","modified":"2026-01-01T00:00:00Z"}}"#;
+        let editor = reyin_editor_core::Editor::new(
+            LabelDocument::from_json_slice(json.as_bytes()).expect("label parses"),
+        );
+        let copies = crate::resolve_copies_at(&editor, Some(203), 2).expect("resolves");
+        let changed = changed_text(&copies[0], &copies[1]).expect("the number differs");
+        let [Element::Group(group)] = changed.elements.as_slice() else {
+            panic!("only the group changed");
+        };
+        assert_eq!(group.children.len(), 2);
+        assert!(!group.children.iter().any(|e| matches!(e, Element::Qr(_))));
+    }
+
+    #[test]
+    fn a_later_copy_of_a_continuous_label_draws_no_code_again() {
+        let qr = r#"{"type":"qr","id":"ID","frame":{"x":2000,"y":Y,"w":22000,"h":22000},
+            "payload":{"format":"url","url":"https://reyin.example.com"},"ecc":"M","minModuleUm":400}"#;
+        let code = |id: &str, y: i32| qr.replace("ID", id).replace('Y', &y.to_string());
+        let json = format!(
+            r#"{{"schemaVersion":1,"id":"01J8PK2R0V0A1B2C3D4E5FGH6J","name":"t",
+            "lengthMode":{{"mode":"auto","endMargin":2000,"min":10000,"max":300000}},
+            "media":{{"size":{{"width":50000}},"kind":"continuous","dpi":"use-printer"}},
+            "variables":[{{"key":"lot","label":"Lot","kind":{{"type":"counter","start":1,"step":1,"pad":0}}}}],
+            "elements":[
+                {{"type":"text","id":"line","frame":{{"x":2000,"y":2000,"w":40000,"h":8000}},"text":"Lot {{{{lot}}}}"}},
+                {{"type":"group","id":"pair","frame":{{"x":0,"y":10000,"w":50000,"h":22000}},"children":[{inner}]}},
+                {outer}],
+            "meta":{{"created":"2026-01-01T00:00:00Z","modified":"2026-01-01T00:00:00Z"}}}}"#,
+            inner = code("inner", 0),
+            outer = code("outer", 34_000),
+        );
+        let editor = reyin_editor_core::Editor::new(
+            LabelDocument::from_json_slice(json.as_bytes()).expect("label parses"),
+        );
+        let copies = crate::resolve_copies_at(&editor, Some(203), 2).expect("resolves");
+        let changed = changed_text(&copies[0], &copies[1]).expect("the number differs");
+
+        fn codes(elements: &[reyin_model::label::Element]) -> usize {
+            use reyin_model::label::Element;
+            elements
+                .iter()
+                .map(|element| match element {
+                    Element::Qr(_) => 1,
+                    Element::Group(group) => codes(&group.children),
+                    _ => 0,
+                })
+                .sum()
+        }
+        assert_eq!(codes(&copies[1].elements), 2);
+        assert_eq!(codes(&changed.elements), 0);
+
+        // It is still as long as the label that prints, set here by the lowest code.
+        let length = |label: &ResolvedLabel| {
+            let target = device(media_profile(&label.media), Dpi::square(203)).expect("device");
+            Renderer::new(FontSet::bundled())
+                .layout(label, &reyin_render::NoAssets, &target, NOW)
+                .expect("lays out")
+                .page
+                .length
+        };
+        assert_eq!(length(&changed), length(&copies[1]));
     }
 
     /// The preview device answers for every size and resolution the editor accepts:

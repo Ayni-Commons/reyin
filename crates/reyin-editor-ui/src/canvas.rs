@@ -184,6 +184,9 @@ pub struct PreviewView {
     /// width in canvas pixels, so `w / dots_w` is how far the canvas stretches it.
     dots_w: f64,
     err: String,
+    /// What the canvas says above the picture: which values to type before the whole
+    /// label shows (a label saved without its values). Empty for a complete label.
+    pub(crate) note: String,
     /// Elements the engine cannot draw: (id, reason). The rest still draw.
     pub(crate) failures: Vec<(String, String)>,
     /// Layout warnings of the last successful draw.
@@ -198,6 +201,7 @@ impl PreviewView {
             h: 0.0,
             dots_w: 0.0,
             err,
+            note: String::new(),
             failures: Vec::new(),
             warnings: Vec::new(),
         }
@@ -1057,6 +1061,7 @@ pub fn Canvas(
         h: page_h,
         dots_w: preview_dots_w,
         err: preview_err,
+        note: preview_note,
         failures: preview_failures,
         ..
     } = view();
@@ -1087,7 +1092,7 @@ pub fn Canvas(
         #[cfg(not(feature = "desktop"))]
         let _pending = crate::capture::pending_through_frame();
         let ed = editor.read();
-        let resolved = crate::resolve_at(&ed, printer_dpi()).ok()?;
+        let (resolved, _) = crate::resolve_for_view(&ed, printer_dpi()).ok()?;
         crate::preview::render_preview_png_scaled(&resolved, k)
             .ok()
             .map(|png| format!("data:image/png;base64,{}", BASE64.encode(&png)))
@@ -1456,6 +1461,9 @@ pub fn Canvas(
                 div {
                     class: "canvas-frame",
                         style: "width:{page_w * zoom}px; height:{page_h * zoom}px; flex:none; position:relative;",
+                        if !preview_note.is_empty() && has_preview {
+                            p { class: "preview-note", role: "status", "{preview_note}" }
+                        }
                         if paper_warn && has_preview {
                             p { class: "paper-note warn", role: "status", "{crate::paper_picker::LOW_CONTRAST_WARNING}" }
                         } else if paper_named && has_preview {
@@ -2235,8 +2243,8 @@ pub fn use_preview(editor: Signal<Editor>) -> Memo<PreviewView> {
         #[cfg(not(feature = "desktop"))]
         let _pending = crate::capture::pending_through_frame();
         let ed = editor.read();
-        match crate::resolve_at(&ed, printer_dpi()) {
-            Ok(r) => match render_preview(&r) {
+        match crate::resolve_for_view(&ed, printer_dpi()) {
+            Ok((r, note)) => match render_preview(&r) {
                 Ok(p) => PreviewView {
                     src: Some(format!("data:image/png;base64,{}", BASE64.encode(&p.png))),
                     // The picture has one pixel per dot at the label's resolution; the
@@ -2245,6 +2253,7 @@ pub fn use_preview(editor: Signal<Editor>) -> Memo<PreviewView> {
                     h: p.page_height * f64::from(PREVIEW_DPI) / f64::from(p.dpi.y),
                     dots_w: p.page_width,
                     err: String::new(),
+                    note,
                     failures: Vec::new(),
                     warnings: p.warnings,
                 },
@@ -2261,6 +2270,7 @@ pub fn use_preview(editor: Signal<Editor>) -> Memo<PreviewView> {
                             h: p.page_height * f64::from(PREVIEW_DPI) / f64::from(p.dpi.y),
                             dots_w: p.page_width,
                             err: String::new(),
+                            note,
                             failures: failing,
                             warnings: p.warnings,
                         },
@@ -2944,7 +2954,7 @@ console.log(JSON.stringify({ quick: toolbar.style.visibility, palette: palette.s
                 doc.elements.clear();
                 doc.elements
                     .push(serde_json::from_value(text.clone()).expect("a text element"));
-                doc.schema_version = reyin_model::label::LABEL_SCHEMA_VERSION;
+                doc.schema_version = reyin_model::label::TEXT_RUNS_SCHEMA_VERSION;
                 Editor::new(doc)
             });
             rsx! { CanvasTextEditor { editor, index: 0, printer_dpi: None, zoom: 1.0 } }

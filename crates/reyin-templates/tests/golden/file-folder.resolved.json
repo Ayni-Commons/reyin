@@ -65,7 +65,7 @@
       "printIf": null,
       "text": "Invoices 2026",
       "font": null,
-      "sizePt": 12.0,
+      "sizePt": 10.0,
       "weight": 700,
       "italic": false,
       "align": "left",
@@ -95,7 +95,7 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     },
     {
@@ -119,7 +119,7 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     }
   ],

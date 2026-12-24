@@ -15,6 +15,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bytes::Bytes;
+// Only the tests whose child is a shell script use it; those are Unix only.
+#[cfg(unix)]
 use reyin_model::ErrorCode;
 use reyin_pdf::PdfBackend;
 use reyin_pdf::worker::WorkerBackend;

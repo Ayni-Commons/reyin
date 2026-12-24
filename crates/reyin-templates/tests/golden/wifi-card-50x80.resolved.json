@@ -74,7 +74,7 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     },
     {
@@ -82,9 +82,9 @@
       "id": "ssid-line",
       "frame": {
         "x": 2500,
-        "y": 6300,
+        "y": 6100,
         "w": 45000,
-        "h": 7000
+        "h": 12800
       },
       "rotation": 0,
       "locked": false,
@@ -92,13 +92,13 @@
       "printIf": null,
       "text": "Network name",
       "font": null,
-      "sizePt": 14.0,
+      "sizePt": 10.0,
       "weight": 700,
       "italic": false,
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "shrink",
+      "fit": "wrap",
       "invert": false
     },
     {
@@ -106,7 +106,7 @@
       "id": "title-rule",
       "frame": {
         "x": 2500,
-        "y": 14600,
+        "y": 19300,
         "w": 45000,
         "h": 200
       },
@@ -123,9 +123,9 @@
       "id": "password-label",
       "frame": {
         "x": 2500,
-        "y": 16600,
+        "y": 19500,
         "w": 45000,
-        "h": 3600
+        "h": 3500
       },
       "rotation": 0,
       "locked": false,
@@ -139,7 +139,7 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     },
     {
@@ -147,9 +147,9 @@
       "id": "password-line",
       "frame": {
         "x": 2500,
-        "y": 20200,
+        "y": 23000,
         "w": 45000,
-        "h": 6000
+        "h": 10300
       },
       "rotation": 0,
       "locked": false,
@@ -157,23 +157,23 @@
       "printIf": null,
       "text": "Wi-Fi password",
       "font": "Noto Sans Mono",
-      "sizePt": 11.0,
+      "sizePt": 8.0,
       "weight": 700,
       "italic": false,
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "shrink",
+      "fit": "wrap",
       "invert": false
     },
     {
       "type": "qr",
       "id": "wifi-qr",
       "frame": {
-        "x": 6000,
-        "y": 29000,
-        "w": 38000,
-        "h": 38000
+        "x": 8250,
+        "y": 33500,
+        "w": 33500,
+        "h": 33500
       },
       "rotation": 0,
       "locked": false,
@@ -212,7 +212,7 @@
       "align": "center",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     }
   ],

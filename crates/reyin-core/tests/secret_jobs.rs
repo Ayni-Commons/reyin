@@ -1,4 +1,4 @@
-//! CORE-S1 / LP-822 (finding CUR-03): a job with secret values leaves no
+//! A job with secret values leaves no
 //! value-derived bytes in the data directory: not the value, not a digest of the
 //! resolved document, not an encoding of either. The scan reads every file under
 //! the data directory (journal, WAL, shared memory, spool, lock file).
@@ -136,6 +136,16 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// A lock file that a live manager holds. Windows locks are mandatory, so its bytes cannot be
+/// read while the manager runs (error 33); it is never written, so an empty length shows it
+/// holds no secret.
+fn held_lock_file(path: &Path, error: &std::io::Error) -> bool {
+    const ERROR_LOCK_VIOLATION: i32 = 33;
+    cfg!(windows)
+        && error.raw_os_error() == Some(ERROR_LOCK_VIOLATION)
+        && std::fs::metadata(path).is_ok_and(|m| m.len() == 0)
+}
+
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
 }
@@ -205,6 +215,7 @@ fn scan(dir: &Path, needles: &[(String, Vec<u8>)]) -> Vec<String> {
             Ok(b) => b,
             // Vanished since it was listed.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) if held_lock_file(&path, &e) => continue,
             Err(e) => panic!("{}: {e}", path.display()),
         };
         let name = path.strip_prefix(dir).unwrap().display().to_string();

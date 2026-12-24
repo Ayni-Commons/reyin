@@ -77,10 +77,11 @@ use crate::pack::{
     ChunkInput, PackPlan, RunEntryKind, RunMember, RunView, SecretMac, build_chunks,
 };
 use crate::planner::record_bytes;
+use crate::queue::PartFate;
 use crate::stored::{from_core_row, from_core_state, parse_reason, to_core_state};
 use crate::{
     BatchConfig, BatchError, BatchId, BatchPauseReason, BatchState, Chunk, ChunkSubmission,
-    CoreStore, DriveOutcome, JobSnapshot, Lane, RecoveredBatch, RecoveredChunk, ResumeFrom,
+    CoreStore, Doubt, DriveOutcome, JobSnapshot, Lane, RecoveredBatch, RecoveredChunk, ResumeFrom,
     RetryOptions, RetryReport, RetryRow, RowCounts, RowState, Runner, RunnerHost, RunnerSetup,
     StartMode, StartOptions,
 };
@@ -573,6 +574,10 @@ impl RunnerHost for PackHost {
         self.manager.job(job).await?.resume(from).await
     }
 
+    async fn release_job(&self, job: &JobId) -> Result<(), Error> {
+        self.manager.job(job).await?.release().await
+    }
+
     fn chunk_ended(&self, _batch: &BatchId, _chunk_no: u32, rows: &[u32]) {
         if let Some(m) = &self.mat {
             m.wipe_secret_rows(rows);
@@ -775,6 +780,11 @@ impl PackRun {
             Err(BatchError::NotResumable) if self.inner.secrets => Err(BatchError::PackNeedsSecret),
             other => other,
         }
+    }
+
+    /// What the doubtful labels wait for (see [`Runner::doubt`]).
+    pub async fn doubt(&self) -> Result<Option<Doubt>, BatchError> {
+        self.inner.runner.lock().await.doubt().await
     }
 
     /// Resolve doubtful labels (see [`Runner::resolve_interrupted`]).
@@ -1591,7 +1601,7 @@ impl PackRuns {
     /// set to `Failed` with `E_JOURNAL` and nothing of it is sent; any other fault leaves it
     /// untouched for the next start.
     ///
-    /// Call it once at start, after [`CoreStore::recover`] for plain batches.
+    /// Call it once at start, before or after [`CoreStore::recover`] for plain batches.
     ///
     /// # Errors
     /// `Core` when the journal cannot be read.
@@ -1632,6 +1642,52 @@ impl PackRuns {
             }
         }
         Ok(out)
+    }
+
+    /// What may still become of a chunk job core holds or paused, when the run `id` it belongs
+    /// to is not among the pack runs loaded here. It only reads: a plain batch is checked with
+    /// its own recovery's rules, so the answer is the same whether that recovery
+    /// ([`CoreStore::recover`]) ran before, runs later or never runs. `values_lost` says that
+    /// core holds a job of the run because its secret values were not kept.
+    pub(crate) async fn part_fate(&self, id: &str, values_lost: bool) -> PartFate {
+        use reyin_core::batch_log::BatchState as Stored;
+        let Ok(batch) = id.parse::<BatchId>() else {
+            return PartFate::Lost;
+        };
+        let rec = match self.inner.store.log().info(id).await {
+            Ok(rec) => rec,
+            // The journal's clean-up removes old ended batches, never their jobs.
+            Err(e) if e.code == ErrorCode::EBatchNotFound => return PartFate::Lost,
+            Err(_) => return PartFate::MayRecover,
+        };
+        let open = matches!(
+            rec.state,
+            Stored::Pending | Stored::Running | Stored::Paused
+        );
+        // An ended or stopping run sends nothing more, and lost values cannot be sent.
+        if !open || values_lost {
+            return PartFate::Lost;
+        }
+        // An open pack run that is not loaded was put off until the next start.
+        if rec.kind == BatchKind::Pack {
+            return PartFate::MayRecover;
+        }
+        // Core still has the values, so the batch runs in this process, beside the queue. It
+        // has no records on disk to check.
+        if rec.contains_secrets {
+            return PartFate::Printable;
+        }
+        match self
+            .inner
+            .store
+            .load_batch(&batch, &self.inner.config)
+            .await
+        {
+            Ok(_) => PartFate::Printable,
+            // Its files cannot be trusted: recovery fails such a batch.
+            Err(BatchError::Store(_)) => PartFate::Lost,
+            Err(_) => PartFate::MayRecover,
+        }
     }
 
     /// Load one run by id, whatever its state: the way to retry a finished run after a

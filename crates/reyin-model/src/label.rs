@@ -17,7 +17,7 @@ use crate::options::{Dither, PrintOptions};
 use crate::units::Um;
 
 /// Current `label.json` schema version.
-pub const LABEL_SCHEMA_VERSION: u16 = 4;
+pub const LABEL_SCHEMA_VERSION: u16 = 5;
 
 /// First label schema version that preserves embedded images.
 pub const EMBEDDED_IMAGE_SCHEMA_VERSION: u16 = 2;
@@ -25,6 +25,10 @@ pub const EMBEDDED_IMAGE_SCHEMA_VERSION: u16 = 2;
 pub const TEXT_DECORATION_SCHEMA_VERSION: u16 = 3;
 /// First schema version with styled text runs (partial formatting inside one text element).
 pub const TEXT_RUNS_SCHEMA_VERSION: u16 = 4;
+/// First schema version whose file may carry `editorValues`, the values typed in the
+/// editor. The document model ignores that key: only the editor reads or writes it, and
+/// a document never holds this number for itself (see `reyin-editor-core::store`).
+pub const EDITOR_VALUES_SCHEMA_VERSION: u16 = 5;
 /// Largest number of styled runs one text element may carry.
 pub const MAX_TEXT_RUNS: usize = 256;
 
@@ -1152,6 +1156,13 @@ pub enum LabelParseError {
     Invalid(#[from] serde_json::Error),
 }
 
+/// Whether a JSON value nests deeper than [`MAX_JSON_DEPTH`], computed without
+/// recursion. A reader that takes a key out of a label file before parsing the rest runs
+/// this on the whole file first, so no part of it escapes the limit.
+pub fn json_too_deep(v: &serde_json::Value) -> bool {
+    json_depth_exceeds(v, MAX_JSON_DEPTH)
+}
+
 /// Depth of a JSON value, computed without recursion; stops early past `limit`.
 fn json_depth_exceeds(v: &serde_json::Value, limit: usize) -> bool {
     let mut stack = vec![(v, 1usize)];
@@ -1255,6 +1266,18 @@ impl LabelDocument {
         } else {
             1
         }
+    }
+
+    /// The lowest revision this document needs: the one its elements need, and at least
+    /// [`EMBEDDED_IMAGE_SCHEMA_VERSION`] when it embeds images. A writer uses it so a label
+    /// that does not use a newer addition stays readable by older readers.
+    pub fn required_schema_version(&self) -> u16 {
+        let images = if self.meta.images.is_empty() {
+            1
+        } else {
+            EMBEDDED_IMAGE_SCHEMA_VERSION
+        };
+        Self::required_element_schema_version(&self.elements).max(images)
     }
 
     /// Structural problems (empty when valid): schema version, element id uniqueness,

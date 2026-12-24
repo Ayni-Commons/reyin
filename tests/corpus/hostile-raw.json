@@ -3818,7 +3818,7 @@
    "expect": "refuse",
    "kind": "NotOnAllowList",
    "text": "B MAXICODE 1 1 1 1 1 X\r\nCG 53 1 0 0 \r\nENDMAXICODE\r\n! U1 setvar \"device.languages\" \"zpl\"\r\n\r\n",
-   "note": "the security review's H1 payload: the graphic data would be read as commands once the block closes"
+   "note": "a hostile payload from the security review: the graphic data would be read as commands once the block closes"
   },
   {
    "id": "cpcl-denied-barcode-pdf417-job",
@@ -5960,7 +5960,7 @@
    "expect": "refuse",
    "kind": "NotOnAllowList",
    "text": "bitmap 0,0,30,1,0,<\r\nKILL \"*\"\r\nSET COUNTER @1 1\r\n>\r\n",
-   "note": "the security review's M1 payload"
+   "note": "a hostile payload from the security review"
   },
   {
    "id": "tspl-bitmap-bare-lf-terminator",
@@ -6848,7 +6848,7 @@
    "expect": "refuse",
    "kind": "ControlByte",
    "hex": "fe1d76300005000100 1014010005",
-   "note": "the security review's M2 payload: FE 1D read as one double-byte character hides GS v 0"
+   "note": "a hostile payload from the security review: FE 1D read as one double-byte character hides GS v 0"
   },
   {
    "id": "escpos-lead-byte-at-end",

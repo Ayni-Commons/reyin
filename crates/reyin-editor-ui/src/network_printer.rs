@@ -1,11 +1,13 @@
-//! "Printer not listed? Set it up by hand" on the desktop: a network printer typed in by its
-//! number address and port. The model is chosen afterwards with the same setup step as any
-//! unlisted printer, so nothing here guesses a profile.
+//! A network printer typed in by its number address and port: the desktop's "Printer not
+//! listed? Set it up by hand" and the phone app's network printer. The model is chosen
+//! afterwards (the desktop's setup step, the phone's model list), so nothing here guesses a
+//! profile.
 //!
 //! A typed address must be a number (IPv4 or IPv6) that the workspace's one local-destination
-//! check allows: this computer or the person's own network. A name is refused, not resolved, so
-//! there is no name lookup that could answer differently later. The check is made here, when the
-//! address is typed; the network transport does not repeat it when it connects (a separate card).
+//! check allows: this device or the person's own network. A name is refused, not resolved, so
+//! there is no name lookup that could answer differently later. The check is made here when the
+//! address is typed, and again by [`stored_destination`] when a phone sends to an address it
+//! kept; the network transport judges the addresses it dials once more at connect.
 
 use crate::printer_picker::PrinterEntry;
 use dioxus::prelude::*;
@@ -13,22 +15,31 @@ use reyin_channel::destination::{
     LOOPBACK_PRINTER_PORTS, LocalKind, classify_local, is_local_destination,
 };
 use reyin_model::transport::{DeviceAddress, DeviceIds, TransportKind};
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 
 /// The port most network label printers listen on (raw printing).
 pub(crate) const DEFAULT_PORT: &str = "9100";
 
 /// Why an address was not used: a name, a typo, or a place outside the person's network.
 pub(crate) const NOT_A_NUMBER: &str = "Enter the printer's number address, such as 192.168.1.50. It is on the printer's display or its settings page.";
-pub(crate) const NOT_LOCAL: &str = "Reyin only prints to a printer on this computer or your own network. That address is somewhere else, so it was not used.";
+pub(crate) const NOT_LOCAL: &str = if cfg!(kind_mobile) {
+    "Reyin only prints to a printer on this device or your own network. That address is somewhere else, so it was not used."
+} else {
+    "Reyin only prints to a printer on this computer or your own network. That address is somewhere else, so it was not used."
+};
 pub(crate) const LINK_LOCAL: &str = "That address only works with a network name attached, which Reyin does not take. Use the printer's IPv4 address (such as 192.168.1.50) instead.";
-pub(crate) const LOOPBACK_PORT: &str =
-    "On this computer only printer ports are accepted: 9100 to 9109, 515 or 631.";
+pub(crate) const LOOPBACK_PORT: &str = if cfg!(kind_mobile) {
+    "On this device only printer ports are accepted: 9100 to 9109, 515 or 631."
+} else {
+    "On this computer only printer ports are accepted: 9100 to 9109, 515 or 631."
+};
 /// The ports a printer on this computer (a simulator) may use.
 pub(crate) const BAD_PORT: &str = "The port is a number from 1 to 65535. Most printers use 9100.";
 
-/// The row for a network printer typed in by hand, with the model still to be chosen.
-pub(crate) fn hand_entry(address: &str, port: &str) -> Result<PrinterEntry, &'static str> {
+/// The place a typed address and port name, when it is one a label may be sent to: a number
+/// (never a name), on this device or the person's own network, with only printer ports on this
+/// device. This is the one judgement; the address that is dialled is the one it returns.
+pub(crate) fn destination(address: &str, port: &str) -> Result<SocketAddr, &'static str> {
     let typed = address.trim();
     let typed = typed
         .strip_prefix('[')
@@ -53,11 +64,33 @@ pub(crate) fn hand_entry(address: &str, port: &str) -> Result<PrinterEntry, &'st
     if classify_local(ip) == Some(LocalKind::Loopback) && !LOOPBACK_PRINTER_PORTS.contains(&port) {
         return Err(LOOPBACK_PORT);
     }
-    // `host:port`, an IPv6 host in brackets: the form the network transport reads.
-    let host = match ip {
-        IpAddr::V4(v4) => format!("{v4}:{port}"),
-        IpAddr::V6(v6) => format!("[{v6}]:{port}"),
-    };
+    Ok(SocketAddr::new(ip, port))
+}
+
+/// `host:port`, an IPv6 host in brackets: the form kept in a printer choice and read by the
+/// network transport.
+pub(crate) fn host_port(place: SocketAddr) -> String {
+    place.to_string()
+}
+
+/// The place a kept `host:port` names, judged again before anything is sent. Only the text
+/// [`host_port`] writes is taken (a number, its port, no spaces, no other spelling of the same
+/// address), so a choice edited by hand or carried over from elsewhere cannot name a place the
+/// check never saw, and the address dialled is the one judged.
+#[cfg(any(kind_mobile, test))]
+pub(crate) fn stored_destination(kept: &str) -> Result<SocketAddr, &'static str> {
+    let (address, port) = kept.rsplit_once(':').ok_or(NOT_A_NUMBER)?;
+    let place = destination(address, port)?;
+    if host_port(place) == kept {
+        Ok(place)
+    } else {
+        Err(NOT_A_NUMBER)
+    }
+}
+
+/// The row for a network printer typed in by hand, with the model still to be chosen.
+pub(crate) fn hand_entry(address: &str, port: &str) -> Result<PrinterEntry, &'static str> {
+    let host = host_port(destination(address, port)?);
     Ok(PrinterEntry {
         id: format!("tcp:{host}"),
         scan_bluetooth: false,
@@ -74,7 +107,8 @@ pub(crate) fn hand_entry(address: &str, port: &str) -> Result<PrinterEntry, &'st
     })
 }
 
-/// The hand setup: address and port, then the model step. `on_add` gets the row to set up.
+/// The hand setup: address and port, then the model step (the desktop's setup screen, the phone's
+/// model list). `on_add` gets the row to set up.
 #[component]
 pub(crate) fn NetworkPrinterForm(
     id_prefix: String,
@@ -87,8 +121,14 @@ pub(crate) fn NetworkPrinterForm(
     let error_id = format!("{id_prefix}-hand-error");
     rsx! {
         details { class: "printer-advanced", "data-testid": "printer-by-hand",
-            summary { "Printer not listed? Set it up by hand" }
-            p { class: "hint", "For a network printer. Enter its number address and port; you choose the model next. Only a printer on this computer or your own network is accepted." }
+            summary { {if cfg!(kind_mobile) { "A network printer by its address" } else { "Printer not listed? Set it up by hand" }} }
+            p { class: "hint",
+                {if cfg!(kind_mobile) {
+                    "Enter the printer's number address and port; you choose the model next. Only a printer on this device or your own network is accepted, and Reyin does not look for printers on its own."
+                } else {
+                    "For a network printer. Enter its number address and port; you choose the model next. Only a printer on this computer or your own network is accepted."
+                }}
+            }
             label { class: "hint", r#for: "{id_prefix}-hand-address", "Printer address" }
             input {
                 id: "{id_prefix}-hand-address",
@@ -195,6 +235,67 @@ mod tests {
             hand_entry("192.168.1.5", "8080").is_ok(),
             "the network keeps any port"
         );
+    }
+
+    /// What the phone kept is judged again before it sends: the same rules as typing, and only
+    /// the exact text the app writes (no other spelling of one address).
+    #[test]
+    fn a_kept_address_is_judged_again_before_sending() {
+        for kept in [
+            "192.168.1.50:9100",
+            "10.0.2.2:9101",
+            "[fd00::1]:9101",
+            "127.0.0.1:9101",
+            "[::1]:9100",
+        ] {
+            let place = stored_destination(kept).unwrap_or_else(|why| panic!("{kept}: {why}"));
+            assert_eq!(
+                host_port(place),
+                kept,
+                "the dialled place is the one judged"
+            );
+        }
+        for far in [
+            "8.8.8.8:9100",
+            "169.254.169.254:80",
+            "0.0.0.0:9100",
+            "100.64.0.1:9100",
+            "224.0.0.1:9100",
+            "[2606:4700::1]:9100",
+            "[64:ff9b::a00:1]:9100",
+            "[::ffff:8.8.8.8]:9100",
+            "[::ffff:169.254.169.254]:9100",
+        ] {
+            assert_eq!(stored_destination(far), Err(NOT_LOCAL), "{far}");
+        }
+    }
+
+    #[test]
+    fn a_kept_address_that_is_not_the_text_the_app_writes_is_refused() {
+        for odd in [
+            "",
+            "192.168.1.50",
+            "192.168.1.50:",
+            "printer.local:9100",
+            "localhost:9101",
+            " 192.168.1.50:9100",
+            "192.168.1.50:09100",
+            "192.168.1.50:9100 ",
+            "fd00::1:9100",
+            "[fd00::1]:9100:9100",
+            "192.168.1.50:9100|x",
+            "[fe80::1]:9100",
+        ] {
+            assert!(stored_destination(odd).is_err(), "{odd:?}");
+        }
+        // Printer ports only on this device, as when typed.
+        assert_eq!(stored_destination("127.0.0.1:5432"), Err(LOOPBACK_PORT));
+        assert_eq!(stored_destination("[::1]:22"), Err(LOOPBACK_PORT));
+        assert_eq!(
+            stored_destination("[::ffff:127.0.0.1]:5432"),
+            Err(LOOPBACK_PORT)
+        );
+        assert!(stored_destination("192.168.1.5:8080").is_ok());
     }
 
     #[test]

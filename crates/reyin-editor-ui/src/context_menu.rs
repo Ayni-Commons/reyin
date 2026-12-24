@@ -197,13 +197,13 @@ pub fn ContextMenu(editor: Signal<Editor>, selected: Signal<Option<usize>>) -> E
             role: "menu",
             // Kept on screen: never past the right or bottom edge of the window.
             style: "left:min({menu.x}px, calc(100vw / var(--ui-scale) - 230px)); top:min({menu.y}px, calc(100vh / var(--ui-scale) - 460px));",
-            {multi_item("Copy", "Cmd/Ctrl+C", has_selection, MenuCommand::Copy)}
-            {multi_item("Cut", "Cmd/Ctrl+X", can_modify, MenuCommand::Cut)}
-            {multi_item("Paste", "Cmd/Ctrl+V", can_paste, MenuCommand::Paste)}
-            {multi_item("Duplicate", "Cmd/Ctrl+D", can_modify, MenuCommand::Duplicate)}
+            {multi_item("Copy", cmd_hint!("", "+C"), has_selection, MenuCommand::Copy)}
+            {multi_item("Cut", cmd_hint!("", "+X"), can_modify, MenuCommand::Cut)}
+            {multi_item("Paste", cmd_hint!("", "+V"), can_paste, MenuCommand::Paste)}
+            {multi_item("Duplicate", cmd_hint!("", "+D"), can_modify, MenuCommand::Duplicate)}
             {multi_item("Delete", "Del", can_modify, MenuCommand::Delete)}
             hr {}
-            {multi_item("Select all", "Cmd/Ctrl+A", has_elements, MenuCommand::SelectAll)}
+            {multi_item("Select all", cmd_hint!("", "+A"), has_elements, MenuCommand::SelectAll)}
             {multi_item("Rotate 90 degrees", "", rotation.is_some(), MenuCommand::Rotate)}
             if indices.len() >= 2 {
                 hr {}

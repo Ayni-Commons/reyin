@@ -77,7 +77,7 @@
       "weight": 400,
       "align": "center",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
@@ -94,7 +94,7 @@
       "weight": 400,
       "align": "center",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "qr",

@@ -177,6 +177,12 @@ export interface LabelDocument {
   lengthMode?: LengthModeFixed | LengthModeAuto;
   repeat?: RepeatSpec | null;
   meta: DocumentMeta;
+  /**
+   * Values typed in the editor, by variable key, so a saved label opens with them. Written only when at least one is kept, and only with schemaVersion 5. Readers other than the editor ignore them: they never change what prints. Never holds secret, counter, QR code or image values.
+   */
+  editorValues?: {
+    [k: string]: string | number | boolean;
+  };
 }
 /**
  * Media part of a document.

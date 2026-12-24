@@ -69,7 +69,7 @@
         "x": 2540,
         "y": 2540,
         "w": 45000,
-        "h": 8000
+        "h": 6500
       },
       "rotation": 0,
       "locked": false,
@@ -83,23 +83,23 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     },
     {
       "type": "text",
-      "id": "dates-line",
+      "id": "prepped-line",
       "frame": {
         "x": 2540,
-        "y": 11000,
+        "y": 10000,
         "w": 45000,
-        "h": 6000
+        "h": 4000
       },
       "rotation": 0,
       "locked": false,
       "hidden": false,
       "printIf": null,
-      "text": "Prepped 01 Jan 00:00 — use by 04 Nov 2026",
+      "text": "Prepped 01 Jan 00:00",
       "font": null,
       "sizePt": 8.0,
       "weight": 400,
@@ -107,7 +107,31 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
+      "invert": false
+    },
+    {
+      "type": "text",
+      "id": "use-by-line",
+      "frame": {
+        "x": 2540,
+        "y": 14000,
+        "w": 45000,
+        "h": 4500
+      },
+      "rotation": 0,
+      "locked": false,
+      "hidden": false,
+      "printIf": null,
+      "text": "Use by 04 Nov 2026",
+      "font": null,
+      "sizePt": 9.0,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "lineSpacing": 1.0,
+      "fit": "shrink",
       "invert": false
     },
     {
@@ -115,9 +139,9 @@
       "id": "batch-line",
       "frame": {
         "x": 2540,
-        "y": 17500,
+        "y": 19000,
         "w": 45000,
-        "h": 5000
+        "h": 4000
       },
       "rotation": 0,
       "locked": false,
@@ -131,7 +155,7 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     }
   ],

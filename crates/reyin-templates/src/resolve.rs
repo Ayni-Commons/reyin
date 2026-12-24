@@ -851,6 +851,13 @@ fn is_asset_hash(s: &str) -> bool {
     hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// Whether `s` is a date a Date variable reads: RFC 3339, a local date-time or `YYYY-MM-DD`.
+/// The editor checks a value with it before keeping it in a label file, so the file
+/// never holds a date the engine would refuse, and there is no second date grammar.
+pub fn is_date_value(s: &str) -> bool {
+    parse_user_date(s, &RenderContext::fixed()).is_some()
+}
+
 fn parse_user_date(s: &str, ctx: &RenderContext) -> Option<OffsetDateTime> {
     use time::format_description::well_known::Rfc3339;
     if let Ok(dt) = OffsetDateTime::parse(s, &Rfc3339) {

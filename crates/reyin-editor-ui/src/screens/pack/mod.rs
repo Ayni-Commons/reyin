@@ -50,8 +50,8 @@ use reyin_editor_core::screens::pack::list::{
 };
 use reyin_editor_core::screens::pack::match_step::{MemberCard, RoleView, ShapeCheck};
 use reyin_editor_core::screens::pack::send::{
-    ADDED_SENTENCE, BLOCKED_SENTENCE, PackRunAction, PackRunPhase, PackRunView,
-    STOP_DISCARDS_SENTENCE, SendBlock, SendChoices, SendKind, blocked_sentence, can_send, key_gate,
+    ADDED_SENTENCE, BLOCKED_SENTENCE, PackRunAction, PackRunView, STOP_DISCARDS_SENTENCE,
+    SendBlock, SendChoices, SendKind, blocked_sentence, can_send, key_gate,
 };
 
 /// The id of the root, which takes Escape.
@@ -282,6 +282,10 @@ fn limit_sentence(limit: PackLimit) -> &'static str {
     limit.sentence()
 }
 
+/// A Continue that did not get an interrupted run going.
+pub(crate) const RUN_STILL_WAITS_SENTENCE: &str =
+    "The run still waits. Check that every printer it uses is on and ready, then continue again.";
+
 /// A failed read or plan, in plain words.
 pub(crate) fn failure_sentence(code: Option<&'static str>) -> &'static str {
     match code {
@@ -322,6 +326,7 @@ pub(crate) fn failure_sentence(code: Option<&'static str>) -> &'static str {
         }
         Some("invalid_not_accepted") => SendBlock::InvalidNotAccepted.sentence(),
         Some("batch_busy" | "sending") => "Reyin is busy right now. Try again in a moment.",
+        Some("run_still_waits") => RUN_STILL_WAITS_SENTENCE,
         Some("already_started") => "This plan was already started, so it was not queued.",
         Some("already_queued") => "This plan is already in the queue, so it was not started.",
         Some("blocked") => BLOCKED_SENTENCE,
@@ -1051,7 +1056,7 @@ fn RunPanel(run: PackRunView, on_event: EventHandler<PackEvent>) -> Element {
         section { class: "pk-run", "aria-label": "Run",
             p { class: "pk-name", "{run.title}" }
             p { role: "status", "{run.phase.sentence()}" }
-            if run.phase == PackRunPhase::Interrupted {
+            if run.phase.in_doubt() {
                 p { class: "pk-notice", "{STOP_DISCARDS_SENTENCE}" }
             }
             progress { max: "{run.total}", value: "{run.done}" }
@@ -1065,7 +1070,7 @@ fn RunPanel(run: PackRunView, on_event: EventHandler<PackEvent>) -> Element {
                         onclick: move |_| on_event.call(PackEvent::Run(step)),
                         match step {
                             PackRunAction::Pause => "Pause",
-                            PackRunAction::Resume => "Continue",
+                            PackRunAction::Resume => continue_label(run.phase),
                             PackRunAction::Cancel => stop_label(run.phase),
                             PackRunAction::RetryFailed => "Retry the failed labels",
                         }
@@ -1091,7 +1096,7 @@ fn RecoveredView(
             for step in actions {
                 match step {
                     PackRunAction::Resume => rsx! {
-                        button { class: "secondary", r#type: "button", onclick: move |_| on_event.call(PackEvent::ContinueRecovered(run)), "Continue" }
+                        button { class: "secondary", r#type: "button", onclick: move |_| on_event.call(PackEvent::ContinueRecovered(run)), "{continue_label(found.view.phase)}" }
                     },
                     PackRunAction::Cancel => rsx! {
                         button { class: "secondary", r#type: "button", onclick: move |_| on_event.call(PackEvent::StopRecovered(run)), "{stop_label(found.view.phase)}" }
@@ -1103,11 +1108,22 @@ fn RecoveredView(
     }
 }
 
-/// The Stop button's words: on an interrupted run it says what is lost.
-pub(crate) fn stop_label(
+/// The Continue button's words: on an interrupted run it says what it risks.
+pub(crate) fn continue_label(
     phase: reyin_editor_core::screens::pack::send::PackRunPhase,
 ) -> &'static str {
     if phase == reyin_editor_core::screens::pack::send::PackRunPhase::Interrupted {
+        "Continue (labels may come out twice)"
+    } else {
+        "Continue"
+    }
+}
+
+/// The Stop button's words: on a run with a label in doubt it says what is lost.
+pub(crate) fn stop_label(
+    phase: reyin_editor_core::screens::pack::send::PackRunPhase,
+) -> &'static str {
+    if phase.in_doubt() {
         "Stop (the labels not yet printed are discarded)"
     } else {
         "Stop"

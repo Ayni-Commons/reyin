@@ -75,8 +75,9 @@ class PlatformHostBackend {
     }
   }
 
-  /// Handle one request from Rust and return its JSON reply.
-  Future<Map<String, dynamic>> handle(Map<String, dynamic> request) async {
+  /// Handle one request from Rust and return its JSON reply: an object, or an
+  /// array for a scan or a GATT discovery.
+  Future<Object> handle(Map<String, dynamic> request) async {
     final op = request['op'] as String? ?? '';
     if (op.startsWith('nsd.')) {
       return _nsd(op, request);
@@ -84,13 +85,14 @@ class PlatformHostBackend {
     return _ble(op, request);
   }
 
-  Future<Map<String, dynamic>> _ble(
-      String op, Map<String, dynamic> request) async {
+  Future<Object> _ble(String op, Map<String, dynamic> request) async {
     try {
       final result = await hostChannel.invokeMethod<Object?>(
         'ble.' + op,
         _encode(request),
       );
+      // Rust wants an array back from scan and discover: keep a list as it is.
+      if (result is List) return result;
       if (result is Map) return result.cast<String, dynamic>();
       return <String, dynamic>{};
     } on PlatformException catch (error) {

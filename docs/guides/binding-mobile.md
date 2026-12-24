@@ -4,9 +4,12 @@ For an app developer who puts Reyin on a phone or tablet. The toolkit for iOS an
 [Dart and Flutter package](binding-dart.md) plus the native glue it ships: the Rust library
 `reyin-dart-glue` and the platform plugins (Android: USB, Bluetooth Classic and BLE, network service
 discovery; Apple: CoreBluetooth and NetService). Read the Dart guide first for the code. This page adds what a
-phone needs. The mobile editor app is a different thing and is not covered here.
+phone needs. The mobile editor app is a different thing and is not covered here: see the
+[mobile editor guide](mobile-editor.md) for what it does and what was tried. The editor app asks Android
+for far less than the plugin's list below: the network permission and the two Bluetooth ones ("Nearby
+devices"), and no location permission.
 
-Commands below were run on 2026-12-11 on an Apple-silicon Mac (macOS, Rust 1.99.1); the short result is in the table next to each one. The iOS framework build ran; the Android build and the integration tests did not, and the reason is given beside each.
+Commands below were run on 2026-12-11 on an Apple-silicon Mac (macOS, Rust 1.99.1); the short result is in the table next to each one. The iOS framework build, the Android library build and the example's integration tests ran; the result is beside each. No physical phone or tablet was used for any of them.
 
 ## Install
 
@@ -23,8 +26,8 @@ The Reyin simulator is in the engine; it needs no phone hardware. Run the integr
 
 | Command | Result |
 | --- | --- |
-| `cd bindings/dart/reyin/example`, then `flutter test integration_test/reyin_test.dart -d <device>` | not run here: needs a free iOS simulator or Android emulator; the only booted simulator was the iPhone Duo, which is not used. |
-| in the same `example` folder, `flutter test integration_test/host_routing_test.dart -d <device>` | not run here: needs a free iOS simulator or Android emulator, as above. |
+| `cd bindings/dart/reyin/example`, then `flutter test integration_test/reyin_test.dart -d <device>` | Ran: passed on an iPhone 17 simulator and on an Android 15 arm64 emulator. |
+| in the same `example` folder, `flutter test integration_test/host_routing_test.dart -d <device>` | Ran: passed on an iPhone 17 simulator and on an Android 15 arm64 emulator. |
 
 In your app, use `ReyinConfig(simulator: true)` as in the [Dart guide](binding-dart.md#first-print-to-the-simulator).
 

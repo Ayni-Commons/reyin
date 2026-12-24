@@ -192,6 +192,16 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// A lock file that a live manager holds. Windows locks are mandatory, so its bytes cannot be
+/// read while the manager runs (error 33); it is never written, so an empty length shows it
+/// holds no secret.
+fn held_lock_file(path: &Path, error: &std::io::Error) -> bool {
+    const ERROR_LOCK_VIOLATION: i32 = 33;
+    cfg!(windows)
+        && error.raw_os_error() == Some(ERROR_LOCK_VIOLATION)
+        && std::fs::metadata(path).is_ok_and(|m| m.len() == 0)
+}
+
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty() && hay.windows(needle.len()).any(|w| w == needle)
 }
@@ -204,6 +214,7 @@ fn scan(dir: &Path, needles: &[(String, Vec<u8>)]) -> Vec<String> {
         let bytes = match std::fs::read(&path) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) if held_lock_file(&path, &e) => continue,
             Err(e) => panic!("{}: {e}", path.display()),
         };
         let name = path.strip_prefix(dir).unwrap().display().to_string();
@@ -562,10 +573,7 @@ mod pack {
             .collect();
         leak_through_the_store(&rig, &careless).await;
         let found = scan_full(dir.path(), &needles(), &Default::default());
-        assert!(
-            !found.is_empty(),
-            "the hash of the document is found (CUR-03)"
-        );
+        assert!(!found.is_empty(), "the hash of the document is found");
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -56,7 +56,6 @@ targets = [
 default = [
     "tokio_runtime",
     "transparent",
-    "devtools",
 ]
 devtools = [
     "wry/devtools",

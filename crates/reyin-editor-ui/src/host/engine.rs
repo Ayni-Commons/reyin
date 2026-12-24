@@ -119,6 +119,8 @@ pub struct Engine {
     /// How many batches of this engine have not finished: while any has not, the engine stays up
     /// (a batch that is printing must not lose its manager when step 4 is left).
     pins: std::cell::Cell<usize>,
+    /// How many times a caller was handed the engine.
+    uses: std::cell::Cell<u64>,
 }
 
 /// The builder of this build: every driver, USB and network.
@@ -166,6 +168,7 @@ impl Engine {
             building: tokio::sync::Mutex::new(()),
             released: std::cell::Cell::new(0),
             pins: std::cell::Cell::new(0),
+            uses: std::cell::Cell::new(0),
         }
     }
 
@@ -173,6 +176,22 @@ impl Engine {
     #[must_use]
     pub fn data_dir(&self) -> Option<&std::path::Path> {
         self.data_dir.as_deref()
+    }
+
+    /// Whether an engine ever ran on the data directory: without a journal there is nothing to
+    /// recover.
+    #[must_use]
+    pub fn has_journal(&self) -> bool {
+        self.data_dir
+            .as_ref()
+            .is_some_and(|dir| dir.join("journal.sqlite").exists())
+    }
+
+    /// How many times a caller was handed the engine. A caller that built it only to look can
+    /// tell whether anyone else took it meanwhile.
+    #[must_use]
+    pub fn uses(&self) -> u64 {
+        self.uses.get()
     }
 
     /// A batch of this engine is not finished: [`Engine::release_if_idle`] keeps the engine up.
@@ -213,10 +232,12 @@ impl Engine {
     /// `Unavailable` when there is no data directory or the engine cannot start.
     pub async fn get(&self) -> Result<Arc<Running>, ApiError> {
         if let Some(running) = self.running.borrow().clone() {
+            self.uses.set(self.uses.get() + 1);
             return Ok(running);
         }
         let _build = self.building.lock().await;
         if let Some(running) = self.running.borrow().clone() {
+            self.uses.set(self.uses.get() + 1);
             return Ok(running);
         }
         let dir = self
@@ -253,6 +274,7 @@ impl Engine {
             return Err(ApiError::new(ApiErrorKind::Unavailable));
         }
         *self.running.borrow_mut() = Some(Arc::clone(&running));
+        self.uses.set(self.uses.get() + 1);
         Ok(running)
     }
 
@@ -311,9 +333,11 @@ mod tests {
         // Nothing is built, and the data directory has no lock file, before the first call.
         assert!(!engine.is_running());
         assert!(!dir.path().join("manager.lock").exists());
+        assert!(!engine.has_journal());
         let first = run(engine.get()).expect("starts");
         assert!(engine.is_running());
         assert!(dir.path().join("manager.lock").exists());
+        assert!(engine.has_journal());
         // The second call is the same engine.
         let second = run(engine.get()).expect("same");
         assert!(Arc::ptr_eq(&first, &second));

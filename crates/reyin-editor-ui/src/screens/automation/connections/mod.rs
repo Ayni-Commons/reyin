@@ -38,8 +38,9 @@ use list::ConnectionItem;
 #[cfg(test)]
 mod tests;
 
-/// A small view of one connection for the adapter's tests (`host/control/connections_tests.rs`).
-#[cfg(test)]
+/// A small view of one connection for the adapter's tests (`host/control/connections_tests.rs`,
+/// which is Unix only: it talks to a fake service on a Unix socket).
+#[cfg(all(test, unix))]
 pub(crate) mod tests_support {
     use super::ConnectionsView;
     use dioxus::prelude::*;

@@ -141,13 +141,34 @@ class UsbHost(
 
     private fun addressOf(device: UsbDevice): String {
         val serial = runCatching { device.serialNumber }.getOrNull()
-        val base = "usb:" +
-            Integer.toHexString(device.vendorId) + ":" +
-            Integer.toHexString(device.productId)
-        return if (serial.isNullOrEmpty()) base else base + ":" + serial
+        return usbDescriptorText(device.vendorId, device.productId, serial)
     }
 
     private companion object {
         const val ACTION_USB_PERMISSION = "dev.reyin.reyin.USB_PERMISSION"
+    }
+}
+
+/**
+ * The address text sent with a descriptor: the JSON device address Rust parses, in the
+ * form its discovery uses for a device with a serial number (four hex digits per id, serial
+ * percent-encoded). Without a serial, desktop discovery adds a bus and port suffix that is
+ * not known here, so only the ids are sent; registration reads just the ids. The
+ * encoding leaves only characters that need no JSON escaping.
+ */
+internal fun usbDescriptorText(vendorId: Int, productId: Int, serial: String?): String {
+    val ids = "%04x:%04x".format(vendorId, productId)
+    val identity = if (serial.isNullOrEmpty()) "" else ":" + percentEncode(serial)
+    return """{"kind":"usb","address":"usb:$ids$identity"}"""
+}
+
+private fun percentEncode(value: String): String = buildString {
+    for (byte in value.toByteArray(Charsets.UTF_8)) {
+        val c = byte.toInt().toChar()
+        if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '-' || c == '_' || c == '.') {
+            append(c)
+        } else {
+            append("%%%02X".format(byte.toInt() and 0xff))
+        }
     }
 }

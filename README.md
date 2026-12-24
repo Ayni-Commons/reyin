@@ -11,7 +11,7 @@ Reyin (热印, "heat print") is a set of free, open-source tools for creating, e
 
 [Português (Brasil)](README.pt-BR.md) · [Italiano](README.it.md)
 
-> **This is an early alpha (`v0.1.0-alpha.3`).** Things work, but they are young: most printer behaviour has been tested on Reyin's built-in printer simulator rather than on real devices, and formats and interfaces may still change. [KNOWN-ISSUES.md](KNOWN-ISSUES.md) lists what we know about. Feedback and printer reports are very welcome.
+> **This is an early alpha (`v0.1.0-alpha.4`).** Things work, but they are young: most printer behaviour has been tested on Reyin's built-in printer simulator rather than on real devices, and formats and interfaces may still change. [KNOWN-ISSUES.md](KNOWN-ISSUES.md) lists what we know about. Feedback and printer reports are very welcome.
 
 ## What Reyin does
 
@@ -23,7 +23,7 @@ Hardware coverage is uneven. The [supported printers](docs/guides/supported-prin
 
 ## Download, build and run
 
-Reyin is distributed as source code. A release can also attach prebuilt binaries: an unsigned macOS app (see below), the Linux C library (`.so` with its header) and the Linux desktop editor. There are no installers, no signed binaries and no Windows binaries for this alpha. The Rust crates are published on crates.io from alpha.2 on (the release notes say whether this version is there); npm, PyPI and pub.dev packages are not published yet.
+Reyin is distributed as source code. A release can also attach prebuilt binaries: an unsigned macOS app (see below), the Linux C library (`.so` with its header) and the Linux desktop editor. There are no installers, no signed binaries, no Windows binaries and no phone app files for this alpha. The Rust crates are published on crates.io from alpha.2 on (the release notes say whether this version is there); npm, PyPI and pub.dev packages are not published yet.
 
 1. **Get the source.** Clone the repository. Once a release is published, its source archive can also be downloaded from the [releases page](https://github.com/Ayni-Commons/reyin/releases).
 

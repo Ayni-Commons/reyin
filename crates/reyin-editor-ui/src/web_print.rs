@@ -437,7 +437,7 @@ pub(crate) async fn post_png(endpoint: &str, png: &[u8]) -> Result<String, Strin
     if (200..300).contains(&reply.status) {
         Ok(text)
     } else {
-        Err(format!("server replied {}: {text}", reply.status))
+        Err(crate::mobile_net::failed_reply(reply.status, &text))
     }
 }
 
@@ -516,8 +516,11 @@ pub(crate) async fn queued_usb_for(choice: &str) -> Result<Option<UsbSelection>,
     let Some(profile) = crate::raster_job::profile_of_choice(choice) else {
         return Ok(None);
     };
-    // A Bluetooth printer is found again by its id when the job is sent.
-    if crate::raster_job::ble_id_of_choice(choice).is_some() {
+    // A Bluetooth printer is found again by its id, and a network printer is dialled at its
+    // address, when the job is sent.
+    if crate::raster_job::ble_id_of_choice(choice).is_some()
+        || crate::raster_job::tcp_address_of_choice(choice).is_some()
+    {
         return Ok(None);
     }
     crate::capture::check_usb()?;
@@ -685,6 +688,23 @@ mod tests {
             "a chunk crossing the cap"
         );
         assert_eq!(big.len(), 5);
+    }
+
+    /// A queued copy for a network printer is dialled at its saved address when the queue is
+    /// released: there is no browser device to look up, so none is asked for (off the phone the
+    /// lookup of remembered devices is unsupported and every queued copy would fail).
+    #[tokio::test]
+    async fn a_queued_copy_for_a_network_printer_needs_no_browser_device() {
+        let profile = "generic-tspl-203-usb-0416-5011";
+        for choice in [
+            format!("tcp|{profile}|192.168.1.50:9100"),
+            format!("ble|{profile}|AA:BB:CC:DD:EE:FF"),
+        ] {
+            assert!(
+                matches!(super::queued_usb_for(&choice).await, Ok(None)),
+                "{choice}"
+            );
+        }
     }
 
     #[test]

@@ -390,7 +390,8 @@ impl BlockingPackService {
         })
     }
 
-    /// Remove every item that has not started.
+    /// Remove every item that has not started, except a waiting part of a run or batch that can
+    /// still print it (see [`QueueService::clear`](reyin_batch::queue::QueueService::clear)).
     ///
     /// # Errors
     /// As [`queue_remove`](Self::queue_remove).

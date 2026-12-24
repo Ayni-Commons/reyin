@@ -408,6 +408,11 @@ select { min-height:var(--control-h); }
 .toast-region { position:fixed; left:calc(var(--space-5) + env(safe-area-inset-left)); bottom:calc(var(--status-h) + var(--space-3) + env(safe-area-inset-bottom)); z-index:140; display:flex; flex-direction:column; gap:var(--space-2); max-width:360px; }
 /* With the tool rail docked at the left (medium and wide layouts) the toast sits at the right, so it never covers the rail's lower buttons (RL4C-N2). */
 :root:is([data-layout="medium"],[data-layout="wide"]) .toast-region { left:auto; right:calc(var(--space-5) + env(safe-area-inset-right)); }
+/* The Print screen has its primary button at the bottom right and no tool rail, so the toast goes back to the left.
+   It stays mounted, hidden, after the first visit: match it only while it is shown. */
+:root:is([data-layout="medium"],[data-layout="wide"]):has(.screen:not([hidden]) .print-one-bottom) .toast-region { left:calc(var(--space-5) + env(safe-area-inset-left)); right:auto; }
+/* Below 900 px the Print screen stacks and its bar spans the window: lift the toast above the bar. */
+@media (max-width: 900px) { :root:has(.screen:not([hidden]) .print-one-bottom) .toast-region { bottom:calc(var(--print-bar-h, 210px) + var(--status-h) + env(safe-area-inset-bottom)); } }
 .toast { display:flex; align-items:center; gap:var(--space-3); padding:var(--space-4); background:var(--surface-raised); border:1px solid var(--border-subtle); border-left:3px solid var(--border-control); border-radius:var(--radius-panel); box-shadow:var(--shadow-popover); color:var(--text-primary); }
 .toast.success { border-left-color:var(--status-success); }
 .toast.error { border-left-color:var(--status-danger); }
@@ -516,7 +521,7 @@ dialog.settings-dialog { width:min(880px, 92vw); height:min(640px, 82vh); }
   :root:is([data-layout="narrow"],[data-layout="compact"]) .toast-region { left:calc(var(--space-3) + env(safe-area-inset-left)); right:calc(var(--space-3) + env(safe-area-inset-right)); bottom:calc(64px + var(--status-h) + env(safe-area-inset-bottom)); max-width:none; }
   /* On the Print screen the pinned Print bar (about 190 px) sits at the foot: lift the toast above it (RL4C-N2). */
   :root { --print-bar-h:210px; } /* the pinned Print bar (about 190 px) plus a gap */
-  :root:is([data-layout="narrow"],[data-layout="compact"]):has(.print-one-bottom) .toast-region { bottom:calc(var(--print-bar-h) + var(--status-h) + env(safe-area-inset-bottom)); }
+  :root:is([data-layout="narrow"],[data-layout="compact"]):has(.screen:not([hidden]) .print-one-bottom) .toast-region { bottom:calc(var(--print-bar-h) + var(--status-h) + env(safe-area-inset-bottom)); }
 
   :root:is([data-layout="narrow"],[data-layout="compact"]) .stepper { gap:var(--space-2); }
 

@@ -111,6 +111,9 @@ fn ensure_private_dir(dir: &Path) -> Result<(), TlsError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
+    // Windows: the folder gets the default (inherited) access list; no owner or access check
+    // is made on it (see `check_private_dir`).
+    #[cfg_attr(not(unix), allow(unused_mut, reason = "the mode is set on Unix only"))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -147,12 +150,22 @@ fn check_private_dir(dir: &Path, meta: &fs::Metadata) -> Result<(), TlsError> {
     Ok(())
 }
 
+// Windows does not check the folder's owner or access list yet: it only has the default access
+// of its parent. A key is still never read there (`read_private_key_file` fails closed).
 #[cfg(not(unix))]
 fn check_private_dir(_: &Path, _: &fs::Metadata) -> Result<(), TlsError> {
     Ok(())
 }
 
-fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> Result<(), TlsError> {
+fn write_atomic(
+    path: &Path,
+    bytes: &[u8],
+    #[cfg_attr(
+        not(unix),
+        allow(unused_variables, reason = "the file mode is set on Unix only")
+    )]
+    private: bool,
+) -> Result<(), TlsError> {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_nanos())
@@ -178,6 +191,7 @@ fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> Result<(), TlsError
         let _ = fs::remove_file(path);
         fs::rename(&temp, path)
     })?;
+    // `File::open` cannot open a folder on Windows, so the rename is not flushed there yet.
     #[cfg(unix)]
     if let Some(parent) = path.parent()
         && let Ok(directory) = fs::File::open(parent)
@@ -238,6 +252,7 @@ pub fn read_private_key_file(path: &Path) -> Result<String, TlsError> {
 }
 
 /// A key file larger than this is not a key.
+#[cfg(unix)]
 const MAX_KEY_FILE_BYTES: u64 = 1024 * 1024;
 
 /// A temporary directory with mode 0700 (the platform default may be wider), for tests

@@ -1477,8 +1477,10 @@ mod tests {
         let lock = dir.path().join("hub.sqlite.lock");
         std::fs::write(&lock, b"left over").unwrap();
         let hub = Store::open_hub(&database).unwrap();
-        assert_eq!(std::fs::read(&lock).unwrap(), b"left over");
+        // Read once the lock is let go: Windows locks are mandatory, so a held lock file cannot
+        // be read. A truncation would still show afterwards.
         drop(hub);
+        assert_eq!(std::fs::read(&lock).unwrap(), b"left over");
     }
 
     #[cfg(unix)]

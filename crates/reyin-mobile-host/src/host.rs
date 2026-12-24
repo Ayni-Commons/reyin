@@ -1,7 +1,7 @@
 //! [`BridgeHost`]: `reyin_target::NativeHost` over the request table.
 
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use reyin_target::{
     AppPaths, ConfirmRequest, ContentType, ExternalUrl, NativeError, NativeFuture, NativeHost,
-    Pending, RequestId,
+    Pending, RequestId, SaveAnswer, SaveName,
 };
 use serde_json::{Value, json};
 
@@ -178,6 +178,24 @@ fn parse_yes(value: Value) -> Result<bool, NativeError> {
         .ok_or(NativeError::Internal)
 }
 
+/// The answer to a save. The name is untrusted display text: one that breaks the [`SaveName`]
+/// rules is dropped, and the save still counts.
+fn parse_save(value: Value) -> Result<SaveAnswer, NativeError> {
+    let saved = value
+        .get("saved")
+        .and_then(Value::as_bool)
+        .ok_or(NativeError::Internal)?;
+    if !saved {
+        return Ok(SaveAnswer::Closed);
+    }
+    let name = value
+        .get("name")
+        .and_then(Value::as_str)
+        .and_then(SaveName::new)
+        .map(|name| name.as_str().to_owned());
+    Ok(SaveAnswer::Saved { name })
+}
+
 fn parse_unit(_: Value) -> Result<(), NativeError> {
     Ok(())
 }
@@ -263,6 +281,41 @@ impl NativeHost for BridgeHost {
             map: parse_unit,
         })
     }
+
+    fn save_file(
+        &self,
+        source: &Path,
+        name: &SaveName,
+    ) -> Pending<'_, Result<SaveAnswer, NativeError>> {
+        // The native side copies this file out, so it must be one of ours: a regular file
+        // directly inside the picks folder. Anything else never leaves Rust.
+        let path = source.to_str().filter(|_| bridge::is_pick(source));
+        let Some(path) = path else {
+            // Request number 0 is never minted, so a cancel of it finds nothing.
+            return Pending {
+                id: RequestId::new(0),
+                answer: Box::pin(async { Err(NativeError::Internal) }),
+            };
+        };
+        let body = json!({"op": "save_file", "path": path, "name": name.as_str()});
+        let request = self.start(RequestKind::SaveFile, &body, None);
+        Pending {
+            id: RequestId::new(request.id),
+            answer: Box::pin(Answer {
+                request,
+                map: parse_save,
+            }),
+        }
+    }
+
+    fn leave(&self) {
+        self.tell(&json!({"op": "leave"}));
+    }
+
+    fn system_bars(&self, page_rgb: u32) {
+        // The three bytes only: the native side reads a colour, whatever the number was.
+        self.tell(&json!({"op": "bars", "rgb": page_rgb & 0x00FF_FFFF}));
+    }
 }
 
 #[cfg(test)]
@@ -338,23 +391,15 @@ mod tests {
         let mut paths = host.paths();
         assert!(poll_once(&mut paths).is_pending());
         let id = last_id(&script);
-        answer(
-            id,
-            0,
-            r#"{"support":"/a/s","documents":"/a/d","picks":"/a/p"}"#,
-        );
+        let text = json!({"support": abs("/a/s"), "documents": abs("/a/d"), "picks": abs("/a/p")});
+        answer(id, 0, &text.to_string());
         let got = poll_once(&mut paths);
-        assert!(
-            matches!(got, Poll::Ready(Ok(p)) if p.picks.as_path() == std::path::Path::new("/a/p"))
-        );
+        assert!(matches!(got, Poll::Ready(Ok(p)) if p.picks == abs("/a/p")));
 
         let mut relative = host.paths();
         let _ = poll_once(&mut relative);
-        answer(
-            last_id(&script),
-            0,
-            r#"{"support":"s","documents":"/d","picks":"/p"}"#,
-        );
+        let text = json!({"support": "s", "documents": abs("/d"), "picks": abs("/p")});
+        answer(last_id(&script), 0, &text.to_string());
         assert!(matches!(
             poll_once(&mut relative),
             Poll::Ready(Err(NativeError::Internal))
@@ -448,6 +493,16 @@ mod tests {
     /// The picks folder is process-wide state of the bridge, so these tests run one at a time.
     static PICKS_LOCK: Mutex<()> = Mutex::new(());
 
+    /// `path` as an absolute path where the tests run: `/a/s` has no drive, so on Windows it is
+    /// relative and the bridge would rightly refuse it.
+    fn abs(path: &str) -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from(format!("C:{path}"))
+        } else {
+            PathBuf::from(path)
+        }
+    }
+
     fn picks_folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("reyin-host-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("folder");
@@ -459,7 +514,8 @@ mod tests {
         let host = host(script, DEADLINE);
         let mut paths = host.paths();
         let _ = poll_once(&mut paths);
-        let text = json!({"support": "/s", "documents": "/d", "picks": folder}).to_string();
+        let text =
+            json!({"support": abs("/s"), "documents": abs("/d"), "picks": folder}).to_string();
         answer(last_id(script), 0, &text);
         assert!(matches!(poll_once(&mut paths), Poll::Ready(Ok(_))));
     }
@@ -595,6 +651,242 @@ mod tests {
         drop(pick);
         answer(id, 0, &json!({"path": link}).to_string());
         assert!(target.exists());
+    }
+
+    /// A temporary file in the picks folder, as the editor writes it before a save.
+    fn outgoing(folder: &std::path::Path, name: &str) -> PathBuf {
+        let file = folder.join(name);
+        std::fs::write(&file, "{}").expect("outgoing copy");
+        file
+    }
+
+    fn name(text: &str) -> SaveName {
+        SaveName::new(text).expect("a valid name")
+    }
+
+    fn sent_count(script: &Script) -> usize {
+        script.0.lock().expect("script").len()
+    }
+
+    #[test]
+    fn a_save_sends_the_copy_and_the_name_and_answers_saved_or_closed() {
+        let _one = PICKS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let script = Script::default();
+        let folder = picks_folder("save");
+        set_picks_through_paths(&script, &folder);
+        let host = host(&script, DEADLINE);
+        let file = outgoing(&folder, "out.reyin.json");
+
+        let mut save = host.save_file(&file, &name("a.reyin.json"));
+        assert!(poll_once(&mut save.answer).is_pending());
+        let sent = script
+            .0
+            .lock()
+            .expect("script")
+            .last()
+            .cloned()
+            .expect("sent");
+        assert_eq!(sent.0, save.id.get());
+        assert_eq!(sent.1["op"], "save_file");
+        assert_eq!(sent.1["path"], json!(file));
+        assert_eq!(sent.1["name"], "a.reyin.json");
+        answer(sent.0, 0, r#"{"saved":true,"name":"b.reyin.json"}"#);
+        assert_eq!(
+            poll_once(&mut save.answer),
+            Poll::Ready(Ok(SaveAnswer::Saved {
+                name: Some("b.reyin.json".to_owned())
+            }))
+        );
+
+        let mut closed = host.save_file(&file, &name("a.reyin.json"));
+        let _ = poll_once(&mut closed.answer);
+        answer(closed.id.get(), 0, r#"{"saved":false}"#);
+        assert_eq!(
+            poll_once(&mut closed.answer),
+            Poll::Ready(Ok(SaveAnswer::Closed))
+        );
+        assert!(
+            file.exists(),
+            "the editor owns the copy; the host never deletes it"
+        );
+    }
+
+    #[test]
+    fn a_saved_answer_with_a_bad_name_still_counts_without_the_name() {
+        let _one = PICKS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let script = Script::default();
+        let folder = picks_folder("save-name");
+        set_picks_through_paths(&script, &folder);
+        let host = host(&script, DEADLINE);
+        let file = outgoing(&folder, "out.json");
+        let long = "n".repeat(reyin_target::MAX_SAVE_NAME_BYTES + 1);
+        let bad_names = [
+            json!("a/b"),
+            json!("a\u{202E}b"),
+            json!("a\u{7}b"),
+            json!(""),
+            json!(long),
+            json!(7),
+            json!(null),
+        ];
+        for bad in bad_names {
+            let mut save = host.save_file(&file, &name("a.json"));
+            let _ = poll_once(&mut save.answer);
+            answer(
+                save.id.get(),
+                0,
+                &json!({"saved": true, "name": bad}).to_string(),
+            );
+            assert_eq!(
+                poll_once(&mut save.answer),
+                Poll::Ready(Ok(SaveAnswer::Saved { name: None })),
+                "{bad}"
+            );
+        }
+        // No name at all is the same.
+        let mut save = host.save_file(&file, &name("a.json"));
+        let _ = poll_once(&mut save.answer);
+        answer(save.id.get(), 0, r#"{"saved":true}"#);
+        assert_eq!(
+            poll_once(&mut save.answer),
+            Poll::Ready(Ok(SaveAnswer::Saved { name: None }))
+        );
+        // Anything but a boolean for `saved` is not an answer.
+        let mut save = host.save_file(&file, &name("a.json"));
+        let _ = poll_once(&mut save.answer);
+        answer(save.id.get(), 0, r#"{"saved":"true"}"#);
+        assert_eq!(
+            poll_once(&mut save.answer),
+            Poll::Ready(Err(NativeError::Internal))
+        );
+    }
+
+    #[test]
+    fn a_save_answered_twice_keeps_the_first_answer() {
+        let _one = PICKS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let script = Script::default();
+        let folder = picks_folder("save-twice");
+        set_picks_through_paths(&script, &folder);
+        let host = host(&script, DEADLINE);
+        let file = outgoing(&folder, "out.json");
+
+        let mut save = host.save_file(&file, &name("a.json"));
+        let _ = poll_once(&mut save.answer);
+        answer(save.id.get(), 0, r#"{"saved":false}"#);
+        answer(save.id.get(), 0, r#"{"saved":true,"name":"later.json"}"#);
+        assert_eq!(
+            poll_once(&mut save.answer),
+            Poll::Ready(Ok(SaveAnswer::Closed))
+        );
+        assert!(file.exists());
+    }
+
+    #[test]
+    fn a_dropped_save_sends_one_cancel_and_a_late_answer_changes_nothing() {
+        let _one = PICKS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let script = Script::default();
+        let folder = picks_folder("save-drop");
+        set_picks_through_paths(&script, &folder);
+        let host = host(&script, DEADLINE);
+        let file = outgoing(&folder, "out.json");
+
+        let save = host.save_file(&file, &name("a.json"));
+        let id = save.id.get();
+        drop(save);
+        let cancels = script
+            .0
+            .lock()
+            .expect("script")
+            .iter()
+            .filter(|r| r.1["op"] == "cancel" && r.1["target"] == id)
+            .count();
+        assert_eq!(cancels, 1);
+        let before = sent_count(&script);
+        // The native side may still answer before it sees the cancel. Only a picker's late
+        // answer names a copy to delete: a path here must not cost the person the file.
+        let late = serde_json::json!({"saved": true, "name": "a.json", "path": file});
+        answer(id, 0, &late.to_string());
+        assert_eq!(sent_count(&script), before, "nothing more is sent");
+        assert!(file.exists(), "the late answer deletes nothing here");
+        // A cancel after the answer finds nothing to cancel.
+        host.cancel(RequestId::new(id));
+        assert_eq!(sent_count(&script), before);
+    }
+
+    #[test]
+    fn a_save_source_outside_the_picks_folder_is_refused_and_nothing_is_sent() {
+        let _one = PICKS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let script = Script::default();
+        let folder = picks_folder("save-source");
+        set_picks_through_paths(&script, &folder);
+        let host = host(&script, DEADLINE);
+        let elsewhere = outgoing(&picks_folder("save-elsewhere"), "other.json");
+        let below = folder.join("below");
+        std::fs::create_dir_all(&below).expect("folder");
+        let nested = outgoing(&below, "nested.json");
+        let climbing = folder.join("below").join("..").join("..").join("x");
+        let missing = folder.join("missing.json");
+        #[cfg_attr(not(unix), allow(unused_mut, reason = "the link case is Unix only"))]
+        let mut refused = vec![
+            elsewhere,
+            nested,
+            climbing,
+            missing,
+            folder.clone(),
+            PathBuf::from("relative.json"),
+        ];
+        #[cfg(unix)]
+        {
+            let target = outgoing(&picks_folder("save-link-target"), "real.json");
+            let link = folder.join("link.json");
+            std::os::unix::fs::symlink(&target, &link).expect("link");
+            refused.push(link);
+        }
+        let before = sent_count(&script);
+        for source in refused {
+            let mut save = host.save_file(&source, &name("a.json"));
+            assert_eq!(
+                poll_once(&mut save.answer),
+                Poll::Ready(Err(NativeError::Internal)),
+                "{source:?}"
+            );
+        }
+        assert_eq!(
+            sent_count(&script),
+            before,
+            "no request reached the native side"
+        );
+    }
+
+    #[test]
+    fn leaving_sends_one_request_nobody_waits_for() {
+        let script = Script::default();
+        let host = host(&script, DEADLINE);
+        host.leave();
+        let sent = script
+            .0
+            .lock()
+            .expect("script")
+            .last()
+            .cloned()
+            .expect("sent");
+        assert_eq!(sent.1, json!({"op": "leave"}));
+        // An answer anyway is ignored.
+        answer(sent.0, 0, "{}");
+    }
+
+    /// The page's colour goes to the native side as one request nobody waits for, and only its
+    /// three colour bytes.
+    #[test]
+    fn the_page_colour_is_sent_as_one_request_nobody_waits_for() {
+        let script = Script::default();
+        let host = host(&script, DEADLINE);
+        host.system_bars(0x0B_13_1C);
+        host.system_bars(0xFF_F6_F4_ED);
+        let sent = script.0.lock().expect("script").clone();
+        let bodies: Vec<_> = sent.iter().rev().take(2).map(|s| s.1.clone()).collect();
+        assert_eq!(bodies[1], json!({"op": "bars", "rgb": 0x0B_13_1C}));
+        assert_eq!(bodies[0], json!({"op": "bars", "rgb": 0xF6_F4_ED}));
     }
 
     #[test]

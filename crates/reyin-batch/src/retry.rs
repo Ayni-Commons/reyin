@@ -53,6 +53,30 @@ pub enum ResumeFrom {
     Skip,
 }
 
+/// What a batch that has not ended waits for from a person: its doubtful labels, or a job that
+/// core no longer resumes (see [`Runner::doubt`](crate::Runner::doubt)). When several apply, the
+/// answer is the first of: `Expired`, `ExpiredUnsent` with `others` false, `NeedsChoice`,
+/// `Ended`, `ExpiredUnsent` with `others` true.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Doubt {
+    /// The job that was printing them waited for a person for 24 hours, and core no longer
+    /// resumes it. Nothing sends its labels again: only canceling the batch ends it.
+    Expired,
+    /// A job with no label in doubt (stopped by a printer problem, say) waited for a person for
+    /// 24 hours, and core no longer resumes it: the labels it had not sent are never sent.
+    ExpiredUnsent {
+        /// The rest of the batch can still move, and [`Runner::resume`](crate::Runner::resume)
+        /// sends it. When false, only canceling the batch ends it.
+        others: bool,
+    },
+    /// The job that was printing them waits for a person's choice
+    /// ([`Runner::resolve_interrupted`](crate::Runner::resolve_interrupted)).
+    NeedsChoice,
+    /// The job that was printing them ended. The batch can go on, without these labels.
+    Ended,
+}
+
 /// What a retry did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]

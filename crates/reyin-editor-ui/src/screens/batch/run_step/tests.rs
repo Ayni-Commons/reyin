@@ -273,6 +273,18 @@ fn attr(page: &str, name: &str) -> String {
     page[at..].split('"').next().unwrap_or_default().to_owned()
 }
 
+/// A batch whose job waited more than 24 hours cannot go on: Continue is not offered, Stop is,
+/// and the words say what to do.
+#[test]
+fn an_expired_batch_offers_only_stop() {
+    let mut expired = status(RunPhase::Paused, counts(1, 2, 0));
+    expired.pause = Some(PauseKind::Expired);
+    let page = render(with_status(expired, rows_of(3, None)));
+    assert!(!page.contains("id=\"rn-resume\""), "{page}");
+    assert!(page.contains("id=\"rn-stop\""), "{page}");
+    assert!(page.contains("24 hours"), "{page}");
+}
+
 #[test]
 fn run_state_for_each_p23_state_on_screen() {
     let all = states();

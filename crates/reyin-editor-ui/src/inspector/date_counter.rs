@@ -47,7 +47,7 @@ pub(crate) fn resolved_example(
         .get(index)
         .map(|e| e.common().id.clone())
         .ok_or_else(|| "no element".to_string())?;
-    let resolved = crate::resolve_at(editor, printer_dpi)?;
+    let (resolved, _) = crate::resolve_for_view(editor, printer_dpi)?;
     resolved
         .elements
         .iter()

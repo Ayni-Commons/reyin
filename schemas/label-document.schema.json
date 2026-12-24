@@ -17,7 +17,16 @@
     "printDefaults": { "$ref": "#/$defs/PrintOptions", "default": {} },
     "lengthMode": { "$ref": "#/$defs/LengthMode", "default": { "mode": "fixed" } },
     "repeat": { "anyOf": [{ "$ref": "#/$defs/RepeatSpec" }, { "type": "null" }] },
-    "meta": { "$ref": "#/$defs/DocumentMeta" }
+    "meta": { "$ref": "#/$defs/DocumentMeta" },
+    "editorValues": {
+      "description": "Values typed in the editor, by variable key, so a saved label opens with them. Written only when at least one is kept, and only with schemaVersion 5. Readers other than the editor ignore them: they never change what prints. Never holds secret, counter, QR code or image values.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+      "additionalProperties": { "type": ["string", "number", "boolean"] }
+    }
+  },
+  "dependentSchemas": {
+    "editorValues": { "properties": { "schemaVersion": { "minimum": 5 } } }
   },
   "if": {
     "required": ["elements"],

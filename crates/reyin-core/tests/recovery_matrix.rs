@@ -673,7 +673,7 @@ async fn uncertain_blank_feed_is_never_automatically_retried() {
     manager.shutdown().await.unwrap();
 }
 
-// ---- Status robustness (driver review 2026-11-09: T1, T2, X1) ----
+// ---- Status robustness ----
 
 /// A clone that never answers `ESC ! ?` must not turn a good job into "Reconnecting":
 /// with no status ever received it is confirmed by the drain deadline.

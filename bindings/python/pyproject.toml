@@ -6,7 +6,7 @@ build-backend = "maturin"
 
 [project]
 name = "reyin"
-version = "0.1.0a3"
+version = "0.1.0a4"
 description = "Reyin Python binding: print labels to thermal printers"
 readme = "README.md"
 requires-python = ">=3.10"

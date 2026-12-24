@@ -140,6 +140,15 @@ pub(crate) fn kind_label(kind: &VariableKind) -> String {
     .to_string()
 }
 
+/// How the variable being named is written in a text.
+fn name_hint(key: &str) -> String {
+    let used = match key.trim() {
+        "" => "Used as {{name}}, for example {{customer}}".to_string(),
+        name => format!("Used as {{{{{name}}}}}"),
+    };
+    format!("{used}. Lowercase letters, digits and _ only.")
+}
+
 /// The form's fields, before they become a declaration.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct VariableDraft {
@@ -365,6 +374,29 @@ fn current_value(editor: &Editor, key: &str) -> String {
         .unwrap_or_default()
 }
 
+/// What was typed into each number's value box, by variable key: "12.50" must not come back as
+/// "12.5". It belongs to the app and not to the panel, which is built again each time it is
+/// opened. It is emptied when another label replaces this one.
+static TYPED_NUMBERS: GlobalSignal<std::collections::HashMap<String, String>> =
+    Signal::global(std::collections::HashMap::new);
+
+/// Forget the typed number texts: a different label is being edited.
+pub(crate) fn forget_typed_numbers() {
+    TYPED_NUMBERS.write().clear();
+}
+
+/// The text of a number's value box: what was typed, while it still stands for the value in
+/// effect (an undo or a change made elsewhere shows the new value).
+fn typed_or(kind: &VariableKind, typed: Option<&String>, current: String) -> String {
+    let stands = |text: &&String| {
+        matches!(
+            value_from_text(kind, text),
+            Ok(Some(Value::Number(number))) if number.to_string() == current
+        )
+    };
+    typed.filter(stands).cloned().unwrap_or(current)
+}
+
 /// What kind of control a value row offers for a variable kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ValueInput {
@@ -494,6 +526,13 @@ fn SecretValueBox(
     }
 }
 
+/// What the panel says about Save: typed values go into the label file, secrets never.
+pub(crate) const SAVED_VALUES_HINT: &str =
+    "Values you type here are saved with the label. Secret values never are.";
+
+/// A row whose value the label file does not keep.
+pub(crate) const NOT_SAVED_HINT: &str = "Not saved with the label.";
+
 /// What a Secret value box says about where the value goes.
 pub(crate) const SECRET_HINT: &str = "Not saved in the file. It is kept only while this label is open, for the preview and printing; after you reopen the file, type it again. A batch can fill it too.";
 
@@ -576,13 +615,23 @@ struct Row {
     editable: bool,
     current: String,
     input: ValueInput,
+    /// A value is typed that the label file does not keep (an image, a QR code, one that
+    /// does not fit its variable). Secrets say so in their own hint.
+    not_saved: bool,
 }
 
-/// The editor as the document would be opened: its declared defaults, with no
-/// run-time value typed over them. Overrides are not saved with the label, so a
-/// declaration has to draw on its own or the label breaks after a reload.
+/// The editor with its declared defaults only, no run-time value typed over them. The
+/// command line and batches use the declared default, and some values are never saved
+/// (secrets, QR codes, images), so a declaration has to draw on its own.
 fn declaration_probe(editor: &Editor) -> Editor {
     Editor::new(editor.document().clone()).with_date_clock(editor.date_clock())
+}
+
+/// Whether the probe draws, strictly: a required variable with no default fails it, as
+/// it fails every print path. (The canvas's own check draws such a label's design.)
+fn declaration_draws(probe: &Editor, printer_dpi: Option<u16>) -> Result<(), String> {
+    let resolved = crate::resolve_at(probe, printer_dpi)?;
+    crate::render_preview(&resolved).map(|_| ())
 }
 
 /// Apply the form's declaration and keep the label drawable. A declaration
@@ -596,7 +645,7 @@ fn apply_declaration(
     decl: VariableDecl,
     printer_dpi: Option<u16>,
 ) -> Result<(), String> {
-    let was_drawing = crate::props_panel::draws(&declaration_probe(editor), printer_dpi).is_ok();
+    let was_drawing = declaration_draws(&declaration_probe(editor), printer_dpi).is_ok();
     match mode {
         FormMode::New => {
             let index = editor.document().variables.len();
@@ -605,9 +654,7 @@ fn apply_declaration(
         FormMode::Edit(key) => editor.update_variable(key, decl),
     }
     .map_err(|error| format!("{error}"))?;
-    if was_drawing
-        && let Err(reason) = crate::props_panel::draws(&declaration_probe(editor), printer_dpi)
-    {
+    if was_drawing && let Err(reason) = declaration_draws(&declaration_probe(editor), printer_dpi) {
         editor.rollback(1);
         return Err(format!("{}: {reason}.", crate::inspector::NOT_APPLIED));
     }
@@ -646,12 +693,15 @@ pub(crate) fn VariableTable(
             mode.set(None);
             form_error.set(String::new());
             note.set(String::new());
+            forget_typed_numbers();
         }
     });
 
     let printer_dpi = try_consume_context::<crate::PrinterDpi>().and_then(|p| *p.0.peek());
     let rows: Vec<Row> = {
         let ed = editor.read();
+        let (_, not_kept) =
+            reyin_editor_core::store::storable_values(ed.document(), ed.variables());
         ed.document()
             .variables
             .iter()
@@ -664,8 +714,20 @@ pub(crate) fn VariableTable(
                 kind: decl.kind.clone(),
                 control_id: variable_dom_id(id_prefix, &decl.key),
                 editable: KindChoice::from_decl(&decl.kind).is_some(),
-                current: current_value(&ed, &decl.key),
+                current: typed_or(
+                    &decl.kind,
+                    TYPED_NUMBERS.read().get(&decl.key),
+                    current_value(&ed, &decl.key),
+                ),
                 input: value_input(&decl.kind),
+                not_saved: not_kept.iter().any(|n| {
+                    n.key == decl.key
+                        && !matches!(
+                            n.reason,
+                            reyin_editor_core::store::NotKeptReason::Secret
+                                | reyin_editor_core::store::NotKeptReason::Counter
+                        )
+                }),
             })
             .collect()
     };
@@ -730,6 +792,7 @@ pub(crate) fn VariableTable(
                     "A variable is filled in wherever a text prints {{{{name}}}}. The value set here is used in the preview."
                 }
             }
+            p { class: "field-hint", "{SAVED_VALUES_HINT}" }
             if !cfg!(feature = "native-api") {
                 p { class: "field-hint", id: "variable-data-note", "{DATA_FILE_NOTE}" }
             }
@@ -755,7 +818,7 @@ pub(crate) fn VariableTable(
                         label: "Name",
                         value: draft.read().key.clone(),
                         placeholder: "customer",
-                        hint: "Used as {{{{customer}}}}. Lowercase letters, digits and _ only.",
+                        hint: name_hint(&draft.read().key),
                         on_input: move |value: String| draft.write().key = value,
                     }
                     SelectField {
@@ -942,6 +1005,7 @@ pub(crate) fn VariableTable(
                     let editable = row.editable;
                     let input = row.input;
                     let current = row.current.clone();
+                    let not_saved = row.not_saved;
                     let input_key = key.clone();
                     let insert_key = key.clone();
                     let delete_key = key.clone();
@@ -964,6 +1028,9 @@ pub(crate) fn VariableTable(
                                     let on_change = move |event: FormEvent| {
                                         match value_from_text(&kind, &event.value()) {
                                             Ok(value) => {
+                                                if matches!(kind, VariableKind::Number { .. }) {
+                                                    TYPED_NUMBERS.write().insert(input_key.clone(), event.value());
+                                                }
                                                 editor.write().apply(Command::SetVariable {
                                                     name: input_key.clone(),
                                                     value,
@@ -997,6 +1064,9 @@ pub(crate) fn VariableTable(
                                         }
                                     }
                                 }
+                            }
+                            if not_saved {
+                                p { class: "field-hint", "{NOT_SAVED_HINT}" }
                             }
                             if !editable {
                                 p { class: "field-hint",
@@ -1259,6 +1329,47 @@ mod tests {
     }
 
     #[test]
+    fn the_panel_says_what_save_keeps_and_marks_a_value_it_does_not() {
+        fn app() -> Element {
+            let editor = use_signal(|| {
+                let mut editor = Editor::new(doc("Hello, {{name}}"));
+                editor
+                    .add_variable(text_variable("name", "World"), 0)
+                    .expect("add");
+                let logo = serde_json::from_value(serde_json::json!({
+                    "key": "logo", "kind": {"type": "image"}, "label": "Logo"
+                }))
+                .expect("image variable");
+                editor.add_variable(logo, 1).expect("add");
+                editor
+                    .apply(Command::SetVariable {
+                        name: "logo".into(),
+                        value: Some(serde_json::json!(format!("sha256:{}", "0".repeat(64)))),
+                    })
+                    .expect("typed");
+                editor
+            });
+            let selected = use_signal(|| Some(0usize));
+            rsx! { VariableTable { editor, selected } }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains(SAVED_VALUES_HINT), "{html}");
+        assert_eq!(
+            html.matches(NOT_SAVED_HINT).count(),
+            1,
+            "only the logo row: {html}"
+        );
+        let logo_row = html.find("variable-append-1").expect("logo row");
+        assert!(html.find(NOT_SAVED_HINT).expect("hint") < logo_row);
+        assert!(
+            html.find("variable-append-0").expect("name row")
+                < html.find(NOT_SAVED_HINT).expect("hint")
+        );
+    }
+
+    #[test]
     fn the_panel_mounts_and_shows_the_new_variable_action() {
         fn app() -> Element {
             let editor = use_signal(|| {
@@ -1333,6 +1444,65 @@ mod tests {
             value_input(&VariableKind::Number { pattern: None }),
             ValueInput::Number
         );
+    }
+
+    #[test]
+    fn a_number_box_keeps_the_typed_text_while_the_value_stands() {
+        let kind = VariableKind::Number { pattern: None };
+        let typed = "12.50".to_string();
+        assert_eq!(typed_or(&kind, Some(&typed), "12.5".into()), "12.50");
+        assert_eq!(typed_or(&kind, Some(&typed), "3.0".into()), "3.0");
+        assert_eq!(typed_or(&kind, None, "12.5".into()), "12.5");
+    }
+
+    /// The panel is built again each time it is opened (on a phone it is a screen of its own):
+    /// the text typed into a number's box is still there.
+    #[test]
+    fn a_typed_number_text_survives_closing_and_opening_the_panel() {
+        use crate::inspector_tests::{element_id, form_event, install_test_converter};
+        static SHOWN: GlobalSignal<bool> = Signal::global(|| true);
+        install_test_converter();
+        fn app() -> Element {
+            let editor = use_signal(|| {
+                let mut editor = Editor::new(doc("{{price}}"));
+                let price = VariableDecl {
+                    key: "price".into(),
+                    kind: VariableKind::Number { pattern: None },
+                    label: "Price".into(),
+                    required: false,
+                    default: Some(serde_json::json!(1)),
+                };
+                editor.add_variable(price, 0).expect("add");
+                editor
+            });
+            let selected = use_signal(|| None::<usize>);
+            rsx! { if SHOWN() { VariableTable { editor, selected } } }
+        }
+        let mut dom = VirtualDom::new(app);
+        let edits = dom.rebuild_to_vec();
+        let id = element_id(&edits, &variable_dom_id("data-variables", "price"));
+        dom.runtime()
+            .handle_event("change", form_event("12.50"), id);
+        dom.process_events();
+        dom.render_immediate_to_vec();
+        assert!(dioxus_ssr::render(&dom).contains("value=\"12.50\""));
+        dom.in_runtime(|| *SHOWN.write() = false);
+        dom.render_immediate_to_vec();
+        assert!(
+            !dioxus_ssr::render(&dom).contains("12.5"),
+            "the panel is closed"
+        );
+        dom.in_runtime(|| *SHOWN.write() = true);
+        dom.render_immediate_to_vec();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("value=\"12.50\""), "{html}");
+        // Another label replacing this one drops the text.
+        dom.in_runtime(forget_typed_numbers);
+        dom.in_runtime(|| *SHOWN.write() = false);
+        dom.render_immediate_to_vec();
+        dom.in_runtime(|| *SHOWN.write() = true);
+        dom.render_immediate_to_vec();
+        assert!(dioxus_ssr::render(&dom).contains("value=\"12.5\""));
     }
 
     #[test]
@@ -1519,11 +1689,12 @@ mod tests {
             saved_print,
             "Save would write nothing new"
         );
-        let saved = reyin_editor_core::store::label_to_json(editor.document());
+        // What every platform's Save writes.
+        let (saved, _) = crate::file_bar::file_text(&editor).expect("saves");
         assert!(!saved.contains("hunter2-secret"), "{saved}");
         // Reopening the saved file asks again: no value comes back.
-        let reopened =
-            Editor::new(reyin_editor_core::store::label_from_json(&saved).expect("opens"));
+        let (doc, values) = reyin_editor_core::store::open_label_file(&saved).expect("opens");
+        let reopened = Editor::with_values(doc, values);
         assert!(reopened.variables().get("code").is_none());
     }
 

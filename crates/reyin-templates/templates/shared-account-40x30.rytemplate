@@ -113,7 +113,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none",
+      "fit": "shrink",
       "italic": true
     },
     {

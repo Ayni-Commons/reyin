@@ -8,6 +8,7 @@
 use crate::actions;
 use crate::canvas::PreviewView;
 use crate::panel_dock::{self, Location, Panel};
+use crate::toolbar_menu::ToolbarMenu;
 use crate::ui::card::{Card, PanelSide};
 use crate::ui::icons::{ChevronLeft, ChevronRight, Close, Folder, Hash, Home};
 use crate::{ElementInspector, VariableTable};
@@ -52,9 +53,15 @@ fn toggle_rail_pin(id: &'static str) {
 }
 
 fn show_flyout(id: &'static str) {
-    if !OPEN_FLYOUTS.peek().contains(&id) {
-        OPEN_FLYOUTS.write().push(id);
+    // The panel asked for replaces the others, so only it (and the pinned ones) is shown
+    // and highlighted.
+    let pins = RAIL_PINS.peek().clone();
+    let mut open = OPEN_FLYOUTS.write();
+    open.retain(|other| *other == id || pins.contains(other));
+    if !open.contains(&id) {
+        open.push(id);
     }
+    drop(open);
     set_rail_open(true);
 }
 
@@ -197,7 +204,9 @@ pub(crate) fn RightDockToggle() -> Element {
 /// Reach each card even when all cards have been moved off the right edge.
 #[component]
 pub(crate) fn PanelsMenu() -> Element {
-    let mut expanded = use_signal(|| false);
+    let menu = ToolbarMenu::Panels;
+    crate::toolbar_menu::use_close_when_gone(menu);
+    let expanded = move || menu.is_open();
     let right_open = crate::panels_open()
         && crate::layout::current().inspector_docked()
         && dock_occupied(Location::Right);
@@ -207,7 +216,7 @@ pub(crate) fn PanelsMenu() -> Element {
             onkeydown: move |event| {
                 if expanded() && event.key() == Key::Escape {
                     event.stop_propagation();
-                    expanded.set(false);
+                    menu.close();
                     crate::library_panel::focus_after_render("design-panels-trigger");
                 }
             },
@@ -215,7 +224,7 @@ pub(crate) fn PanelsMenu() -> Element {
                 id: "design-panels-trigger", class: "panels-trigger",
                 r#type: "button", "aria-expanded": "{expanded()}",
                 aria_controls: "design-panels-choices",
-                onclick: move |_| expanded.toggle(),
+                onclick: move |_| menu.toggle(),
                 "Panels"
             }
             div { id: "design-panels-choices", class: "design-panels-choices", hidden: !expanded(),
@@ -223,7 +232,7 @@ pub(crate) fn PanelsMenu() -> Element {
                     button {
                         r#type: "button",
                         onclick: move |_| {
-                            expanded.set(false);
+                            menu.close();
                             open_card(panel);
                             panel_dock::reveal_location(panel.location());
                             if !in_drawer(panel, crate::layout::current()) {
@@ -237,7 +246,7 @@ pub(crate) fn PanelsMenu() -> Element {
                     button {
                         r#type: "button",
                         onclick: move |_| {
-                            expanded.set(false);
+                            menu.close();
                             *crate::PANELS_OPEN.write() = false;
                             crate::library_panel::focus_after_render("design-panels-trigger");
                         },
@@ -266,6 +275,12 @@ pub(crate) fn open_overlay(which: &'static str) {
 
 pub(crate) fn close_overlay() {
     *OVERLAY_PANEL.write() = None;
+}
+
+/// Whether the sheet for `panel` is on the screen. The docked panels asked for in a layout that
+/// has none in its drawer draw nothing, so Back has nothing there to close.
+pub(crate) fn overlay_shown(panel: Option<&'static str>) -> bool {
+    panel.is_some_and(|panel| panel != "panels" || drawer_has_panels(crate::layout::current()))
 }
 
 /// Reveal the new element on the canvas after inserting from a tool sheet.
@@ -792,6 +807,26 @@ const t = document.querySelector('{trigger}'); if (t) t.focus();"
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Panels menu opens and closes by the shared state that Back also closes.
+    #[test]
+    fn the_panels_menu_is_open_exactly_when_the_shared_state_says_so() {
+        use crate::toolbar_menu::{ToolbarMenu, close_all};
+        fn app() -> Element {
+            rsx! { PanelsMenu {} }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let choices_hidden =
+            |dom: &VirtualDom| dioxus_ssr::render(dom).contains("aria-expanded=\"false\"");
+        assert!(choices_hidden(&dom));
+        dom.in_runtime(|| ToolbarMenu::Panels.toggle());
+        dom.render_immediate_to_vec();
+        assert!(!choices_hidden(&dom));
+        dom.in_runtime(close_all);
+        dom.render_immediate_to_vec();
+        assert!(choices_hidden(&dom));
+    }
 
     #[test]
     fn a_former_inspector_pin_carries_over_to_element_properties() {

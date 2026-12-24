@@ -608,7 +608,7 @@ fn sync_has_no_workspace_before_connect() {
     assert_eq!(manager.free(), 0);
 }
 
-// ---- Channel policy (finding CH-01) ----------------
+// ---- Channel policy ---------------------------------
 
 /// A loopback listener that records whether anything ever connected to it, so a
 /// refusal test can prove no socket call happened.

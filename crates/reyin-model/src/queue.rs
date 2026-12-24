@@ -810,7 +810,9 @@ pub trait PrintQueueContract {
     /// [`QueueError::UnknownItem`].
     async fn remove(&self, item: &QueueItemId) -> Result<(), QueueError>;
 
-    /// Remove every item not in flight; a copy in flight finishes (Q6).
+    /// Remove every item not in flight; a copy in flight finishes (Q6). An owner that lists a
+    /// part of a run which that run can still print keeps it: only [`remove`](Self::remove),
+    /// which names the item, gives such a part up.
     ///
     /// # Errors
     /// [`QueueError::Backend`].

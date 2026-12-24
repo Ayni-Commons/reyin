@@ -300,10 +300,7 @@ impl AuditLog {
             state.entries,
             &state.last_hash,
         ) {
-            let rollback = state
-                .file
-                .set_len(before_len)
-                .and_then(|()| state.file.sync_data());
+            let rollback = truncate_back(&state.file, &self.path, before_len);
             return match rollback {
                 Ok(()) => {
                     state.entries -= 1;
@@ -500,11 +497,36 @@ fn write_checkpoint(path: &Path, entries: u64, hash: &str) -> Result<(), SyncErr
     Ok(())
 }
 
+/// Make the checkpoint's rename durable by syncing its folder (Unix).
+#[cfg(unix)]
 fn fsync_dir(path: &Path) -> Result<(), SyncError> {
     let file =
         File::open(path).map_err(|error| SyncError::Store(format!("directory open: {error}")))?;
     file.sync_all()
         .map_err(|error| SyncError::Store(format!("directory fsync: {error}")))
+}
+
+/// Windows cannot open a folder as a file, and has no folder sync. Its file system journals the
+/// rename, so after a power cut the checkpoint is the old one or the new one, never a mix; an old
+/// one no longer matches the log, and the next open refuses the log rather than accept it.
+#[cfg(not(unix))]
+fn fsync_dir(_path: &Path) -> Result<(), SyncError> {
+    Ok(())
+}
+
+/// Cut the log back to len. On Unix through the handle already open, so the rollback needs no
+/// new descriptor and still works when the checkpoint failed for lack of one.
+#[cfg(unix)]
+fn truncate_back(file: &File, _path: &Path, len: u64) -> std::io::Result<()> {
+    file.set_len(len).and_then(|()| file.sync_data())
+}
+
+/// Windows opens the append handle without the right to change the file's length, so the
+/// rollback goes through a write handle, as the repair at open does.
+#[cfg(not(unix))]
+fn truncate_back(_file: &File, path: &Path, len: u64) -> std::io::Result<()> {
+    let file = OpenOptions::new().write(true).open(path)?;
+    file.set_len(len).and_then(|()| file.sync_data())
 }
 
 fn open_append(path: &Path) -> Result<File, SyncError> {
@@ -851,6 +873,26 @@ mod tests {
         let reopened = AuditLog::open(&path).unwrap();
         assert_eq!(reopened.verify().unwrap(), 1);
         assert_eq!(reopened.entries(10).unwrap()[0].action, "revoke");
+    }
+
+    /// The rollback must not need a new descriptor or path lookup on Unix: under descriptor
+    /// exhaustion the checkpoint write and any reopen fail alike. A read-only log stands in for
+    /// that here, since only the handle opened at start may still change the file.
+    #[cfg(unix)]
+    #[test]
+    fn the_rollback_needs_no_new_file_handle_on_unix() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.log");
+        let log = AuditLog::open(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
+        std::fs::create_dir(log.checkpoint_path()).unwrap();
+        let error = log
+            .append(AuditAction::DeviceJoin, None, None, "rolled back", 1)
+            .unwrap_err()
+            .to_string();
+        assert!(!error.contains("rollback also failed"), "{error}");
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
     }
 
     #[test]

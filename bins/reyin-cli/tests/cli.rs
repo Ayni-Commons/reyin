@@ -1504,6 +1504,22 @@ fn daemon_without_a_daemon_exits_five() {
     assert_eq!(json(&output)["error"]["code"], 5);
 }
 
+/// Until the named-pipe control channel exists, the daemon commands say so and exit 1 (usage).
+#[cfg(windows)]
+#[test]
+fn daemon_commands_say_named_pipes_are_not_implemented() {
+    let dir = tempfile::tempdir().unwrap();
+    for args in [
+        &["daemon", "status"][..],
+        &["--json", "daemon", "status"][..],
+    ] {
+        let output = run(dir.path(), args);
+        assert_exit(&output, 1);
+        let said = text(&output.stdout) + &text(&output.stderr);
+        assert!(said.contains("named pipes are not implemented"), "{said}");
+    }
+}
+
 #[test]
 fn sim_serves_a_zpl_client() {
     let dir = tempfile::tempdir().unwrap();
@@ -2712,7 +2728,8 @@ mod batch_cli {
         assert_exit(&batch(dir.path(), &["preset", "show", "shop"]), 1);
     }
 
-    #[cfg(unix)]
+    // The data folder is held through the lock file on every platform: `try_lock` reports a held
+    // lock as "would block" on Windows as on Unix, so the sentence naming the daemon is the same.
     #[test]
     fn batch_daemon_lock_message() {
         let dir = tempfile::tempdir().unwrap();
@@ -3038,6 +3055,87 @@ fn listing_commands_into_a_closed_pipe_do_not_panic() {
     }
 }
 
+fn has_entries(dir: &std::path::Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some())
+}
+
+/// The command line reads `REYIN_DATA_DIR` after the flag, as the service and the editor do.
+/// `HOME` points at a scratch folder so a program that ignored the variable would write there,
+/// never in the real home of whoever runs the tests.
+#[test]
+fn the_data_dir_variable_names_the_folder_and_the_flag_wins() {
+    let from_variable = tempfile::tempdir().unwrap();
+    let from_flag = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let list_jobs = |flag: Option<&std::path::Path>| {
+        let mut command = reyin();
+        command
+            .env("HOME", home.path())
+            .env("REYIN_DATA_DIR", from_variable.path());
+        if let Some(flag) = flag {
+            command.arg("--data-dir").arg(flag);
+        }
+        command.args(["--json", "jobs", "--all"]).output().unwrap()
+    };
+
+    assert_exit(&list_jobs(None), 0);
+    assert!(
+        has_entries(from_variable.path()),
+        "the variable's folder was not used"
+    );
+    assert!(!has_entries(home.path()), "the default folder was used");
+
+    let before = std::fs::read_dir(from_variable.path()).unwrap().count();
+    assert_exit(&list_jobs(Some(from_flag.path())), 0);
+    assert!(
+        has_entries(from_flag.path()),
+        "the flag's folder was not used"
+    );
+    assert_eq!(
+        std::fs::read_dir(from_variable.path()).unwrap().count(),
+        before,
+        "the variable's folder was used although the flag was given"
+    );
+}
+
+/// With neither the flag nor the variable, the command line still keeps its data where it always
+/// did (the literal folders of each platform), whatever else the rule now serves.
+#[cfg(not(windows))]
+#[test]
+fn without_flag_or_variable_the_cli_keeps_its_old_folder() {
+    let home = tempfile::tempdir().unwrap();
+    let output = reyin()
+        .env("HOME", home.path())
+        .env_remove("REYIN_DATA_DIR")
+        .args(["--json", "jobs", "--all"])
+        .output()
+        .unwrap();
+    assert_exit(&output, 0);
+    let expected = if cfg!(target_os = "macos") {
+        home.path().join("Library/Application Support/Reyin")
+    } else {
+        home.path().join(".local/share/reyin")
+    };
+    assert!(has_entries(&expected), "nothing in {}", expected.display());
+}
+
+/// An empty variable is the same as none: the default applies (as it does in the editor).
+/// Not on Windows: the default there comes from the system, not from `HOME`, so this would write
+/// to the real folder of whoever runs the tests. The unit tests of `reyin-paths` cover the rule.
+#[cfg(not(windows))]
+#[test]
+fn an_empty_data_dir_variable_is_ignored() {
+    let home = tempfile::tempdir().unwrap();
+    let output = reyin()
+        .env("HOME", home.path())
+        .env("REYIN_DATA_DIR", "")
+        .args(["--json", "jobs", "--all"])
+        .output()
+        .unwrap();
+    assert_exit(&output, 0);
+    assert!(has_entries(home.path()), "the default folder was not used");
+}
+
 /// Any write error other than a closed pipe is reported and exits 1 (`/dev/full` is Linux only).
 #[cfg(target_os = "linux")]
 #[test]
@@ -3057,4 +3155,166 @@ fn a_full_stdout_is_reported_and_exits_one() {
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("cannot write the output"));
+}
+
+/// `reyin` without `--sim`, so a saved TCP printer is really dialled, with one saved at `address`.
+fn reyin_with_tcp_printer(data_dir: &std::path::Path, address: &str) -> std::process::Command {
+    let added = run_plain(
+        data_dir,
+        &[
+            "add",
+            "--transport",
+            "tcp",
+            "--address",
+            address,
+            "--profile",
+            "generic-zpl-203",
+        ],
+    );
+    assert_exit(&added, 0);
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_reyin"));
+    command.arg("--data-dir").arg(data_dir);
+    command
+}
+
+fn run_plain(data_dir: &std::path::Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_reyin"))
+        .arg("--data-dir")
+        .arg(data_dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// `print --raw --wait` of a one-line file. A printer nobody answers is retried for about half a
+/// minute before the job pauses, so the wait is longer than that.
+fn print_raw_wait(
+    mut command: std::process::Command,
+    work: &std::path::Path,
+) -> std::process::Output {
+    let file = work.join("one.zpl");
+    std::fs::write(&file, "^XA^FDhi^FS^XZ").unwrap();
+    command
+        .args(["print", "--raw", "--wait", "--timeout", "90"])
+        .arg(&file)
+        .output()
+        .unwrap()
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// A printer on this computer at a port that is not a printer port is refused before any
+/// connection; the person is told why, in `print` and in `status`, and nothing says "internal".
+#[test]
+fn a_refused_loopback_port_is_named_in_print_and_status() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let command = reyin_with_tcp_printer(dir.path(), "127.0.0.1:19102");
+    let printed = print_raw_wait(command, work.path());
+    assert_exit(&printed, 3);
+    let said = text(&printed.stderr);
+    assert!(said.contains("9100 to 9109, 515 and 631"), "{said}");
+    assert!(
+        !said.to_lowercase().contains("internal") && !text(&printed.stdout).contains("internal"),
+        "{said}"
+    );
+    assert!(text(&printed.stdout).trim_end().ends_with("\tfailed"));
+
+    let status = run_plain(dir.path(), &["status"]);
+    assert_exit(&status, 0);
+    assert!(text(&status.stderr).contains("9100 to 9109, 515 and 631"));
+    // The lines scripts read stay as they were.
+    assert!(text(&status.stdout).starts_with("tcp:127.0.0.1:19102\t"));
+
+    // The JSON documents carry no new text: a caller reading them sees what it always saw.
+    let status = run_plain(dir.path(), &["--json", "status"]);
+    assert!(!text(&status.stderr).contains("9100 to 9109"));
+}
+
+/// The refusal is the same for every port outside the printer ports, and a printer port is not
+/// called refused.
+#[test]
+fn only_ports_outside_the_printer_ports_are_called_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    for port in [9099u16, 9110, 514, 632, 80, 65535] {
+        reyin_with_tcp_printer(dir.path(), &format!("127.0.0.1:{port}"));
+    }
+    let said = text(&run_plain(dir.path(), &["status"]).stderr);
+    assert_eq!(
+        said.matches("9100 to 9109, 515 and 631").count(),
+        6,
+        "{said}"
+    );
+
+    let other = tempfile::tempdir().unwrap();
+    for address in [
+        "127.0.0.1:9100",
+        "127.0.0.1:9109",
+        "127.0.0.1:515",
+        "127.0.0.1:631",
+        "10.0.0.5:8080",
+    ] {
+        reyin_with_tcp_printer(other.path(), address);
+    }
+    let said = text(&run_plain(other.path(), &["status"]).stderr);
+    assert!(!said.contains("9100 to 9109"), "{said}");
+}
+
+/// `status PRINTER` names the refusal too, although the printer then answers offline (exit 5 as
+/// before, and the same JSON error). The note carries the printer's id, so two printers of one
+/// profile can be told apart, and `--sim` (no connection is made) writes no refusal sentence.
+#[test]
+fn status_of_a_named_printer_says_why_and_keeps_its_exit_code() {
+    let dir = tempfile::tempdir().unwrap();
+    reyin_with_tcp_printer(dir.path(), "127.0.0.1:19102");
+    reyin_with_tcp_printer(dir.path(), "127.0.0.1:19103");
+    let named = run_plain(dir.path(), &["status", "tcp:127.0.0.1:19102"]);
+    assert_exit(&named, 5);
+    let said = text(&named.stderr);
+    assert!(said.contains("9100 to 9109, 515 and 631"), "{said}");
+    assert!(said.contains("tcp:127.0.0.1:19102: "), "{said}");
+    assert!(!said.contains("19103"), "{said}");
+    assert!(text(&named.stdout).is_empty());
+
+    let json = run_plain(dir.path(), &["--json", "status", "tcp:127.0.0.1:19102"]);
+    assert_exit(&json, 5);
+    assert!(!text(&json.stderr).contains("9100 to 9109"));
+
+    let sim = run_plain(dir.path(), &["--sim", "status"]);
+    assert!(!text(&sim.stderr).contains("9100 to 9109"));
+}
+
+/// A paused job's reason reaches the text output of `print --wait` and `status`, not only
+/// `--json` and the journal.
+#[test]
+fn a_paused_jobs_reason_is_in_the_text_of_print_and_status() {
+    // Nobody may answer on this printer port, or the print would complete.
+    if std::net::TcpStream::connect("127.0.0.1:9107").is_ok() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let command = reyin_with_tcp_printer(dir.path(), "127.0.0.1:9107");
+    let printed = print_raw_wait(command, work.path());
+    assert_exit(&printed, 4);
+    assert!(text(&printed.stdout).trim_end().ends_with("\tpaused"));
+    let said = text(&printed.stderr);
+    assert!(
+        said.contains("is paused: the printer could not be reached"),
+        "{said}"
+    );
+
+    let said = text(&run_plain(dir.path(), &["status"]).stderr);
+    assert!(
+        said.contains("is paused: the printer could not be reached"),
+        "{said}"
+    );
+    let named = run_plain(dir.path(), &["status", "tcp:127.0.0.1:9107"]);
+    let said = text(&named.stderr);
+    assert!(
+        said.contains("is paused: the printer could not be reached"),
+        "{said}"
+    );
 }

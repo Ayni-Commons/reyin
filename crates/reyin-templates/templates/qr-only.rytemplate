@@ -57,17 +57,17 @@
       "id": "caption-line",
       "frame": {
         "x": 2540,
-        "y": 34000,
+        "y": 33600,
         "w": 35000,
-        "h": 3500
+        "h": 4400
       },
       "printIf": "caption",
       "text": "{{default caption \"\"}}",
-      "sizePt": 6,
+      "sizePt": 5,
       "weight": 400,
       "align": "center",
       "valign": "top",
-      "fit": "none"
+      "fit": "wrap"
     }
   ],
   "meta": {

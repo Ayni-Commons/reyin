@@ -1,8 +1,7 @@
 //! Regression tests for the build-time PDFium pin.
 //!
-//! Independent review found that `build.rs` trusted a cached library
-//! without verifying it against `pdfium.lock`; a corrupted or swapped cache
-//! entry would be `dlopen`ed. `build.rs` now checks the cached file's SHA-256
+//! A cached library that is not verified against `pdfium.lock` could be
+//! corrupted or swapped and still be `dlopen`ed. `build.rs` therefore checks the cached file's SHA-256
 //! against the lock's `lib_sha256` before emitting `REYIN_PDFIUM_BUNDLED_PATH`;
 //! these tests pin that contract from the outside.
 

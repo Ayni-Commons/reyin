@@ -473,6 +473,23 @@ async fn batch_files_are_never_read_through_a_link() {
 
 // ---- orphan sweep ------------------------------------------------------------
 
+/// A folder handle that may change the folder's times. Windows opens a folder only with the
+/// backup-semantics flag, and changing a time needs write access.
+fn open_dir_for_times(dir: &Path) -> std::fs::File {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(dir)
+            .unwrap()
+    }
+    #[cfg(not(windows))]
+    std::fs::File::open(dir).unwrap()
+}
+
 #[tokio::test(start_paused = true)]
 async fn batch_log_sweep_ignores_inflight_create() {
     let rig = rig().await;
@@ -493,8 +510,7 @@ async fn batch_log_sweep_ignores_inflight_create() {
         batch_dir(rig.dir.path(), &old),
         batch_dir(rig.dir.path(), &known),
     ] {
-        std::fs::File::open(&dir)
-            .unwrap()
+        open_dir_for_times(&dir)
             .set_modified(two_hours_ago)
             .unwrap();
     }

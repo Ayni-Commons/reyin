@@ -55,7 +55,7 @@
         "h": 30000
       },
       "text": "{{title}}",
-      "sizePt": 12,
+      "sizePt": 10,
       "weight": 700,
       "align": "left",
       "valign": "top",
@@ -76,7 +76,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
@@ -93,7 +93,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     }
   ],
   "meta": {

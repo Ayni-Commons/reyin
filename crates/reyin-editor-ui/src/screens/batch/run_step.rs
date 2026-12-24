@@ -373,9 +373,11 @@ fn paused_controls(
     let local = !status.batch.is_daemon();
     let busy = screen.busy;
     let retry = status.counts.failed > 0 && local;
+    // Nothing is sent after a label that waited more than 24 hours, so Continue would do nothing.
+    let resume = local && status.pause != Some(PauseKind::Expired);
     rsx! {
         div { class: "batch-actions",
-            if local {
+            if resume {
                 button { class: "btn primary", id: "rn-resume", r#type: "button", disabled: busy, onclick: move |_| on_event.call(RunEvent::Resume), "Continue printing" }
             }
             if retry {

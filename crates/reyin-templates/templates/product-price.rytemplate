@@ -68,7 +68,7 @@
       "weight": 700,
       "align": "right",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
@@ -85,7 +85,7 @@
       "weight": 700,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",

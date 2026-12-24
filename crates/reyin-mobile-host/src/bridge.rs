@@ -52,6 +52,10 @@ pub enum RequestKind {
     PickFile,
     /// The confirmation window.
     Confirm,
+    /// The save window: the native side deletes the document it made when the request is
+    /// dropped, and Rust's own copy belongs to the editor, so a late answer holds nothing for
+    /// the bridge to clean up.
+    SaveFile,
     /// The system browser.
     OpenUrl,
     /// A Bluetooth LE operation (`ble`): bounded by the caller; a late answer holds nothing to
@@ -186,22 +190,39 @@ fn delete_pick(value: &serde_json::Value) {
 }
 
 fn delete_inside_picks(path: &std::path::Path) {
-    let Some(folder) = picks().and_then(|p| p.canonicalize().ok()) else {
-        return;
-    };
-    // The folder is canonical; the file must be too, and must not be a link.
-    let Ok(meta) = path.symlink_metadata() else {
-        return;
-    };
-    if !meta.is_file() {
-        return;
-    }
-    let Some(parent) = path.parent().and_then(|p| p.canonicalize().ok()) else {
-        return;
-    };
-    if parent == folder {
+    if is_pick(path) {
         let _ = std::fs::remove_file(path);
     }
+}
+
+/// Whether `path` is a regular file, not a link, directly inside the picks folder.
+pub(crate) fn is_pick(path: &std::path::Path) -> bool {
+    let Some(folder) = picks().and_then(|p| p.canonicalize().ok()) else {
+        return false;
+    };
+    // The folder is canonical; the file's folder must be too, and the file must not be a link.
+    path.symlink_metadata().is_ok_and(|meta| meta.is_file())
+        && path
+            .parent()
+            .and_then(|p| p.canonicalize().ok())
+            .is_some_and(|parent| parent == folder)
+}
+
+/// What Back calls: set once by the editor, read from the native main thread.
+static BACK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Registers the one listener of the Back button. It returns `false`, and keeps the first
+/// listener, when one is already set. The listener runs on the native main thread, so it must
+/// only hand a message to another thread and return.
+pub fn on_back(listener: Box<dyn Fn() + Send + Sync>) -> bool {
+    BACK.set(listener).is_ok()
+}
+
+/// The native Back button: calls the listener and answers `true`, or answers `false` when there
+/// is none (the native side then leaves by itself). It carries no data, so it can only ask the
+/// editor to close something; it can never confirm, print or save.
+pub fn back() -> bool {
+    BACK.get().map(|listener| listener()).is_some()
 }
 
 fn category(status: i32) -> NativeError {
@@ -261,6 +282,14 @@ pub(crate) fn complete(id: u64, status: i32, text: &[u8]) {
     }
 }
 
+/// The number of bytes of an array the Kotlin host hands over that may be copied: its length when
+/// it is not negative and at most `limit`, otherwise nothing. It is checked before a byte is
+/// copied, so an oversized answer is never read.
+#[cfg(any(test, target_os = "android"))]
+pub(crate) fn copy_length(length: i32, limit: usize) -> Option<usize> {
+    usize::try_from(length).ok().filter(|&n| n <= limit)
+}
+
 /// The C entry the native host answers through, exactly once per request.
 ///
 /// `json` points at `len` bytes valid for the call.
@@ -284,4 +313,59 @@ pub unsafe extern "C" fn reyin_host_complete(id: u64, status: i32, json: *const 
         unsafe { std::slice::from_raw_parts(json, len) }
     };
     complete(id, status, text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn an_array_from_kotlin_is_copied_only_when_its_length_is_within_the_limit() {
+        assert_eq!(copy_length(-1, MAX_REPLY_BYTES), None, "negative");
+        assert_eq!(
+            copy_length(i32::MIN, MAX_REPLY_BYTES),
+            None,
+            "most negative"
+        );
+        assert_eq!(copy_length(0, MAX_REPLY_BYTES), Some(0), "empty");
+        assert_eq!(
+            copy_length(MAX_REPLY_BYTES as i32, MAX_REPLY_BYTES),
+            Some(MAX_REPLY_BYTES),
+            "at the limit"
+        );
+        assert_eq!(
+            copy_length(MAX_REPLY_BYTES as i32 + 1, MAX_REPLY_BYTES),
+            None,
+            "one over"
+        );
+        assert_eq!(copy_length(i32::MAX, MAX_REPLY_BYTES), None, "far over");
+    }
+
+    /// The listener is process-wide and set once, so the whole story is one test, in order.
+    #[test]
+    fn back_has_one_listener_set_once_and_answers_false_without_it() {
+        assert!(!back(), "no listener yet: the host leaves by itself");
+
+        let first = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&first);
+        assert!(on_back(Box::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        })));
+        assert!(back());
+        assert_eq!(first.load(Ordering::SeqCst), 1);
+
+        let second = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&second);
+        assert!(
+            !on_back(Box::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            })),
+            "a second listener is refused"
+        );
+        assert!(back());
+        assert_eq!(first.load(Ordering::SeqCst), 2, "the first one stays");
+        assert_eq!(second.load(Ordering::SeqCst), 0);
+    }
 }

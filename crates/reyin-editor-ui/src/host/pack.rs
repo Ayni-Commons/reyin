@@ -51,7 +51,9 @@ use super::templates::TemplateHost;
 use reyin::batch::pack::{
     EntryInfo, EntryState, MemberSpec, PackPlan, PackSkipReason, PackSpec, Page as EntryPage,
 };
-use reyin::batch::{BatchId, BatchState, PlanOrigin, RetryOptions, RetryScope, StartOptions};
+use reyin::batch::{
+    BatchId, BatchState, Doubt, PlanOrigin, ResumeFrom, RetryOptions, RetryScope, StartOptions,
+};
 use reyin::data::pack::{
     FsBindingStore, FsPackStore, LabelPack, PackBindings, PackId, PackStore, Shape,
 };
@@ -353,6 +355,8 @@ pub struct PackHost {
     session: u64,
     runs: RefCell<Vec<RunEntry>>,
     queue_pinned: Cell<bool>,
+    /// The queue was counted at least once: what an earlier session left has been looked at.
+    queue_looked: Cell<bool>,
     /// The library side: held pack files, open edits.
     pub(super) library: super::pack_library::LibraryState,
 }
@@ -526,6 +530,7 @@ impl PackHost {
             session: session_number(),
             runs: RefCell::new(Vec::new()),
             queue_pinned: Cell::new(false),
+            queue_looked: Cell::new(false),
             library: super::pack_library::LibraryState::default(),
         }
     }
@@ -1662,17 +1667,7 @@ impl PackHost {
         .await
         .map_err(|_| unavailable())??;
         let c = status.counts;
-        let phase = match status.state {
-            BatchState::Pending | BatchState::Running | BatchState::Canceling => {
-                PackRunPhase::Printing
-            }
-            BatchState::Paused if c.interrupted > 0 => PackRunPhase::Interrupted,
-            BatchState::Paused => PackRunPhase::Paused,
-            BatchState::Canceled | BatchState::Failed => PackRunPhase::Stopped,
-            BatchState::Completed => PackRunPhase::Done,
-            BatchState::CompletedWithFailures => PackRunPhase::DoneWithFailures,
-            _ => PackRunPhase::Paused,
-        };
+        let phase = phase_of(status.state, status.doubt);
         self.unpin_if_ended(run, phase.ended());
         let total = u64::from(
             c.pending + c.queued + c.printing + c.printed + c.failed + c.skipped + c.interrupted,
@@ -1687,6 +1682,10 @@ impl PackHost {
     }
 
     /// Pause, continue, stop or retry.
+    ///
+    /// Continue on an interrupted run first answers for the labels in doubt. When core refuses
+    /// the answer, the run is not resumed: it would go on without the labels the person was just
+    /// told are sent again.
     pub(super) async fn run_control(
         &self,
         run: PackRunRef,
@@ -1694,18 +1693,29 @@ impl PackHost {
         port: &dyn ConfirmPort,
     ) -> Result<Option<PackRunView>, ApiError> {
         let id = self.run_id(run)?;
+        let mut send_doubtful = false;
         // Continue prints: the person is asked in a window of the operating system first.
         let proof = if control == PackRunAction::Resume {
             let before = self.run_status(run).await?;
+            if matches!(before.phase, PackRunPhase::TooLate | PackRunPhase::Expired) {
+                return Ok(Some(before));
+            }
+            send_doubtful = before.phase == PackRunPhase::Interrupted;
             let operation = Operation::new(
                 ConfirmKind::ResumePack,
                 id.as_str(),
                 run.id(),
-                format!("{}|{}|{}", before.total, before.done, before.failed),
+                format!(
+                    "{:?}|{}|{}|{}",
+                    before.phase, before.total, before.done, before.failed
+                ),
             );
             let mut summary = ConfirmSummary::new(operation.clone());
             summary.name = Some(before.title.clone());
             summary.labels = Some(before.total.saturating_sub(before.done));
+            if let Some(note) = resume_note(before.phase) {
+                summary.note = note;
+            }
             let Some(answer) = port.ask(summary) else {
                 return Ok(None);
             };
@@ -1717,22 +1727,41 @@ impl PackHost {
             None
         };
         let running = self.engine.get().await?;
-        tokio::task::spawn_blocking(move || {
+        let done = tokio::task::spawn_blocking(move || {
             let packs_svc = running.packs()?;
-            let done = match control {
+            if send_doubtful
+                && let Err(e) = packs_svc.resolve_interrupted(&id, ResumeFrom::FirstUnconfirmed)
+            {
+                return Ok(Err(e));
+            }
+            Ok::<_, ApiError>(match control {
                 PackRunAction::Pause => packs_svc.pause(&id).map(|_| ()),
                 PackRunAction::Resume => packs_svc.resume(&id).map(|_| ()),
                 PackRunAction::Cancel => packs_svc.cancel(&id).map(|_| ()),
                 PackRunAction::RetryFailed => packs_svc
                     .retry_failed(&id, RetryOptions::with_scope(RetryScope::Failed))
                     .map(|_| ()),
-            };
-            done.map_err(|e| map_core_error(&e))
+            })
         })
         .await
         .map_err(|_| unavailable())??;
         drop(proof);
-        self.run_status(run).await.map(Some)
+        let after = self.run_status(run).await?;
+        match done {
+            // A printer is off, or its state is not known yet. Another printer of the run may
+            // have gone on, so this must not say that nothing was sent.
+            _ if send_doubtful && after.phase == PackRunPhase::Interrupted => {
+                Err(refused("run_still_waits"))
+            }
+            // The answer was taken, but the run could not go on.
+            Err(e) if send_doubtful && e.code == reyin::ErrorCode::EPrinterOffline => {
+                Err(refused("run_still_waits"))
+            }
+            // The answer came too late: the run's new state says what is left to do.
+            Err(_) if send_doubtful && after.phase.in_doubt() => Ok(Some(after)),
+            Err(e) => Err(map_core_error(&e)),
+            Ok(()) => Ok(Some(after)),
+        }
     }
 
     /// The pack runs of the journal that this session did not start (after a restart they are
@@ -1769,12 +1798,16 @@ impl PackHost {
         Ok(found)
     }
 
-    /// How many items wait in the queue. The engine is not built to count them: an engine that is
-    /// not up has nothing this session added, and recovered items show when it is built.
+    /// How many items wait in the queue. The first count after a start builds the engine when a
+    /// journal exists, so items an earlier session left are counted (recovery holds them: it
+    /// prints nothing). An engine built only for that, on an empty queue, is let go of again.
+    /// After the first count, an engine that is not up has an empty queue and is not built.
     pub(super) async fn queue_len(&self) -> Result<u32, ApiError> {
-        if !self.engine.is_running() {
+        let was_up = self.engine.is_running();
+        if !was_up && (self.queue_looked.get() || !self.engine.has_journal()) {
             return Ok(0);
         }
+        let uses = self.engine.uses();
         let running = self.engine.get().await?;
         let (len, live) = tokio::task::spawn_blocking(move || {
             running
@@ -1792,7 +1825,12 @@ impl PackHost {
         })
         .await
         .map_err(|_| unavailable())??;
+        self.queue_looked.set(true);
         self.note_queue_len(len);
+        // Not when someone else took the engine meanwhile: theirs stays up.
+        if !was_up && len == 0 && self.engine.uses() == uses + 1 {
+            self.engine.release_if_idle();
+        }
         // The same count as the drawer's totals: items that have not ended.
         Ok(u32::try_from(live).unwrap_or(u32::MAX))
     }
@@ -1810,6 +1848,37 @@ impl PackHost {
     /// run view of a queued pack is the one a started pack has.
     pub(super) fn run_ref(&self, id: &BatchId) -> PackRunRef {
         PackRunRef::issue(self.register(id).0)
+    }
+}
+
+/// Where a run stands, for the person.
+pub(super) fn phase_of(state: BatchState, doubt: Option<Doubt>) -> PackRunPhase {
+    match state {
+        BatchState::Pending | BatchState::Running | BatchState::Canceling => PackRunPhase::Printing,
+        BatchState::Canceled | BatchState::Failed => PackRunPhase::Stopped,
+        BatchState::Completed => PackRunPhase::Done,
+        BatchState::CompletedWithFailures => PackRunPhase::DoneWithFailures,
+        _ => match doubt {
+            None => PackRunPhase::Paused,
+            Some(Doubt::NeedsChoice) => PackRunPhase::Interrupted,
+            Some(Doubt::Expired) => PackRunPhase::TooLate,
+            Some(Doubt::ExpiredUnsent { others: true }) => PackRunPhase::PartExpired,
+            Some(Doubt::ExpiredUnsent { others: false }) => PackRunPhase::Expired,
+            // Never promise to send a label again for a reason this version does not know.
+            Some(_) => PackRunPhase::PausedInDoubt,
+        },
+    }
+}
+
+/// What the Continue window of a run in `phase` warns about, beyond the count: labels that may
+/// print twice, labels in doubt that are not sent, or the labels of an expired part that never go
+/// out (so fewer labels than the count may come out).
+pub(super) fn resume_note(phase: PackRunPhase) -> Option<SummaryNote> {
+    match phase {
+        PackRunPhase::Interrupted => Some(SummaryNote::DoubtfulAgain),
+        PackRunPhase::PausedInDoubt => Some(SummaryNote::DoubtfulLeft),
+        PackRunPhase::PartExpired => Some(SummaryNote::ExpiredLeft),
+        _ => None,
     }
 }
 

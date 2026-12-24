@@ -96,6 +96,7 @@ pub(crate) struct Journal {
 /// Android denies opening system ancestors such as /data even though the
 /// app-private data directory is writable; every other error is a real
 /// durability failure and must propagate.
+#[cfg(unix)]
 fn ancestor_sync_error_is_ignored(error: &std::io::Error) -> bool {
     #[cfg(target_os = "android")]
     {
@@ -205,6 +206,7 @@ impl Journal {
     ) -> Result<(Journal, Spool), Error> {
         std::fs::create_dir_all(data_dir)
             .map_err(|e| crate::error::from_io("create data dir", e))?;
+        // `File::open` cannot open a folder on Windows, so the new entries are not flushed there yet.
         #[cfg(unix)]
         {
             // Sync each ancestor: create_dir_all may have just created several
@@ -425,6 +427,15 @@ impl Journal {
         self.call(move |c| queries::update_job(c, &row)).await
     }
 
+    /// Write an expired job and hold the jobs of its batch still pending at its printer,
+    /// in one transaction (see [`queries::expire_job`]). Returns the jobs held.
+    pub(crate) async fn expire_job(&self, row: &JobRow) -> Result<Vec<JobId>, Error> {
+        let mut row = row.clone();
+        row.updated = OffsetDateTime::now_utc();
+        let now = row.updated.unix_timestamp();
+        self.call(move |c| queries::expire_job(c, &row, now)).await
+    }
+
     /// Progress-only update (sent/confirmed), cheap and frequent.
     pub(crate) async fn set_progress(
         &self,
@@ -592,7 +603,7 @@ pub(crate) mod queries;
 pub(crate) const JOB_COLS: &str = "id, printer_id, state, title, origin, format, options_json,
     source_sha256, spool_document, render_time, labels_total, labels_sent, labels_confirmed,
     contains_secrets, reprint_safe, pause_reason, error_code, created_at, updated_at, expires_at";
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod ancestor_sync_policy {
     use super::ancestor_sync_error_is_ignored;
 

@@ -12175,8 +12175,8 @@ Apache License
 ================================================================================
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - dpi 0.1.2
   - tao 0.34.8
+  - dpi 0.1.2
   - tao 0.37.3
 --------------------------------------------------------------------------------
 Apache License
@@ -12865,58 +12865,59 @@ limitations under the License.
 ================================================================================
 Apache License 2.0 (Apache-2.0)
 Used by:
-  - reyin-dart-glue 0.1.0-alpha.3
-  - reyin-node 0.1.0-alpha.3
-  - reyin-python 0.1.0-alpha.3
-  - reyin-cli 0.1.0-alpha.3
-  - reyin-server 0.1.0-alpha.3
-  - reyind 0.1.0-alpha.3
-  - reyin 0.1.0-alpha.3
-  - reyin-alloc-probe 0.1.0-alpha.3
-  - reyin-batch 0.1.0-alpha.3
-  - reyin-channel 0.1.0-alpha.3
-  - reyin-connect 0.1.0-alpha.3
-  - reyin-core 0.1.0-alpha.3
-  - reyin-data 0.1.0-alpha.3
-  - reyin-driver-brother-pt 0.1.0-alpha.3
-  - reyin-driver-brother-ql 0.1.0-alpha.3
-  - reyin-driver-catprinter 0.1.0-alpha.3
-  - reyin-driver-cpcl 0.1.0-alpha.3
-  - reyin-driver-dymo 0.1.0-alpha.3
-  - reyin-driver-epl 0.1.0-alpha.3
-  - reyin-driver-escpos 0.1.0-alpha.3
-  - reyin-driver-niimbot 0.1.0-alpha.3
-  - reyin-driver-tspl 0.1.0-alpha.3
-  - reyin-driver-zpl 0.1.0-alpha.3
-  - reyin-editor-core 0.1.0-alpha.3
-  - reyin-editor-ui 0.1.0-alpha.3
-  - reyin-fake 0.1.0-alpha.3
-  - reyin-ffi 0.1.0-alpha.3
-  - reyin-fixtures 0.1.0-alpha.3
-  - reyin-flow 0.1.0-alpha.3
-  - reyin-formats 0.1.0-alpha.3
-  - reyin-hooks 0.1.0-alpha.3
-  - reyin-ipp 0.1.0-alpha.3
-  - reyin-local-origin 0.1.0-alpha.3
-  - reyin-mobile-host 0.1.0-alpha.3
-  - reyin-model 0.1.0-alpha.3
-  - reyin-pdf 0.1.0-alpha.3
-  - reyin-profiles 0.1.0-alpha.3
-  - reyin-qr 0.1.0-alpha.3
-  - reyin-queue-conformance 0.1.0-alpha.3
-  - reyin-raster 0.1.0-alpha.3
-  - reyin-render 0.1.0-alpha.3
-  - reyin-sim 0.1.0-alpha.3
-  - reyin-sync 0.1.0-alpha.3
-  - reyin-target 0.1.0-alpha.3
-  - reyin-templates 0.1.0-alpha.3
-  - reyin-transport-ble 0.1.0-alpha.3
-  - reyin-transport-bt-classic 0.1.0-alpha.3
-  - reyin-transport-tcp 0.1.0-alpha.3
-  - reyin-transport-usb 0.1.0-alpha.3
-  - reyin-e2e-batch-automation 0.1.0-alpha.3
+  - reyin-dart-glue 0.1.0-alpha.4
+  - reyin-node 0.1.0-alpha.4
+  - reyin-python 0.1.0-alpha.4
+  - reyin-cli 0.1.0-alpha.4
+  - reyin-server 0.1.0-alpha.4
+  - reyind 0.1.0-alpha.4
+  - reyin 0.1.0-alpha.4
+  - reyin-alloc-probe 0.1.0-alpha.4
+  - reyin-batch 0.1.0-alpha.4
+  - reyin-channel 0.1.0-alpha.4
+  - reyin-connect 0.1.0-alpha.4
+  - reyin-core 0.1.0-alpha.4
+  - reyin-data 0.1.0-alpha.4
+  - reyin-driver-brother-pt 0.1.0-alpha.4
+  - reyin-driver-brother-ql 0.1.0-alpha.4
+  - reyin-driver-catprinter 0.1.0-alpha.4
+  - reyin-driver-cpcl 0.1.0-alpha.4
+  - reyin-driver-dymo 0.1.0-alpha.4
+  - reyin-driver-epl 0.1.0-alpha.4
+  - reyin-driver-escpos 0.1.0-alpha.4
+  - reyin-driver-niimbot 0.1.0-alpha.4
+  - reyin-driver-tspl 0.1.0-alpha.4
+  - reyin-driver-zpl 0.1.0-alpha.4
+  - reyin-editor-core 0.1.0-alpha.4
+  - reyin-editor-ui 0.1.0-alpha.4
+  - reyin-fake 0.1.0-alpha.4
+  - reyin-ffi 0.1.0-alpha.4
+  - reyin-fixtures 0.1.0-alpha.4
+  - reyin-flow 0.1.0-alpha.4
+  - reyin-formats 0.1.0-alpha.4
+  - reyin-hooks 0.1.0-alpha.4
+  - reyin-ipp 0.1.0-alpha.4
+  - reyin-local-origin 0.1.0-alpha.4
+  - reyin-mobile-host 0.1.0-alpha.4
+  - reyin-model 0.1.0-alpha.4
+  - reyin-paths 0.1.0-alpha.4
+  - reyin-pdf 0.1.0-alpha.4
+  - reyin-profiles 0.1.0-alpha.4
+  - reyin-qr 0.1.0-alpha.4
+  - reyin-queue-conformance 0.1.0-alpha.4
+  - reyin-raster 0.1.0-alpha.4
+  - reyin-render 0.1.0-alpha.4
+  - reyin-sim 0.1.0-alpha.4
+  - reyin-sync 0.1.0-alpha.4
+  - reyin-target 0.1.0-alpha.4
+  - reyin-templates 0.1.0-alpha.4
+  - reyin-transport-ble 0.1.0-alpha.4
+  - reyin-transport-bt-classic 0.1.0-alpha.4
+  - reyin-transport-tcp 0.1.0-alpha.4
+  - reyin-transport-usb 0.1.0-alpha.4
+  - reyin-e2e-batch-automation 0.1.0-alpha.4
   - dioxus-desktop 0.7.10
-  - xtask 0.1.0-alpha.3
+  - xtask 0.1.0-alpha.4
   - ab_glyph_rasterizer 0.1.10
   - allocator-api2 0.2.21
   - anes 0.1.6

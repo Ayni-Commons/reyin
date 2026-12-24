@@ -137,6 +137,8 @@ pub(crate) fn PrinterPicker(
     });
     // What searches listed, without the saved rows: only these were seen.
     let mut discovered = use_signal(Vec::<PrinterEntry>::new);
+    // Set once a search has finished: from then on a row it did not list says so.
+    let mut looked = use_signal(|| false);
     let mut note = use_signal(|| {
         if auto_scan {
             "Looking for printers…".to_string()
@@ -233,6 +235,7 @@ pub(crate) fn PrinterPicker(
                         crate::printer_picker::saved_rows(),
                     ));
                     discovered.set(list.clone());
+                    looked.set(true);
                     // The owner of the picker hears about every published list.
                     if let Some(found) = on_found {
                         found.call(list.clone());
@@ -362,6 +365,7 @@ pub(crate) fn PrinterPicker(
             on_setup_device,
             on_choice,
             initial_setup,
+            last_seen: looked().then(|| discovered.read().clone()),
             // A printer typed in by hand is known to be there: it counts as seen, so the Print
             // screen does not say "Not found" about an address the person just entered.
             on_added: Some(EventHandler::new(move |entry: PrinterEntry| {
@@ -533,6 +537,7 @@ pub(crate) fn PrinterPicker(
                 p { class: "hint", "{note}" }
             }
             {bluetooth_section(choice, printing, on_choice)}
+            {network_section(choice, printing, on_choice)}
             details { class: "printer-advanced", "data-testid": "print-server-toggle",
                 summary { "Advanced: print through a server" }
                 p { class: "hint", "{SERVER_NOTE}" }
@@ -578,6 +583,22 @@ fn bluetooth_section(
 
 #[cfg(all(not(feature = "desktop"), not(kind_mobile)))]
 fn bluetooth_section(_: Signal<String>, _: bool, _: Option<EventHandler<String>>) -> Element {
+    rsx! {}
+}
+
+/// The phone app's network printer by its address; nothing in the browser build, which cannot
+/// open a socket.
+#[cfg(kind_mobile)]
+fn network_section(
+    choice: Signal<String>,
+    printing: bool,
+    on_choice: Option<EventHandler<String>>,
+) -> Element {
+    rsx! { crate::mobile_tcp::NetworkPrinters { choice, printing, on_choice } }
+}
+
+#[cfg(all(not(feature = "desktop"), not(kind_mobile)))]
+fn network_section(_: Signal<String>, _: bool, _: Option<EventHandler<String>>) -> Element {
     rsx! {}
 }
 

@@ -181,6 +181,8 @@ fn dioxus_toml_cases() {
     }
 }
 
+// Unix only: the stand-in cargo is a `#!/bin/sh` script and the silent one is `true`.
+#[cfg(unix)]
 #[test]
 fn the_feature_check_fails_when_cargo_tree_fails_or_prints_nothing() {
     use std::os::unix::fs::PermissionsExt;

@@ -1,5 +1,11 @@
-# Fixture bytes are hash-checked; never convert line endings on checkout.
-tests/fixtures/** -text
+# Text is checked out with LF line ends on every platform, whatever `core.autocrlf` says (the
+# Windows runners set it). The tests compare sources, snapshots and goldens byte for byte, and the
+# programs embed text files (built-in packs, templates, guides) at build time, so a CR LF checkout
+# would change both what is tested and what ships. Binary files are detected and left alone.
+* text=auto eol=lf
+
+# Fixture bytes are hash-checked; never convert line endings on checkout (some hold CR LF on purpose).
+**/tests/fixtures/** -text
 
 # Resolved JSON goldens compare exact serialized text on every platform.
 crates/reyin-templates/tests/golden/*.resolved.json text eol=lf

@@ -107,13 +107,38 @@ pub(crate) fn ble_id_of_choice(choice: &str) -> Option<&str> {
         .map(|(_, id)| id)
 }
 
-/// The device profile of a USB or Bluetooth printer choice, when the choice is one and the
-/// profile still exists and runs here.
+/// Marks a printer choice made by typing a network printer's address (the phone app): the
+/// profile id, a `|` and the `host:port` the app writes ([`crate::network_printer::host_port`])
+/// follow. The choice is the one place that address is kept.
+pub(crate) const TCP_CHOICE: &str = "tcp|";
+
+/// The Print screen's printer choice for a network printer at `address` (`host:port`).
+pub(crate) fn tcp_choice(profile: &DeviceProfile, address: &str) -> String {
+    format!("{TCP_CHOICE}{}|{address}", profile.id)
+}
+
+/// The `host:port` in a network printer choice. Not judged here: whoever sends with it judges it
+/// ([`crate::network_printer::stored_destination`]).
+pub(crate) fn tcp_address_of_choice(choice: &str) -> Option<&str> {
+    choice
+        .strip_prefix(TCP_CHOICE)?
+        .split_once('|')
+        .map(|(_, address)| address)
+        .filter(|address| !address.is_empty())
+}
+
+/// The device profile of a USB, Bluetooth or network printer choice, when the choice is one
+/// and the profile still exists and runs here.
 pub(crate) fn profile_of_choice(choice: &str) -> Option<&'static DeviceProfile> {
-    let id = match choice.strip_prefix(BLE_CHOICE) {
+    let id = if let Some(rest) = choice.strip_prefix(BLE_CHOICE) {
         // A Bluetooth choice without its printer id names no printer.
-        Some(rest) => rest.split_once('|')?.0,
-        None => choice.strip_prefix(USB_CHOICE)?,
+        rest.split_once('|')?.0
+    } else if let Some(rest) = choice.strip_prefix(TCP_CHOICE) {
+        // Nor does a network choice without its address.
+        let (id, address) = rest.split_once('|')?;
+        (!address.is_empty()).then_some(id)?
+    } else {
+        choice.strip_prefix(USB_CHOICE)?
     };
     Catalog::builtin()
         .device(id)
@@ -416,6 +441,47 @@ mod tests {
         for other in ["", "sim", "http://127.0.0.1:8632", "usb|nope", "usb|"] {
             assert!(profile_of_choice(other).is_none(), "{other}");
         }
+    }
+
+    /// A network printer choice carries its profile and its address, and nothing else is one.
+    #[test]
+    fn a_network_choice_names_its_profile_and_its_address() {
+        let choice = tcp_choice(profile(), "192.168.1.50:9100");
+        assert_eq!(
+            choice,
+            "tcp|generic-tspl-203-usb-0416-5011|192.168.1.50:9100"
+        );
+        assert_eq!(
+            profile_of_choice(&choice).map(|p| p.id.as_str()),
+            Some(REFERENCE_PROFILE)
+        );
+        assert_eq!(tcp_address_of_choice(&choice), Some("192.168.1.50:9100"));
+        let v6 = tcp_choice(profile(), "[fd00::1]:9101");
+        assert_eq!(tcp_address_of_choice(&v6), Some("[fd00::1]:9101"));
+        // Without an address, without a profile, or with a profile that is gone, it names no
+        // printer.
+        for broken in [
+            "tcp|generic-tspl-203-usb-0416-5011",
+            "tcp|generic-tspl-203-usb-0416-5011|",
+            "tcp|nope|192.168.1.50:9100",
+            "tcp||192.168.1.50:9100",
+            "tcp|",
+        ] {
+            assert!(profile_of_choice(broken).is_none(), "{broken}");
+        }
+        // The other kinds of choice carry no network address.
+        for other in [
+            "tcp|generic-tspl-203-usb-0416-5011",
+            "tcp|generic-tspl-203-usb-0416-5011|",
+            "tcp|",
+            "ble|generic-tspl-203-usb-0416-5011|A1B2",
+            "usb|generic-tspl-203-usb-0416-5011",
+            "http://192.168.1.50:9100",
+            "",
+        ] {
+            assert_eq!(tcp_address_of_choice(other), None, "{other}");
+        }
+        assert_eq!(ble_id_of_choice(&choice), None);
     }
 
     #[test]
@@ -727,7 +793,7 @@ mod tests {
             (lines, rows)
         }
 
-        /// The owner's job (2026-12-10): three copies of a 100 x 150 mm label. The Print
+        /// Three copies of a 100 x 150 mm label. The Print
         /// screen sends each copy as its own one-copy job through this path, so every
         /// copy must carry a whole page: setup, `CLS`, every row of the label, `PRINT 1,1`.
         #[test]

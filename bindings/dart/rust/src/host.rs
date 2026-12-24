@@ -454,6 +454,16 @@ impl reyin_ipp::server::DnsSdRegistrar for DartNsdRegistrar {
     }
 }
 
+/// Parse the address text the native plugin sends with a descriptor: a JSON
+/// `DeviceAddress` (`{"kind":"usb","address":"usb:0a5f:0181:SN"}`). Plain text is
+/// refused, so a plugin that sends it fails loudly instead of registering nothing.
+#[cfg(any(target_os = "android", test))]
+fn parse_device_address(
+    text: &str,
+) -> Result<reyin_model::transport::DeviceAddress, TransportError> {
+    serde_json::from_str(text).map_err(|_| TransportError::Unsupported)
+}
+
 /// Parse and register one Android USB file descriptor for a stable address.
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
@@ -466,8 +476,7 @@ pub fn register_usb_fd(
     if fd < 0 {
         return Err(TransportError::Unsupported);
     }
-    let address: reyin_model::transport::DeviceAddress =
-        serde_json::from_str(address).map_err(|_| TransportError::Unsupported)?;
+    let address = parse_device_address(address)?;
     // SAFETY: the native plugin detached this descriptor from its
     // ParcelFileDescriptor (detachFd) and transfers ownership to Rust; it is not
     // used or closed anywhere else after this call.
@@ -487,11 +496,48 @@ pub fn register_spp_fd(
     if fd < 0 {
         return Err(TransportError::Unsupported);
     }
-    let address: reyin_model::transport::DeviceAddress =
-        serde_json::from_str(address).map_err(|_| TransportError::Unsupported)?;
+    let address = parse_device_address(address)?;
     // SAFETY: the native plugin detached this descriptor from its
     // BluetoothSocket (ParcelFileDescriptor.detachFd) and transfers ownership to
     // Rust; it is not used or closed anywhere else after this call.
     let owned = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
     provider.register_android_fd(owned, address)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use reyin_model::transport::TransportKind;
+
+    use super::*;
+
+    #[test]
+    fn parses_the_address_text_the_android_plugin_sends() {
+        // The same text the plugin's unit test expects from its address builder.
+        let parsed = parse_device_address(r#"{"kind":"usb","address":"usb:0a5f:0181:SN%3A1"}"#);
+        let parsed = parsed.unwrap();
+        assert_eq!(parsed.kind, TransportKind::Usb);
+        assert_eq!(parsed.address, "usb:0a5f:0181:SN%3A1");
+    }
+
+    #[test]
+    fn parses_the_classic_address_text_the_android_plugin_sends() {
+        // The same text the plugin's unit test expects from its address builder.
+        let parsed =
+            parse_device_address(r#"{"kind":"bt-classic","address":"bt:AA:BB:CC:DD:EE:FF"}"#);
+        let parsed = parsed.unwrap();
+        assert_eq!(parsed.kind, TransportKind::BtClassic);
+        assert_eq!(parsed.address, "bt:AA:BB:CC:DD:EE:FF");
+    }
+
+    #[test]
+    fn refuses_plain_address_text() {
+        for text in ["usb:0a5f:0181:SN", "bt:AA:BB:CC:DD:EE:FF", "", "{}"] {
+            assert!(matches!(
+                parse_device_address(text),
+                Err(TransportError::Unsupported)
+            ));
+        }
+    }
 }

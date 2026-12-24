@@ -19,7 +19,7 @@ runs as the same user can control the daemon.
 ## Running it yourself
 
 Install it the way getting started installs the command (`cargo install reyind --version
-0.1.0-alpha.3 --locked`), or use a build from a checkout. Write a small configuration file,
+0.1.0-alpha.4 --locked`), or use a build from a checkout. Write a small configuration file,
 `reyind.toml`. This one turns on flows and batches and moves the print queue to another port; every
 other key has a default:
 
@@ -40,7 +40,7 @@ Then check it, start it, and ask it a question from another terminal:
     reyind --config reyind.toml
     reyin --data-dir /path/to/reyin-data daemon status
 
-    version   0.1.0-alpha.3
+    version   0.1.0-alpha.4
     mode      print-server
     data-dir  /path/to/reyin-data
     printers  1

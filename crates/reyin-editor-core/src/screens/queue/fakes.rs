@@ -85,6 +85,7 @@ fn item(
         counter_when_printing: matches!(kind, QueueKindView::Pack | QueueKindView::Batch),
         secret_present: false,
         failure: None,
+        kept_by_clear: false,
     }
 }
 
@@ -167,10 +168,11 @@ impl FakeQueueApi {
         QueueTotals {
             items: u32::try_from(items.iter().filter(|i| !i.state.ended()).count())
                 .unwrap_or(u32::MAX),
-            pending_prints: items
+            pending_prints: self
+                .groups
+                .borrow()
                 .iter()
-                .filter(|i| !i.state.ended())
-                .map(|i| i.prints)
+                .map(GroupView::pending_prints)
                 .sum(),
             movable: u32::try_from(items.iter().filter(|i| i.movable()).count())
                 .unwrap_or(u32::MAX),
@@ -221,6 +223,7 @@ pub fn group_of(
                         counter_when_printing: i.counter_when_printing,
                         secret_present: i.secret_present,
                         failure: i.failure.clone(),
+                        kept_by_clear: i.kept_by_clear,
                     })
             })
             .collect(),

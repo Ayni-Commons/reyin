@@ -259,6 +259,9 @@ mod tests {
         }
     }
 
+    // Unix only: Windows refuses every private key file until its access list can be checked,
+    // so the current certificate cannot load there, and the refusals would prove nothing.
+    #[cfg(unix)]
     #[test]
     fn expired_and_future_certificates_are_refused_and_a_current_one_loads() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -294,6 +297,33 @@ mod tests {
         assert_eq!(id.not_after, 2_208_988_800);
     }
 
+    // Where the key file's owner and access cannot be read (Windows for now), a good key and a
+    // current certificate are still refused: the check fails closed. The Unix test above is
+    // its positive control.
+    #[cfg(not(unix))]
+    #[test]
+    fn a_good_key_file_is_refused_where_its_access_cannot_be_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::new(vec!["localhost".to_owned()]).unwrap();
+        params.not_before = rcgen::date_time_ymd(2020, 1, 1);
+        params.not_after = rcgen::date_time_ymd(2040, 1, 1);
+        let cert = params.self_signed(&key).unwrap();
+        std::fs::write(dir.path().join("c.pem"), cert.pem()).unwrap();
+        std::fs::write(dir.path().join("k.pem"), key.serialize_pem()).unwrap();
+        let paths = TlsPaths {
+            cert: dir.path().join("c.pem"),
+            key: dir.path().join("k.pem"),
+        };
+        // The key reads when it is not asked to be private and is refused only when it is, so
+        // the key check is the cause (not the certificate, its dates or the clock).
+        assert!(read_checked(&paths.key, false).is_ok());
+        assert!(read_checked(&paths.key, true).is_err());
+        assert!(load(&paths, 1_700_000_000).is_err());
+    }
+
+    // Unix only: a FIFO is made with `mkfifo`, and there is no such file on Windows.
+    #[cfg(unix)]
     #[test]
     fn a_fifo_at_the_key_or_certificate_path_does_not_block() {
         let dir = tempfile::tempdir().unwrap();

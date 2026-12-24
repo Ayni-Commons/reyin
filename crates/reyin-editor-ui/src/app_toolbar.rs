@@ -7,6 +7,7 @@ use crate::Tab;
 use crate::actions::Action;
 use crate::menu_bar::Cmd;
 use crate::toolbar_layout::{self, Item};
+use crate::toolbar_menu::ToolbarMenu;
 use crate::ui::icons::{ChevronLeft, Home, MoreDots, Print, Redo, Save, Settings, Stack, Undo};
 use crate::ui::menu::{MenuEntry, MenuList, MenuRow};
 use dioxus::prelude::*;
@@ -296,7 +297,10 @@ pub(crate) fn MoreMenu(
     tab: Signal<Tab>,
     print_opened: Signal<bool>,
 ) -> Element {
-    let mut open = use_signal(|| false);
+    // Shared with Back, which closes it before the app is left.
+    let menu = ToolbarMenu::MoreTools;
+    crate::toolbar_menu::use_close_when_gone(menu);
+    let open = move || menu.is_open();
     let ctx = crate::menu_bar::context(editor, selected, tab);
     let rows: Vec<(MenuEntry, Act)> = items
         .iter()
@@ -327,7 +331,7 @@ pub(crate) fn MoreMenu(
                 "aria-expanded": "{open()}",
                 "aria-label": "More tools",
                 title: "More tools",
-                onclick: move |_| open.toggle(),
+                onclick: move |_| menu.toggle(),
                 MoreDots {}
             }
             if open() {
@@ -337,20 +341,20 @@ pub(crate) fn MoreMenu(
                         label: "More tools",
                         rows: menu_rows,
                         on_pick: move |index: usize| {
-                            open.set(false);
+                            menu.close();
                             if let Some(act) = acts.get(index) {
                                 run(*act, editor, selected, tab, print_opened);
                             }
                         },
                         on_close: move |_| {
-                            open.set(false);
+                            menu.close();
                             crate::library_panel::focus_after_render("toolbar-more");
                         },
                     }
                 }
                 div {
                     class: "menu-backdrop",
-                    onmousedown: move |e| { e.prevent_default(); open.set(false); },
+                    onmousedown: move |e| { e.prevent_default(); menu.close(); },
                 }
             }
         }
@@ -555,6 +559,36 @@ mod tests {
         assert!(html.contains("Open Print to change it"), "{html}");
         assert!(html.contains("aria-haspopup=\"menu\""), "{html}");
         assert!(html.contains("aria-label=\"More tools\""), "{html}");
+    }
+
+    /// The More menu opens and closes by the shared state that Back also closes (a menu that
+    /// kept its own state would pass every other test and leave Back skipping it).
+    #[test]
+    fn the_more_menu_is_open_exactly_when_the_shared_state_says_so() {
+        use crate::toolbar_menu::{ToolbarMenu, close_all};
+        fn app() -> Element {
+            let tab = use_signal(|| Tab::Design);
+            let print_opened = use_signal(|| false);
+            let editor = use_signal(|| Editor::new(crate::test_label_document(40_000, 30_000)));
+            let selected = use_signal(|| None);
+            rsx! { MoreMenu { items: vec![Item::Save], editor, selected, tab, print_opened } }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        assert!(!dioxus_ssr::render(&dom).contains("toolbar-more-menu"));
+        dom.in_runtime(|| ToolbarMenu::MoreTools.toggle());
+        dom.render_immediate_to_vec();
+        let open = dioxus_ssr::render(&dom);
+        assert!(open.contains("class=\"toolbar-more-menu\""), "{open}");
+        assert!(open.contains("aria-expanded=\"true\""), "{open}");
+        // What Back does closes it, and opening another menu does too.
+        dom.in_runtime(close_all);
+        dom.render_immediate_to_vec();
+        assert!(!dioxus_ssr::render(&dom).contains("toolbar-more-menu"));
+        dom.in_runtime(|| ToolbarMenu::MoreTools.toggle());
+        dom.in_runtime(|| ToolbarMenu::Fit.toggle());
+        dom.render_immediate_to_vec();
+        assert!(!dioxus_ssr::render(&dom).contains("toolbar-more-menu"));
     }
 
     #[test]

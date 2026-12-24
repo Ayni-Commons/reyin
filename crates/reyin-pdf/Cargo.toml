@@ -31,8 +31,8 @@ system-android = ["dep:jni"]
 # and later by `reyind --pdf-worker`).
 worker = []
 # Rust PDF renderer (`hayro`; not fully memory-safe: some of its dependencies
-# use `unsafe` and SIMD code). The default backend since the owner's 2026-11-07
-# decision; PDFium is an opt-in fallback. Hosts leave PDF input off by default.
+# use `unsafe` and SIMD code). The default backend; PDFium is an opt-in
+# fallback. Hosts leave PDF input off by default.
 hayro = ["dep:hayro"]
 
 [[bin]]
@@ -42,7 +42,7 @@ required-features = ["worker", "pdfium"]
 
 [dependencies]
 reyin-model = { workspace = true }
-reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.3" }
+reyin-formats = { path = "../reyin-formats", version = "0.1.0-alpha.4" }
 bytes = "1"
 libloading = "0.9"
 tracing = "0.1"

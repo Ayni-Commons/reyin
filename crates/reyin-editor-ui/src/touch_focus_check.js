@@ -19,7 +19,7 @@ function check(ok, what) {
 }
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-function run(extra) {
+function run(extra = {}) {
   const handlers = {};
   const root = {
     attrs: {},
@@ -56,7 +56,7 @@ function run(extra) {
     body: { nodeType: 1, tagName: "BODY" },
     activeElement: null,
     addEventListener(type, fn) { (handlers[type] ||= []).push(fn); },
-    querySelectorAll() { return []; },
+    querySelectorAll() { return extra.menus || []; },
   };
   const vvHandlers = [];
   const win = {
@@ -104,6 +104,28 @@ function run(extra) {
   (mouse.handlers.focusin || []).forEach((fn) => fn({ target: mouse.input }));
   await sleep(300);
   check(mouse.body.scrollTop === 0, "a mouse user's drawer must not be scrolled");
+
+  // A tap outside an open toolbar menu presses the menu's own button: the Fit menu is a `details`
+  // whose button is its `summary`, the others have a button with `aria-expanded`.
+  const inside = {};
+  const outside = {};
+  const menu = (open) => {
+    const trigger = { clicks: 0, click() { this.clicks += 1; } };
+    return {
+      trigger,
+      contains: (node) => node === inside,
+      querySelector: (selector) => (open && selector.includes(":scope[open] > summary") ? trigger : null),
+    };
+  };
+  const fit = menu(true);
+  const shut = menu(false);
+  const taps = run({ menus: [fit, shut] });
+  const tap = (target) => taps.handlers.pointerdown.forEach((fn) => fn({ target, pointerType: "touch" }));
+  tap(inside);
+  check(fit.trigger.clicks === 0, "a tap inside the Fit menu must leave it open");
+  tap(outside);
+  check(fit.trigger.clicks === 1, "a tap outside must close the open Fit menu, clicks " + fit.trigger.clicks);
+  check(shut.trigger.clicks === 0, "a closed menu has nothing to close");
 
   if (failures) process.exit(1);
   console.log("touch focus replay: ok");

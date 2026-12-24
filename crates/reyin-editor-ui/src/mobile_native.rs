@@ -5,6 +5,10 @@
 //! the native side hands back the path of a copy of the chosen file, and Rust checks the path,
 //! reads the copy with a size bound and deletes it on every outcome. Nothing a native call
 //! returns is trusted.
+//!
+//! The save window is used on Android only (iOS saves into the app's Documents folder, which the
+//! Files app shows), but its code builds on every phone build so the host tests run it.
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -16,7 +20,9 @@ use reyin_target::{AppPaths, ContentType, NativeError, NativeHost};
 pub(crate) struct Roots {
     /// Library, settings and the print queue (not visible to the person).
     pub(crate) support: PathBuf,
-    /// Saved label files (visible in the Files app on iOS).
+    /// Saved label files (visible in the Files app on iOS; unused on Android, which has no such
+    /// folder and saves through the system save window).
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub(crate) documents: PathBuf,
     /// Where the picker puts the copy of a chosen file.
     pub(crate) picks: PathBuf,
@@ -36,6 +42,9 @@ thread_local! {
 
 /// What the picker offers when a person opens a label.
 const LABEL_TYPES: [ContentType; 1] = [ContentType::LabelJson];
+
+/// What the picker offers when a person adds an image.
+const IMAGE_TYPES: [ContentType; 2] = [ContentType::Png, ContentType::Jpeg];
 
 /// Checks that each folder is absolute, creates it, and canonicalises it (iOS names one folder
 /// both `/var/...` and `/private/var/...`).
@@ -156,6 +165,63 @@ fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
     }
 }
 
+/// How many Back presses wait for the editor; more than this at once are dropped.
+const BACK_QUEUE: usize = 2;
+
+/// Back presses the editor has not read yet.
+pub(crate) type BackEvents = tokio::sync::mpsc::Receiver<()>;
+
+/// The listener for the native Back button and the queue it feeds. The listener runs on the
+/// native main thread, so it only puts one message in the queue and returns: it never waits and
+/// never touches a signal. A message that does not fit is dropped.
+fn back_channel(
+    on_gone: impl Fn() + Send + Sync + 'static,
+) -> (Box<dyn Fn() + Send + Sync>, BackEvents) {
+    let (sender, events) = tokio::sync::mpsc::channel(BACK_QUEUE);
+    (
+        Box::new(move || {
+            // A full queue drops the press; a queue nobody reads any more must not turn Back into
+            // a button that does nothing, so the app goes to the background as with no listener.
+            if let Err(tokio::sync::mpsc::error::TrySendError::Closed(())) = sender.try_send(()) {
+                on_gone();
+            }
+        }),
+        events,
+    )
+}
+
+/// The queue of Back presses, until the editor takes it.
+static BACK_EVENTS: Mutex<Option<BackEvents>> = Mutex::new(None);
+
+/// The listener the app registers with the native host for the Back button (`main`, on Android).
+/// A press that comes before the editor reads the queue waits there (up to [`BACK_QUEUE`]). Call
+/// it once.
+pub fn back_listener() -> Box<dyn Fn() + Send + Sync> {
+    let (listener, events) = back_channel(leave);
+    *BACK_EVENTS.lock().unwrap_or_else(|e| e.into_inner()) = Some(events);
+    listener
+}
+
+/// The queue of Back presses; the editor takes it once, at start.
+pub(crate) fn take_back_events() -> Option<BackEvents> {
+    BACK_EVENTS.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// Moves the app to the background, as Back does when nothing is open. It never ends the app:
+/// Android ends the whole process when its activity is destroyed.
+pub(crate) fn leave() {
+    if let Some(host) = host() {
+        host.leave();
+    }
+}
+
+/// Tells the native side the page's colour so the system bars can match it (`0xRRGGBB`).
+pub(crate) fn system_bars(page_rgb: u32) {
+    if let Some(host) = host() {
+        host.system_bars(page_rgb);
+    }
+}
+
 /// The host, when the app installed one.
 fn host() -> Option<&'static Arc<dyn NativeHost>> {
     HOST.get()
@@ -182,17 +248,117 @@ pub(crate) const PICK_FAILED: &str = "Reyin could not open that file.";
 
 /// Shows the system picker for label files and reads the chosen one.
 pub(crate) async fn pick_label() -> Result<PickOutcome, String> {
+    pick(&LABEL_TYPES).await
+}
+
+/// Shows the system picker for a PNG or JPEG and reads the chosen one (the caller checks the
+/// picture itself).
+pub(crate) async fn pick_image() -> Result<PickOutcome, String> {
+    pick(&IMAGE_TYPES).await
+}
+
+async fn pick(types: &[ContentType]) -> Result<PickOutcome, String> {
     let Some(host) = host() else {
         return Err(PICK_FAILED.to_string());
     };
     let roots = roots()?;
-    let pending = host.pick_file(&LABEL_TYPES);
+    let pending = host.pick_file(types);
     // Dropping the future (the screen closed) cancels the native picker.
     match pending.answer.await {
         Ok(None) => Ok(PickOutcome::Closed),
         Ok(Some(path)) => read_pick(&roots.picks, &path).map(PickOutcome::File),
         Err(NativeError::Cancelled) => Ok(PickOutcome::Closed),
         Err(_) => Err(PICK_FAILED.to_string()),
+    }
+}
+
+/// What a phone says when a label could not be written: no technical text, and never a folder
+/// to check (a person cannot reach the app's own folders).
+pub(crate) const SAVE_FAILED_PHONE: &str =
+    "Not saved. Reyin could not write the label file. Try again.";
+const SAVE_BUSY: &str = "Not saved. Another window is open: finish or close it, then save again.";
+/// The suggested name when the label's own file name is not one the host accepts.
+const FALLBACK_SAVE_NAME: &str = "label.reyin.json";
+
+/// How a save window ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SavedLabel {
+    /// The person closed the window: nothing was written.
+    Closed,
+    /// The label is where the person chose; `name` is the document's final name when the host
+    /// gave an acceptable one.
+    Saved { name: Option<String> },
+}
+
+/// A file Rust wrote for the host to copy. It is deleted when this is dropped, whether the save
+/// ended or its future was dropped while the window was open.
+struct Offered(PathBuf);
+
+impl Drop for Offered {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Writes `text` to a new file in `picks`, for the host to copy where the person chooses.
+fn offer(picks: &Path, text: &str) -> Result<Offered, String> {
+    use std::io::Write as _;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let path = picks.join(format!(
+        "save-{}-{nanos}-{}.json",
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
+    ));
+    // `create_new` refuses an existing file or link, so nothing else is ever written through.
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|_| SAVE_FAILED_PHONE.to_string())?;
+    let offered = Offered(path);
+    file.write_all(text.as_bytes())
+        .map_err(|_| SAVE_FAILED_PHONE.to_string())?;
+    Ok(offered)
+}
+
+/// Saves a label through the system save window, to the place the person chooses.
+pub(crate) async fn save_label(file_name: &str, text: &str) -> Result<SavedLabel, String> {
+    let Some(host) = host() else {
+        return Err(SAVE_FAILED_PHONE.to_string());
+    };
+    let picks = roots().map_err(|_| SAVE_FAILED_PHONE.to_string())?.picks;
+    save_label_with(host.as_ref(), &picks, file_name, text).await
+}
+
+/// [`save_label`] over a given host and picks folder. The answer is the person's, and every
+/// failure is one plain sentence: what the host says is never shown.
+pub(crate) async fn save_label_with(
+    host: &dyn NativeHost,
+    picks: &Path,
+    file_name: &str,
+    text: &str,
+) -> Result<SavedLabel, String> {
+    // A label the opener would refuse is not written.
+    if text.len() > reyin_editor_core::store::MAX_FILE_BYTES {
+        return Err(SAVE_FAILED_PHONE.to_string());
+    }
+    let name = reyin_target::SaveName::new(file_name)
+        .or_else(|| reyin_target::SaveName::new(FALLBACK_SAVE_NAME))
+        .ok_or_else(|| SAVE_FAILED_PHONE.to_string())?;
+    let offered = offer(picks, text)?;
+    // Dropping this future (the screen closed) cancels the window, and the copy goes with it.
+    let answer = host.save_file(&offered.0, &name).answer.await;
+    match answer {
+        Ok(reyin_target::SaveAnswer::Saved { name }) => Ok(SavedLabel::Saved { name }),
+        Ok(reyin_target::SaveAnswer::Closed) | Err(NativeError::Cancelled) => {
+            Ok(SavedLabel::Closed)
+        }
+        Err(NativeError::Busy) => Err(SAVE_BUSY.to_string()),
+        Err(_) => Err(SAVE_FAILED_PHONE.to_string()),
     }
 }
 
@@ -419,6 +585,168 @@ mod tests {
         ) -> reyin_target::NativeFuture<'_, Result<(), NativeError>> {
             Box::pin(async { Ok(()) })
         }
+        fn save_file(
+            &self,
+            _: &Path,
+            _: &reyin_target::SaveName,
+        ) -> reyin_target::Pending<'_, Result<reyin_target::SaveAnswer, NativeError>> {
+            reyin_target::Pending {
+                id: reyin_target::RequestId::new(3),
+                answer: Box::pin(async { Ok(reyin_target::SaveAnswer::Closed) }),
+            }
+        }
+        fn leave(&self) {}
+    }
+
+    /// A host for the save window: it reads the file it is given at once (as the real one
+    /// would), then answers as told, or never answers.
+    struct Saving {
+        answer: Option<Result<reyin_target::SaveAnswer, NativeError>>,
+        seen: Mutex<Option<(PathBuf, String, Vec<u8>)>>,
+    }
+
+    impl Saving {
+        fn new(answer: Option<Result<reyin_target::SaveAnswer, NativeError>>) -> Self {
+            Self {
+                answer,
+                seen: Mutex::new(None),
+            }
+        }
+    }
+
+    impl NativeHost for Saving {
+        fn paths(&self) -> reyin_target::NativeFuture<'_, Result<AppPaths, NativeError>> {
+            Box::pin(async { Err(NativeError::Internal) })
+        }
+        fn pick_file(
+            &self,
+            _: &[ContentType],
+        ) -> reyin_target::Pending<'_, Result<Option<PathBuf>, NativeError>> {
+            reyin_target::Pending {
+                id: reyin_target::RequestId::new(1),
+                answer: Box::pin(async { Ok(None) }),
+            }
+        }
+        fn confirm(
+            &self,
+            _: &reyin_target::ConfirmRequest,
+        ) -> reyin_target::Pending<'_, Result<bool, NativeError>> {
+            reyin_target::Pending {
+                id: reyin_target::RequestId::new(2),
+                answer: Box::pin(async { Ok(false) }),
+            }
+        }
+        fn cancel(&self, _: reyin_target::RequestId) {}
+        fn open_url(
+            &self,
+            _: &reyin_target::ExternalUrl,
+        ) -> reyin_target::NativeFuture<'_, Result<(), NativeError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn save_file(
+            &self,
+            source: &Path,
+            name: &reyin_target::SaveName,
+        ) -> reyin_target::Pending<'_, Result<reyin_target::SaveAnswer, NativeError>> {
+            let bytes = std::fs::read(source).unwrap_or_default();
+            *self.seen.lock().expect("seen") =
+                Some((source.to_path_buf(), name.as_str().to_string(), bytes));
+            let answer = self.answer.clone();
+            reyin_target::Pending {
+                id: reyin_target::RequestId::new(3),
+                answer: Box::pin(async move {
+                    match answer {
+                        Some(answer) => answer,
+                        None => std::future::pending().await,
+                    }
+                }),
+            }
+        }
+        fn leave(&self) {}
+    }
+
+    fn saved(name: Option<&str>) -> Result<reyin_target::SaveAnswer, NativeError> {
+        Ok(reyin_target::SaveAnswer::Saved {
+            name: name.map(str::to_string),
+        })
+    }
+
+    #[test]
+    fn a_save_hands_the_host_a_copy_of_the_text_and_deletes_it_after_every_outcome() {
+        let picks = folder("save");
+        for (answer, expected) in [
+            (saved(Some("a.reyin.json")), Ok(Some("a.reyin.json"))),
+            (saved(None), Ok(Some(""))),
+            (Ok(reyin_target::SaveAnswer::Closed), Ok(None)),
+            (Err(NativeError::Cancelled), Ok(None)),
+            (Err(NativeError::Internal), Err(())),
+            (Err(NativeError::Busy), Err(())),
+        ] {
+            let host = Saving::new(Some(answer));
+            let got = block_on(save_label_with(&host, &picks, "my.reyin.json", "{\"a\":1}"));
+            match (got, expected) {
+                (Ok(SavedLabel::Saved { name }), Ok(Some(want))) => {
+                    assert_eq!(name.unwrap_or_default(), want);
+                }
+                (Ok(SavedLabel::Closed), Ok(None)) => {}
+                (Err(message), Err(())) => {
+                    assert!(
+                        !message.to_lowercase().contains("folder"),
+                        "a phone user is never told to check a folder: {message}"
+                    );
+                    // A failure is never worded as the person closing the window.
+                    assert!(message.starts_with("Not saved."), "{message}");
+                }
+                (got, want) => panic!("{got:?} against {want:?}"),
+            }
+            let (path, name, bytes) = host.seen.lock().expect("seen").take().expect("asked");
+            assert_eq!(name, "my.reyin.json");
+            assert_eq!(bytes, b"{\"a\":1}");
+            assert_eq!(
+                path.parent(),
+                Some(picks.as_path()),
+                "inside the picks folder"
+            );
+            assert!(!path.exists(), "the copy is gone");
+        }
+    }
+
+    #[test]
+    fn a_save_dropped_while_the_window_is_open_leaves_no_copy() {
+        use std::task::{Context, Poll, Waker};
+        let picks = folder("save-drop");
+        let host = Saving::new(None);
+        let mut future = Box::pin(save_label_with(&host, &picks, "x.reyin.json", "{}"));
+        assert!(matches!(
+            future
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop())),
+            Poll::Pending
+        ));
+        let (path, _, _) = host.seen.lock().expect("seen").take().expect("asked");
+        assert!(
+            path.exists(),
+            "the host still needs it while the window is open"
+        );
+        drop(future);
+        assert!(!path.exists(), "dropping the request deletes the copy");
+    }
+
+    #[test]
+    fn a_name_the_host_cannot_take_becomes_the_plain_one_and_a_huge_label_is_refused() {
+        let picks = folder("save-name");
+        let host = Saving::new(Some(Ok(reyin_target::SaveAnswer::Closed)));
+        block_on(save_label_with(&host, &picks, &"n".repeat(300), "{}")).expect("answered");
+        let (_, name, _) = host.seen.lock().expect("seen").take().expect("asked");
+        assert_eq!(name, "label.reyin.json");
+        let big = " ".repeat(reyin_editor_core::store::MAX_FILE_BYTES + 1);
+        let host = Saving::new(Some(Ok(reyin_target::SaveAnswer::Closed)));
+        assert!(block_on(save_label_with(&host, &picks, "x.reyin.json", &big)).is_err());
+        assert!(
+            host.seen.lock().expect("seen").is_none(),
+            "nothing was offered"
+        );
+        assert_eq!(std::fs::read_dir(&picks).expect("read").count(), 0);
     }
 
     #[test]
@@ -460,6 +788,58 @@ mod tests {
         };
         let roots = roots_from(&good).expect("roots");
         assert!(roots.support.is_absolute() && roots.picks.is_dir());
+    }
+
+    #[test]
+    fn back_presses_wait_a_few_deep_and_the_rest_are_dropped() {
+        let (listener, mut events) = back_channel(|| {});
+        for _ in 0..10 {
+            listener();
+        }
+        let mut waiting = 0;
+        while events.try_recv().is_ok() {
+            waiting += 1;
+        }
+        assert_eq!(waiting, BACK_QUEUE);
+        // The queue is free again once the editor has read it.
+        listener();
+        assert!(events.try_recv().is_ok());
+    }
+
+    /// A press counter for the "nobody reads" fallback.
+    fn counted() -> (
+        Arc<std::sync::atomic::AtomicUsize>,
+        impl Fn() + Send + Sync + 'static,
+    ) {
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let again = count.clone();
+        (count, move || {
+            again.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        })
+    }
+
+    #[test]
+    fn a_press_nobody_will_read_moves_the_app_to_the_background() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (left, on_left) = counted();
+        let (listener, queue) = back_channel(on_left);
+        listener();
+        assert_eq!(left.load(SeqCst), 0, "the editor still reads");
+        // The editor's reader is gone: Back must not become a button that does nothing.
+        drop(queue);
+        listener();
+        assert_eq!(left.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn a_full_queue_drops_the_press_without_leaving() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (left, on_left) = counted();
+        let (listener, _queue) = back_channel(on_left);
+        for _ in 0..10 {
+            listener();
+        }
+        assert_eq!(left.load(SeqCst), 0);
     }
 
     #[test]

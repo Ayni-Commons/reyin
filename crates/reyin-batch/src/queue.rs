@@ -305,6 +305,49 @@ pub struct QueueItem {
     pub counter_note: Option<CounterNote>,
     /// A secret is involved: the item lives in this process only.
     pub secret: bool,
+    /// The item is a part of a run or batch that a restart left waiting.
+    pub part: Option<RunPart>,
+}
+
+/// A part (a chunk job) of a run that a restart left waiting, listed because no pack run loaded
+/// by the queue owns it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RunPart {
+    /// What may still become of it.
+    pub fate: PartFate,
+    /// It cannot be resumed and stopped in the middle, so its printer prints nothing else until
+    /// the item is removed (or core stops keeping the job, after 24 hours).
+    pub holds_printer: bool,
+}
+
+/// What may still become of a [`RunPart`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PartFate {
+    /// It belongs to a sound, unfinished plain batch: the queue may print it, and so may the
+    /// batch when a person resumes that.
+    Printable,
+    /// Its run could not be read at this start, which proves nothing: a later start may load it.
+    MayRecover,
+    /// Nothing sends it again: its run ended, is being stopped, its record is gone, its files
+    /// cannot be trusted or its values were never stored; or the job itself, or an earlier part
+    /// of its batch on its printer, waited 24 hours, and core no longer resumes that.
+    Lost,
+}
+
+/// Core held this job because it waited for a person for 24 hours. Core no longer resumes it, and
+/// releasing it would start it again at its first label, so labels that already printed would
+/// print twice without a word: the queue never releases it.
+fn expired(job: &reyin_core::JobInfo) -> bool {
+    job.state == JobState::Held && matches!(job.pause_reason, Some(PauseReason::Expired))
+}
+
+impl RunPart {
+    /// The queue never prints it: its item is `NotResumable`.
+    fn stranded(self) -> bool {
+        self.fate != PartFate::Printable
+    }
 }
 
 /// Why a printer group is paused.
@@ -493,6 +536,9 @@ enum Body {
         request: Option<Box<LabelRequest>>,
         /// Released to core (no longer held).
         released: bool,
+        /// A chunk job of a run the queue did not load. A stranded one is never released from
+        /// here, only removed (which cancels it).
+        part: Option<RunPart>,
     },
     Picture(Box<Picture>),
     Pack {
@@ -624,6 +670,21 @@ struct Item {
     failure: Option<String>,
     /// Labels sent by a label item's job.
     label_sent: u64,
+}
+
+impl Item {
+    fn part(&self) -> Option<RunPart> {
+        match &self.body {
+            Body::Label { part, .. } => *part,
+            _ => None,
+        }
+    }
+
+    /// The labels of a part can still come from its own run or batch, which Clear would cut
+    /// short without saying so.
+    fn kept_by_clear(&self) -> bool {
+        !self.state.ended() && self.part().is_some_and(|p| p.fate != PartFate::Lost)
+    }
 }
 
 #[derive(Default)]
@@ -851,8 +912,13 @@ impl QueueService {
     // ---- restart --------------------------------------------------------------------
 
     /// Rebuild the queue after a restart: the pack runs the journal holds (`PackRuns::recover`)
-    /// and the held jobs. A held job whose secret was not kept is `NotResumable`. Call it once
-    /// at start.
+    /// and the held jobs. A held job whose secret was not kept, whose run sends nothing again
+    /// ([`PartFate`]), or that waited 24 hours so that core no longer resumes it (releasing it
+    /// would print its first labels again), is `NotResumable`; so is a later part of the same
+    /// batch on the same printer, which would print after the labels the expired part never
+    /// sent. Call it once at start, before or after the recovery of plain batches
+    /// ([`CoreStore::recover`](crate::CoreStore::recover)): the order does not change what can
+    /// print.
     ///
     /// # Errors
     /// Journal errors.
@@ -871,6 +937,77 @@ impl QueueService {
             .held_jobs()
             .await
             .map_err(BatchError::Core)?;
+        // A run loaded here is listed once, as its pack item: core may hold one of its chunk
+        // jobs since the restart, and that job is part of the run, not an item of its own.
+        // Held chunk jobs of sound plain batches stay listed, so they remain reachable. Any
+        // other chunk job of a run that is not loaded is listed as an item that cannot be
+        // resumed, held or paused: the run sends nothing, so Print all must not either, but
+        // Remove still cancels it.
+        let loaded: BTreeSet<String> = rec.loaded.iter().map(|r| r.id().to_string()).collect();
+        let paused = self
+            .inner
+            .manager
+            .jobs(reyin_core::JobFilter {
+                states: vec![JobState::Paused],
+                limit: 500,
+                ..Default::default()
+            })
+            .await
+            .map_err(BatchError::Core)?;
+        // At a restart core gives every job whose values are gone this reason.
+        let values_lost: BTreeSet<&str> = held
+            .iter()
+            .filter(|job| matches!(job.pause_reason, Some(PauseReason::SecretsNotRetained)))
+            .filter_map(|job| match &job.origin {
+                JobOrigin::Batch { batch, .. } => Some(batch.as_str()),
+                _ => None,
+            })
+            .collect();
+        let mut fates: BTreeMap<String, PartFate> = BTreeMap::new();
+        for job in held.iter().chain(&paused) {
+            if let JobOrigin::Batch { batch, .. } = &job.origin
+                && !loaded.contains(batch)
+                && !fates.contains_key(batch)
+            {
+                let lost = values_lost.contains(batch.as_str());
+                let fate = self.inner.runs.part_fate(batch, lost).await;
+                fates.insert(batch.clone(), fate);
+            }
+        }
+        // The first expired chunk of each batch on each printer. Its batch sends nothing after it
+        // there (those labels would follow a gap only a person can fill), so a later chunk of
+        // that printer is not printed from here either.
+        let mut first_expired: BTreeMap<(String, PrinterId), u32> = BTreeMap::new();
+        for job in held.iter().filter(|job| expired(job)) {
+            if let JobOrigin::Batch { batch, chunk } = &job.origin {
+                let key = (batch.clone(), job.printer.clone());
+                let first = first_expired.entry(key).or_insert(*chunk);
+                *first = (*first).min(*chunk);
+            }
+        }
+        let part_of = |job: &reyin_core::JobInfo| {
+            let JobOrigin::Batch { batch, chunk } = &job.origin else {
+                return None;
+            };
+            let fate = *fates.get(batch)?;
+            // Neither the queue nor its batch sends an expired part again, nor one behind it.
+            let behind = first_expired
+                .get(&(batch.clone(), job.printer.clone()))
+                .is_some_and(|first| first <= chunk);
+            let fate = if behind { PartFate::Lost } else { fate };
+            Some(RunPart {
+                fate,
+                holds_printer: fate != PartFate::Printable && job.state == JobState::Paused,
+            })
+        };
+        let held: Vec<reyin_core::JobInfo> = held
+            .into_iter()
+            .chain(
+                paused
+                    .into_iter()
+                    .filter(|j| part_of(j).is_some_and(RunPart::stranded)),
+            )
+            .collect();
         let mut st = self.inner.state.lock().await;
         if let Some(dir) = self.inner.picture_store.get() {
             let (d, path) = (dir.clone(), dir.join(REVISION_FILE));
@@ -925,6 +1062,10 @@ impl QueueService {
             if picture_jobs.contains(&job.id) {
                 continue;
             }
+            if matches!(&job.origin, reyin_core::JobOrigin::Batch { batch, .. } if loaded.contains(batch))
+            {
+                continue;
+            }
             let tagged = job
                 .title
                 .strip_prefix(PICTURE_JOB_TITLE)
@@ -952,6 +1093,7 @@ impl QueueService {
                 .map_err(BatchError::Core)?
                 .unwrap_or(i64::MAX);
             let secret = matches!(job.pause_reason, Some(PauseReason::SecretsNotRetained));
+            let part = part_of(&job);
             found.push((
                 seq,
                 Item {
@@ -969,8 +1111,13 @@ impl QueueService {
                         counter: false,
                         request: None,
                         released: false,
+                        part,
                     },
-                    state: ItemState::Pending,
+                    state: if part.is_some_and(RunPart::stranded) || expired(&job) {
+                        ItemState::NotResumable
+                    } else {
+                        ItemState::Pending
+                    },
                     waiting_since: None,
                     failure_acked: false,
                     released: false,
@@ -1092,6 +1239,7 @@ impl QueueService {
                 // A secret label keeps no request beyond the job.
                 request: (!secret).then(|| Box::new(request)),
                 released: false,
+                part: None,
             },
             state: ItemState::Pending,
             // A secret label waits from the moment it is added, released or not.
@@ -1865,6 +2013,7 @@ impl QueueService {
             state: it.state,
             counter_note,
             secret: it.secret,
+            part: it.part(),
         }
     }
 
@@ -1877,6 +2026,7 @@ impl QueueService {
         let mut copies_sent: Vec<QueueEvent> = Vec::new();
         for it in &mut st.items {
             let before = (it.state, it.failure.is_some());
+            let part_before = it.part();
             if it.blocked {
                 // Fail closed: a blocked item is Failed with a reason, and any later refresh
                 // that finds it not yet set makes the change visible (Q15).
@@ -1897,11 +2047,18 @@ impl QueueService {
                     job,
                     released,
                     printer,
+                    part,
                     ..
                 } => {
                     let (job, released, printer) = (*job, *released, printer.clone());
                     let info = self.inner.manager.job(&job).await?.info().await?;
-                    it.printer_problem = info.state == JobState::Paused
+                    let stranded = part.is_some_and(RunPart::stranded);
+                    if let Some(part) = part {
+                        part.holds_printer = stranded && info.state == JobState::Paused;
+                    }
+                    // Not for a stranded part: Continue would not move it, only Remove does.
+                    it.printer_problem = !stranded
+                        && info.state == JobState::Paused
                         && matches!(
                             info.pause_reason,
                             Some(PauseReason::Printer { .. } | PauseReason::Offline)
@@ -1921,6 +2078,14 @@ impl QueueService {
                                 info.pause_reason,
                                 Some(PauseReason::SecretsNotRetained)
                             ) =>
+                        {
+                            ItemState::NotResumable
+                        }
+                        JobState::Held | JobState::Paused if stranded => ItemState::NotResumable,
+                        // Found at a restart, and never released from here (see `expired`).
+                        JobState::Held
+                            if !released
+                                && matches!(info.pause_reason, Some(PauseReason::Expired)) =>
                         {
                             ItemState::NotResumable
                         }
@@ -2028,7 +2193,10 @@ impl QueueService {
                 it.state = new;
             }
             let progress = matches!(it.state, ItemState::Running | ItemState::Completed);
-            if (it.state != before.0 && !progress) || it.failure.is_some() != before.1 {
+            if (it.state != before.0 && !progress)
+                || it.failure.is_some() != before.1
+                || it.part() != part_before
+            {
                 visible = true;
             }
         }
@@ -2297,7 +2465,10 @@ impl QueueService {
         }
     }
 
-    /// Withdraw unused releases and remove every item that is not in flight.
+    /// Withdraw unused releases and remove every item that is not in flight. A waiting
+    /// [`RunPart`] that is not [`PartFate::Lost`] stays: its run or batch can still print it, and
+    /// canceling it here would cut that short without saying so. [`remove`](Self::remove), which
+    /// names the item, gives it up.
     ///
     /// # Errors
     /// As [`remove`](Self::remove).
@@ -2310,7 +2481,9 @@ impl QueueService {
         self.refresh(&mut st).await?;
         let mut result = Ok(());
         for pos in (0..st.items.len()).rev() {
-            if !matches!(st.items[pos].state, ItemState::Running | ItemState::Paused)
+            let item = &st.items[pos];
+            if !matches!(item.state, ItemState::Running | ItemState::Paused)
+                && !item.kept_by_clear()
                 && let Err(error) = self.remove_locked(&mut st, pos).await
             {
                 result = Err(error);
@@ -2785,6 +2958,15 @@ impl QueueService {
         // 4. release in order.
         let mut order: Vec<usize> = (0..st.items.len()).collect();
         order.sort_by_key(|&i| (st.items[i].seq, st.items[i].id.0.clone()));
+        // Core prints nothing else on a printer whose job stopped in the middle, so nothing is
+        // released behind a stranded one, wherever it stands in the order: a released item
+        // could no longer be removed.
+        let occupied: BTreeSet<PrinterId> = st
+            .items
+            .iter()
+            .filter(|i| i.part().is_some_and(|part| part.holds_printer))
+            .flat_map(Self::printers_of)
+            .collect();
         let mut running_runs = 0usize;
         for it in &st.items {
             if let Body::Pack { run } | Body::SecretPack { run: Some(run), .. } = &it.body
@@ -2809,7 +2991,7 @@ impl QueueService {
             }
             let printers = Self::printers_of(&st.items[i]);
             let enabled = printers.iter().all(|p| st.items[i].armed.contains(p));
-            if !enabled {
+            if !enabled || printers.iter().any(|p| occupied.contains(p)) {
                 continue;
             }
             // Every earlier item that shares a printer has ended on it.

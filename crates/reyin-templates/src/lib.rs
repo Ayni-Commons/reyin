@@ -75,7 +75,7 @@ pub use form::{FormField, FormKind, FormSchema};
 pub use issue::{Severity, TemplateIssue};
 pub use resolve::{
     FieldKind, RecordOutcome, RecordsOutcome, ResolveOutcome, ResolvedLabel, TemplateField,
-    document_fields,
+    document_fields, is_date_value,
 };
 pub use time_tz::Tz;
 

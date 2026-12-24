@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The web view reaches the framework's local edit channel over plain `ws://127.0.0.1`; nothing
+  else may use cleartext. The template allows subdomains of 127.0.0.1: this file does not.
+  It governs the web view only; Rust's own sockets keep their local-destination check.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

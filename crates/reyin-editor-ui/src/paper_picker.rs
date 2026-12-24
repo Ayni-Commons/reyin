@@ -38,6 +38,11 @@ pub(crate) fn close() {
     *OPEN.write() = false;
 }
 
+/// Whether the picker is open (Back closes it).
+pub(crate) fn is_open() -> bool {
+    *OPEN.peek()
+}
+
 fn dismiss() {
     close();
     crate::library_panel::focus_after_render(TRIGGER_ID);

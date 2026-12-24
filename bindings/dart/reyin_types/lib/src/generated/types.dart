@@ -2368,6 +2368,7 @@ class LabelDocument {
     this.lengthMode = const LengthModeFixed(),
     this.repeat,
     required this.meta,
+    this.editorValues,
   });
 
   final int schemaVersion;
@@ -2399,6 +2400,10 @@ class LabelDocument {
   final RepeatSpec? repeat;
 
   final DocumentMeta meta;
+
+  /// Values typed in the editor, by variable key, so a saved label opens with them. Written only when at least one is kept, and only with schemaVersion 5. Readers other than the editor ignore them: they never change what prints. Never holds secret, counter, QR code or image values.
+  @JsonKey(includeIfNull: false)
+  final Object? editorValues;
 
   /// Creates a `LabelDocument` from its JSON form.
   factory LabelDocument.fromJson(Map<String, dynamic> json) =>

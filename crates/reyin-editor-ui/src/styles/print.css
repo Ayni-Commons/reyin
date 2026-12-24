@@ -194,13 +194,14 @@ button.link { display:inline; min-height:0; padding:0; border:0; background:none
   .print-one { grid-template-columns:minmax(0,1fr); grid-template-rows:auto; grid-template-areas:"preview" "side" "bottom"; overflow:visible; flex:none; }
   .print-one-preview { border-right:0; border-bottom:1px solid var(--border-subtle); padding:var(--space-4); overflow:visible; }
   .print-one-side { padding:var(--space-4); overflow:visible; }
-  .print-one-bottom { position:sticky; bottom:0; z-index:6; padding:var(--space-3) var(--space-4); }
+  /* A sticky bottom counts from the page's content edge: pull down by the page's padding so no strip of scrolling content shows under the bar. */
+  .print-one-bottom { position:sticky; bottom:calc(-1 * var(--page-pad)); z-index:6; padding:var(--space-3) var(--space-4); }
   .printer-actions { margin-left:0; width:100%; }
 }
 :root:is([data-layout="narrow"],[data-layout="compact"]) .print-one { grid-template-columns:minmax(0,1fr); grid-template-rows:auto; grid-template-areas:"preview" "side" "bottom"; overflow:visible; flex:none; }
 :root:is([data-layout="narrow"],[data-layout="compact"]) .print-one-preview { border-right:0; border-bottom:1px solid var(--border-subtle); padding:var(--space-4); overflow:visible; }
 :root:is([data-layout="narrow"],[data-layout="compact"]) .print-one-side { padding:var(--space-4); overflow:visible; }
-:root:is([data-layout="narrow"],[data-layout="compact"]) .print-one-bottom { position:sticky; bottom:0; z-index:6; padding:var(--space-3) var(--space-4); }
+:root:is([data-layout="narrow"],[data-layout="compact"]) .print-one-bottom { position:sticky; bottom:calc(-1 * var(--space-3)); z-index:6; padding:var(--space-3) var(--space-4); }
 :root:is([data-layout="narrow"],[data-layout="compact"]) .print-go { min-height:var(--touch-min); }
 /* The queue controls sit side by side, so the pinned bar takes fewer rows of a short screen. */
 :root:is([data-layout="narrow"],[data-layout="compact"]) .print-foot-left { flex-direction:row; flex-wrap:wrap; align-items:center; column-gap:var(--space-3); flex:1 1 auto; }

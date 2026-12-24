@@ -524,6 +524,101 @@ fn after_a_restart_items_are_listed_and_nothing_prints() {
     );
 }
 
+/// Print the one queued pack until the first printer runs out of paper after one label.
+fn print_until_paper_out(rig: &mut Rig) -> Rc<TestPort> {
+    let port = answering(rig);
+    run(rig.api.queue_print_all(PrintScopeView::All, true)).expect("released");
+    wait_until(rig, |l| l[0].state == ItemStateView::Paused);
+    port
+}
+
+/// Stop the engine and damage the files of the one run, so that the next start cannot load it.
+fn restart_with_a_damaged_run(rig: &Rig) {
+    rig.engine.shutdown();
+    let spool = rig.dir.path().join("data").join("spool");
+    let run_dir = std::fs::read_dir(spool)
+        .expect("spool")
+        .map(|entry| entry.expect("entry").path())
+        .find(|path| path.join("template.json").exists())
+        .expect("the run's files");
+    std::fs::write(run_dir.join("template.json"), b"damaged").expect("damage");
+}
+
+/// The totals leave out what Print all does not send, in every call that gives them.
+#[test]
+fn a_paused_run_is_not_counted_as_waiting() {
+    PAPER_OUT.with(|p| p.set(Some(1)));
+    let mut rig = one_role_rig();
+    PAPER_OUT.with(|p| p.set(None));
+    queue_on(&rig, 0);
+    print_until_paper_out(&mut rig);
+    let totals = run(rig.api.queue_totals()).expect("totals");
+    assert_eq!((totals.items, totals.pending_prints), (1, 0));
+    let view = run(rig.api.queue_view(PageRequest::new(100, 100))).expect("view");
+    assert_eq!(view.totals, totals);
+}
+
+/// A pack goes out whole, so it also waits on a free printer while another of its printers is
+/// held. The free printer names the item to remove too.
+#[test]
+fn a_printer_that_waits_for_a_held_one_says_how_to_free_it() {
+    PAPER_OUT.with(|p| p.set(Some(1)));
+    let mut rig = two_printer_rig();
+    PAPER_OUT.with(|p| p.set(None));
+    queue_one(&rig);
+    print_until_paper_out(&mut rig);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while printed(&rig)[1] < 3 {
+        assert!(Instant::now() < deadline, "the second printer finishes");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // The run's status is read once more before the engine goes away.
+    items(&rig);
+    restart_with_a_damaged_run(&rig);
+    let states = |rig: &Rig| -> Vec<GroupStateView> {
+        let groups = run(rig.api.queue_groups()).expect("groups");
+        groups.into_iter().map(|g| g.state).collect()
+    };
+    let held = GroupStateView::HeldByItem { item_number: 1 };
+    assert_eq!(states(&rig), std::slice::from_ref(&held));
+    queue_one(&rig);
+    assert_eq!(states(&rig), [held.clone(), held]);
+    let stranded = items(&rig)[0].item;
+    run(rig.api.queue_remove(stranded)).expect("remove");
+    assert_eq!(
+        states(&rig),
+        [GroupStateView::Running, GroupStateView::Running]
+    );
+}
+
+/// A part cut off mid-print whose run cannot be read again: its printer says what it waits for
+/// and how to free it, Print all has nothing to send, and Remove frees the printer.
+#[test]
+fn a_part_that_holds_its_printer_says_how_to_free_it() {
+    PAPER_OUT.with(|p| p.set(Some(1)));
+    let mut rig = one_role_rig();
+    PAPER_OUT.with(|p| p.set(None));
+    queue_on(&rig, 0);
+    let port = print_until_paper_out(&mut rig);
+    restart_with_a_damaged_run(&rig);
+
+    let list = items(&rig);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].state, ItemStateView::NotResumable);
+    let groups = run(rig.api.queue_groups()).expect("groups");
+    let why = groups[0].state.sentence().expect("the printer says why");
+    assert!(why.contains("Remove item 1 to free the printer"), "{why}");
+    assert!(why.contains("print as soon as it is free"), "{why}");
+    assert!(!groups[0].state.can_continue());
+    let asked = port.asked.get();
+    let refused = run(rig.api.queue_print_all(PrintScopeView::All, true)).expect_err("nothing");
+    assert_eq!(refused.code, Some("nothing_to_print"));
+    assert_eq!(port.asked.get(), asked, "no window for nothing");
+    run(rig.api.queue_remove(list[0].item)).expect("remove");
+    assert!(items(&rig).is_empty());
+    assert_eq!(printed(&rig)[0], 1, "only what was out before the restart");
+}
+
 #[test]
 fn move_remove_clear_pause_work_and_are_listed_unconfirmed() {
     let mut rig = two_printer_rig();

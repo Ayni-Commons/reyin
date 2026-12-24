@@ -7,7 +7,7 @@ where a command or binding function is not available yet, the guide says so.
 | --- | --- |
 | [getting-started](getting-started.md) | Where to begin, by what you want to do: the editor, a spreadsheet, a shared printer, automation, Rust, other languages; install and a first print on the simulator |
 | [editor](editor.md) | The Reyin editor: start from a template, edit text, variables, dates, counters and QR codes, print, the queue, paper out, what the web build cannot do |
-| [mobile-editor](mobile-editor.md) | The iOS editor app on simulators: what it does, which connections were tried, and the limits (no physical device, no Bluetooth printing from a phone, Android not built) |
+| [mobile-editor](mobile-editor.md) | The iPhone, iPad and Android editor apps on simulators and an emulator: what they do, which connections were tried, what is lost when Android ends the app, and the limits (no physical device, no printing to a real printer from a phone, no app file attached) |
 | [label-format](label-format.md) | The label file: write one by hand, which `schemaVersion` to use, what 1.x keeps, embedding the editor or reading the format |
 | [batch](batch.md) | One label per row of a spreadsheet, in the editor and with `reyin batch`: map columns, check, print, pause and resume |
 | [cli](cli.md) | The reyin command: commands, flags, JSON, exit codes; `reyin batch`, `reyin flow`, `reyin hooks`, `reyin automation` |

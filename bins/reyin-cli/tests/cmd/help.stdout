@@ -1,6 +1,6 @@
 Reyin printer tool
 
-Usage: reyin [OPTIONS] [COMMAND]
+Usage: reyin[EXE] [OPTIONS] [COMMAND]
 
 Commands:
   discover    Discover printers
@@ -30,7 +30,7 @@ Commands:
 
 Options:
       --json                Machine output: one JSON document per command
-      --data-dir <DIR>      Data directory for the journal, spool and profiles
+      --data-dir <DIR>      Data directory for the journal, spool and profiles (also read from REYIN_DATA_DIR; this flag wins)
       --control-dir <DIR>   Service-user mode (Linux): the control directory of a daemon that runs as the account `reyin`, usually /run/reyin. Also read from REYIN_CONTROL_DIR; this flag wins. Never detected and never a fall back. The commands that talk to the daemon use it, and so does `inbox put`, which only uses it to check the service account and group and sends no request
       --sim                 Use the in-process simulator instead of hardware
       --pdf-input           Accept PDF files (off by default: PDF is parsed with no sandbox, known issue AR-1)

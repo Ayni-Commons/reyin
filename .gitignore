@@ -20,3 +20,6 @@ __pycache__/
 # Left behind by packaging/ios/build.sh if it is killed
 *.before-ios-build
 /packaging/ios/.build/
+
+# Left behind by packaging/android/build.sh if it is killed
+*.before-android-build

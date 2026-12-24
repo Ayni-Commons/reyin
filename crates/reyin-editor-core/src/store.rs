@@ -58,6 +58,10 @@ pub enum StoreError {
     /// Another preset already has that name (renaming never merges two templates).
     #[error("a template called \"{0}\" already exists")]
     NameTaken(String),
+    /// The label file would be larger than [`MAX_FILE_BYTES`], so it could not be opened
+    /// again: it is not written.
+    #[error("This label is too large to save. Remove an image or some values.")]
+    TooLargeToSave(usize),
 }
 
 /// Discard embedded images with no reference in this snapshot. Apply this to a
@@ -115,6 +119,173 @@ pub fn label_from_json(text: &str) -> Result<LabelDocument, StoreError> {
         return Err(StoreError::Invalid(problems.join("; ")));
     }
     Ok(doc)
+}
+
+/// The key of a label file that holds the values typed in the editor (revision 5).
+pub const EDITOR_VALUES_KEY: &str = "editorValues";
+
+/// Longest text value kept in a label file, in bytes.
+pub const MAX_KEPT_VALUE_BYTES: usize = 16 * 1024;
+
+/// Most bytes of values kept in one label file; the values past it are not kept.
+pub const MAX_KEPT_VALUES_BYTES: usize = 1024 * 1024;
+
+/// Why a typed value is not kept in the label file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NotKeptReason {
+    /// A secret is never written anywhere.
+    Secret,
+    /// A counter's position is the document's own `start`; a value would print a number twice.
+    Counter,
+    /// A QR payload is filled by its template or batch, and may hold a password.
+    Qr,
+    /// The picture itself is not in the file, so its reference would point at nothing.
+    Image,
+    /// The value does not fit its variable (wrong type, too long, not an option, not a date).
+    Invalid,
+    /// The value is past [`MAX_KEPT_VALUE_BYTES`] or [`MAX_KEPT_VALUES_BYTES`].
+    TooLarge,
+}
+
+/// A typed value that is not kept in the label file, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotKept {
+    /// The variable's key.
+    pub key: String,
+    /// Why it is not kept.
+    pub reason: NotKeptReason,
+}
+
+/// The one rule for which typed values a label file may hold, used when writing and
+/// when opening. A value is kept only under a key `doc` declares, for a kind a person
+/// types (text, several lines, number, choice, true or false, date), and only when it
+/// fits that declaration as the engine reads it. Secret, counter, QR code and image
+/// values never are. Values are taken in declaration order until the size limits.
+/// Values under undeclared keys are dropped without a word: they belong to a variable
+/// that was renamed or deleted.
+pub fn storable_values(doc: &LabelDocument, values: &DataRecord) -> (DataRecord, Vec<NotKept>) {
+    use reyin_model::label::VariableKind as K;
+    use serde_json::Value;
+    let mut kept = DataRecord::new();
+    let mut not_kept = Vec::new();
+    let mut total = 0usize;
+    for decl in &doc.variables {
+        let Some(value) = values.get(&decl.key).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let text_fits =
+            |s: &str, max: &Option<u32>| max.is_none_or(|max| s.chars().count() <= max as usize);
+        let fits = match (&decl.kind, value) {
+            (K::Secret { .. }, _) => Err(NotKeptReason::Secret),
+            (K::Counter { .. }, _) => Err(NotKeptReason::Counter),
+            (K::Qr, _) => Err(NotKeptReason::Qr),
+            (K::Image, _) => Err(NotKeptReason::Image),
+            (K::Text { max_len } | K::Multiline { max_len }, Value::String(s)) => {
+                Ok(text_fits(s, max_len))
+            }
+            (K::Number { .. }, Value::Number(n)) => Ok(n.as_f64().is_some_and(f64::is_finite)),
+            (K::Choice { options }, Value::String(s)) => Ok(options.contains(s)),
+            (K::Boolean, Value::Bool(_)) => Ok(true),
+            (K::Date { .. }, Value::String(s)) => Ok(reyin_templates::is_date_value(s)),
+            _ => Ok(false),
+        };
+        let size = match value {
+            Value::String(s) => s.len(),
+            _ => 32,
+        };
+        let reason = match fits {
+            Err(reason) => Some(reason),
+            Ok(false) => Some(NotKeptReason::Invalid),
+            Ok(true) if size > MAX_KEPT_VALUE_BYTES || total + size > MAX_KEPT_VALUES_BYTES => {
+                Some(NotKeptReason::TooLarge)
+            }
+            Ok(true) => None,
+        };
+        match reason {
+            Some(reason) => not_kept.push(NotKept {
+                key: decl.key.clone(),
+                reason,
+            }),
+            None => {
+                total += size;
+                kept.insert(decl.key.clone(), value.clone());
+            }
+        }
+    }
+    (kept, not_kept)
+}
+
+/// The text of a label file: the document, and after it the values [`storable_values`]
+/// keeps. With no value kept it is exactly [`label_to_json`], so a label without values is
+/// written as before; with values the file says revision 5. The document's own number
+/// is never raised in memory. Refused when the text would be too large to open again.
+pub fn label_file_json(doc: &LabelDocument, values: &DataRecord) -> Result<String, StoreError> {
+    let (kept, _) = storable_values(doc, values);
+    let text = if kept.is_empty() {
+        label_to_json(doc)
+    } else {
+        // Flattened, so the document keeps its own field order and the values come last
+        // (a `Value` would sort every key).
+        #[derive(Serialize)]
+        struct LabelFile<'a> {
+            #[serde(flatten)]
+            document: &'a LabelDocument,
+            #[serde(rename = "editorValues")]
+            values: &'a DataRecord,
+        }
+        let mut document = doc.clone();
+        prune_embedded_images(&mut document);
+        document.schema_version = reyin_model::label::EDITOR_VALUES_SCHEMA_VERSION;
+        let file = LabelFile {
+            document: &document,
+            values: &kept,
+        };
+        serde_json::to_string_pretty(&file).map_err(|e| StoreError::Invalid(e.to_string()))?
+    };
+    if text.len() > MAX_FILE_BYTES {
+        return Err(StoreError::TooLargeToSave(text.len()));
+    }
+    Ok(text)
+}
+
+/// Read a label file and the values saved with it. The whole file is checked for depth
+/// before the values are taken out, so a deep value refuses the file as any deep file is;
+/// a value of the wrong shape, an undeclared key or one [`storable_values`] does not keep
+/// is dropped and the file opens. A revision 5 file opens at the lowest number its
+/// document needs, so clearing the values and saving again writes the original number.
+pub fn open_label_file(text: &str) -> Result<(LabelDocument, DataRecord), StoreError> {
+    if text.len() > MAX_FILE_BYTES {
+        return Err(StoreError::TooLarge(text.len()));
+    }
+    let invalid = |e: &dyn std::fmt::Display| StoreError::Invalid(e.to_string());
+    let mut file: serde_json::Value = serde_json::from_str(text).map_err(|e| invalid(&e))?;
+    if reyin_model::label::json_too_deep(&file) {
+        return Err(invalid(&reyin_model::label::LabelParseError::TooDeep));
+    }
+    let saved = file
+        .as_object_mut()
+        .and_then(|root| root.remove(EDITOR_VALUES_KEY));
+    let mut doc = LabelDocument::from_json_value(file).map_err(|e| invalid(&e))?;
+    lower_file_revision(&mut doc);
+    let problems = doc.validate();
+    if !problems.is_empty() {
+        return Err(StoreError::Invalid(problems.join("; ")));
+    }
+    let values = match saved {
+        Some(serde_json::Value::Object(saved)) => storable_values(&doc, &saved).0,
+        _ => DataRecord::new(),
+    };
+    Ok((doc, values))
+}
+
+/// Revision 5 exists only in a label file's text, for its values: a document that says 5
+/// is set to the lowest number it needs, so an opened label saved without values writes its
+/// original number, and the user library (revision 4) never rises past what it reads.
+fn lower_file_revision(doc: &mut LabelDocument) {
+    if doc.schema_version == reyin_model::label::EDITOR_VALUES_SCHEMA_VERSION {
+        doc.schema_version = doc.required_schema_version();
+    }
 }
 
 /// A file name for `name`: letters, digits, `-` and `_` kept, the rest `-`.
@@ -243,6 +414,7 @@ impl UserLibrary {
             let Some(n) = user_id_number(&preset.id) else {
                 continue;
             };
+            lower_file_revision(&mut preset.document);
             // A label this build cannot read (damaged, or in a newer format) is dropped.
             if !preset.document.validate().is_empty() {
                 continue;
@@ -304,6 +476,7 @@ impl UserLibrary {
         // turned into a secret is stale: it is dropped, so a secret can never
         // reach the file through a variable edit.
         prune_embedded_images(&mut document);
+        lower_file_revision(&mut document);
         let sample = sample_for(&document, sample);
         let problems = document.validate();
         if !problems.is_empty() {
@@ -614,7 +787,7 @@ mod tests {
         assert_eq!(back.presets[0].description, "beforeafter");
     }
 
-    /// The exact path the review found: type a value, rename the variable key,
+    /// The path that could leak: type a value, rename the variable key,
     /// mark it secret, save the template. The old value must not reach the file.
     #[test]
     fn a_value_left_under_a_renamed_or_secret_key_never_reaches_the_library() {

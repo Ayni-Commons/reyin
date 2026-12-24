@@ -262,8 +262,8 @@ pub(crate) fn CoreQueueSection() -> Element {
     }
 }
 
-/// Keeps the toolbar's count of the packs' queue current while the app runs. Reads nothing that
-/// would build the engine: the count is the one `queue_len` gives.
+/// Keeps the toolbar's count of the packs' queue current while the app runs: the count is the one
+/// `queue_len` gives, which builds the engine only for the first count after a start.
 pub(crate) async fn count_loop() {
     loop {
         if let Some(apis) = host::installed_packs() {

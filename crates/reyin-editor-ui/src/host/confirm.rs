@@ -313,6 +313,12 @@ pub enum SummaryNote {
     UpToThisStep,
     /// The service gave no count for this run.
     NotShown,
+    /// The labels of an interrupted pack run that may have printed are sent again.
+    DoubtfulAgain,
+    /// The labels of a paused pack run that may have printed are not sent again.
+    DoubtfulLeft,
+    /// The labels left in a part of a pack run that waited more than 24 hours are not sent.
+    ExpiredLeft,
     /// The step of an interrupted run is tried again.
     RetryStep,
     /// The step of an interrupted run is skipped: not done again.
@@ -352,6 +358,15 @@ impl SummaryNote {
             Self::KeepsCurrentAsPrevious => {
                 Some("The pack you have now becomes its previous version, so you can switch back.")
             }
+            Self::DoubtfulAgain => Some(
+                "Labels were going out when the run stopped. They are sent again, so some may come out twice.",
+            ),
+            Self::DoubtfulLeft => Some(
+                "A label may or may not have printed. It is not sent again: check which labels came out.",
+            ),
+            Self::ExpiredLeft => Some(
+                "The labels left in the part that waited more than 24 hours are not sent, so fewer labels than this may come out.",
+            ),
             Self::RetryStep => Some(
                 "The step that was interrupted is tried again. It may be done twice if nobody knows whether it finished.",
             ),
@@ -757,6 +772,8 @@ impl ConfirmPort for NativeDialogPort {
                 "Cancel".to_owned(),
             ))
             .show();
+        // Without rfd's `common-controls-v6` feature, Windows draws a plain message box whose
+        // buttons are "OK" and "Cancel", so the custom text is lost and the answer is `Ok`.
         let confirmed = match result {
             rfd::MessageDialogResult::Ok => true,
             rfd::MessageDialogResult::Custom(label) => label == "Confirm",

@@ -1,0 +1,15 @@
+# The Android app settings `dx` reads when `build.sh` builds the editor.
+# Development-only placeholder identifier, as on iOS.
+
+[application]
+name = "reyin"
+
+[bundle]
+identifier = "net.reyin.dev.editor"
+publisher = "Reyin"
+
+[android]
+identifier = "net.reyin.dev.editor"
+min_sdk = 31
+target_sdk = 35
+compile_sdk = 35

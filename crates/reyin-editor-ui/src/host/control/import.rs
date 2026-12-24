@@ -179,7 +179,8 @@ fn suggested_name(flow: &str) -> String {
     format!("{}.json", if stem.is_empty() { "flow" } else { &stem })
 }
 
-#[cfg(test)]
+// Used by the Unix-only control tests (a fake service on a Unix socket).
+#[cfg(all(test, unix))]
 pub(super) fn suggested_name_for_tests(flow: &str) -> String {
     suggested_name(flow)
 }

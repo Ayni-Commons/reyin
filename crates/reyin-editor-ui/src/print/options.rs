@@ -97,6 +97,9 @@ pub(crate) enum PrintTransport {
     /// A Bluetooth printer driven directly by the phone app.
     #[cfg_attr(not(kind_mobile), allow(dead_code))]
     WebBluetooth,
+    /// A network printer, reached by its address, driven directly by the phone app.
+    #[cfg_attr(not(kind_mobile), allow(dead_code))]
+    WebNetwork,
     /// The optional web print server.
     WebServer,
 }
@@ -164,7 +167,10 @@ pub(crate) fn support(transport: PrintTransport, ranges: Option<ProfileRanges>) 
             shift_down: true,
             unknown: true,
         },
-        (PrintTransport::WebUsb | PrintTransport::WebBluetooth, None) => OptionsSupport::none(),
+        (
+            PrintTransport::WebUsb | PrintTransport::WebBluetooth | PrintTransport::WebNetwork,
+            None,
+        ) => OptionsSupport::none(),
     }
 }
 
@@ -190,6 +196,9 @@ pub(crate) fn note(transport: PrintTransport, support: OptionsSupport) -> String
         }
         (false, false) if transport == PrintTransport::WebBluetooth => {
             "This Bluetooth printer does not advertise extra feed or image shift, so those settings are hidden.".to_string()
+        }
+        (false, false) if transport == PrintTransport::WebNetwork => {
+            "This network printer does not advertise extra feed or image shift, so those settings are hidden.".to_string()
         }
         (false, false) => {
             "This printer does not advertise extra feed or image shift, so those settings are hidden.".to_string()
@@ -407,6 +416,21 @@ mod tests {
             summary_for(OptionsSupport::none(), sent),
             "not available for this printer"
         );
+    }
+
+    #[test]
+    fn the_note_for_a_network_printer_says_network() {
+        let none = support(PrintTransport::WebNetwork, None);
+        assert_eq!(none, OptionsSupport::none());
+        let text = note(PrintTransport::WebNetwork, none);
+        assert!(text.contains("This network printer"), "{text}");
+        assert!(!text.contains("browser"), "{text}");
+        // A profile that advertises the ranges still gets the fields.
+        let ranges = ProfileRanges {
+            tear_offset: true,
+            media_offset: true,
+        };
+        assert!(support(PrintTransport::WebNetwork, Some(ranges)).any());
     }
 
     #[test]

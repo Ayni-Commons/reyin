@@ -37,7 +37,10 @@ pub const UNCONFIRMED_QUEUE_CALLS: [(&str, &str); 10] = [
     ),
     ("queue_move", "the order of items that have not started"),
     ("queue_remove", "takes an item that is not printing out"),
-    ("queue_clear", "takes every item that has not started out"),
+    (
+        "queue_clear",
+        "takes every item that has not started out, except a part its own run can still print",
+    ),
     ("queue_clear_done", "takes every completed item out"),
     ("queue_pause", "holds every printer; nothing more is sent"),
     (

@@ -81,7 +81,7 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     },
     {
@@ -180,7 +180,7 @@
         "x": 2500,
         "y": 19300,
         "w": 35000,
-        "h": 6900
+        "h": 8500
       },
       "rotation": 0,
       "locked": false,

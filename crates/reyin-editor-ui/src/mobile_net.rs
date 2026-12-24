@@ -25,15 +25,39 @@ use hyper_util::rt::TokioIo;
 use reyin_channel::destination::{LOOPBACK_PRINTER_PORTS, LocalKind, classify_local};
 
 /// Why an address was not used: a name or number outside the person's network.
-pub(crate) const NOT_LOCAL: &str = "Reyin only prints to a print server on this device or your own network. That address is somewhere else, so nothing was sent.";
+pub(crate) const NOT_LOCAL: &str = "Reyin only prints to a print server on this device or your own network. That address is somewhere else, so this copy was not sent.";
 /// Why an https address was not used.
-pub(crate) const PLAIN_ONLY: &str = "Print servers on a phone or tablet are reached over plain http on your own network. Use an address that starts with http://.";
-/// The server did not answer.
-pub(crate) const UNREACHABLE: &str = "Reyin cannot reach the print server. Check that it is running and that this device is on the same network.";
+pub(crate) const PLAIN_ONLY: &str = "Print servers on a phone or tablet are reached over plain http on your own network, so this copy was not sent. Use an address that starts with http://.";
+/// A port of this device that is not a printer port.
+pub(crate) const PORT_NOT_ALLOWED: &str = "Reyin does not send to that port on this device, so this copy was not sent. Use a printer port, or the address of another computer.";
+/// No connection was made, so the request never left this device.
+pub(crate) const NOT_CONNECTED: &str =
+    "Reyin could not connect to the print server, so this copy was not sent.";
+/// The connection failed after the request may have left.
+pub(crate) const LOST: &str = "The connection to the print server was lost before it answered.";
+/// The server answered 403: it refused the request, whatever its reason (an origin check, a proxy,
+/// a sign-in wall), so no cause is named.
+pub(crate) const REFUSED: &str =
+    "The print server refused this request, so this copy was not sent.";
+/// The 403 that Reyin's own print server gives to an address that does not name its computer.
+pub(crate) const REFUSED_ADDRESS: &str = "The print server refused this address, so this copy was not sent. A print server answers only requests that name its own computer; use the address of the computer that runs it.";
 /// The server took too long.
 pub(crate) const TOO_SLOW: &str = "The print server did not answer in time.";
 /// The reply was longer than the limit.
 pub(crate) const REPLY_TOO_LONG: &str = "The print server sent a reply that is too long.";
+
+/// What a reply that is not a success is shown as. A 403 is a refusal: the request was turned
+/// away, not acted on, so it is said in the app's words as "not sent". Only Reyin's own host
+/// check is named as the cause, and only because its text says so; that text picks the advice
+/// and is never the evidence for "not sent". Any other status keeps the server's words and is
+/// never called "not sent", because a server that failed part way may have printed.
+pub(crate) fn failed_reply(status: u16, text: &str) -> String {
+    if status == 403 {
+        let host_check = text.trim_start().starts_with("host not allowed");
+        return if host_check { REFUSED_ADDRESS } else { REFUSED }.to_string();
+    }
+    format!("server replied {status}: {text}")
+}
 
 /// A checked place to connect.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,6 +88,16 @@ pub(crate) fn first_local(found: &[SocketAddr], any_loopback_port: bool) -> Opti
     }
 }
 
+/// Why [`first_local`] refused these addresses.
+fn refusal(found: &[SocketAddr]) -> &'static str {
+    let this_device = |addr: &SocketAddr| classify_local(addr.ip()) == Some(LocalKind::Loopback);
+    if !found.is_empty() && found.iter().all(this_device) {
+        PORT_NOT_ALLOWED
+    } else {
+        NOT_LOCAL
+    }
+}
+
 /// Splits an endpoint into where to connect and what to ask; resolves the name once.
 /// Only tests call it directly: the request path goes through [`destination_on`].
 #[cfg(test)]
@@ -72,24 +106,24 @@ pub(crate) async fn destination(endpoint: &str) -> Result<Destination, String> {
 }
 
 async fn destination_on(endpoint: &str, any_loopback_port: bool) -> Result<Destination, String> {
-    let url = url::Url::parse(endpoint).map_err(|_| UNREACHABLE.to_string())?;
+    let url = url::Url::parse(endpoint).map_err(|_| NOT_CONNECTED.to_string())?;
     if url.scheme() != "http" {
         return Err(PLAIN_ONLY.to_string());
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(UNREACHABLE.to_string());
+        return Err(NOT_CONNECTED.to_string());
     }
     let port = url.port().unwrap_or(80);
-    let host = url.host_str().ok_or_else(|| UNREACHABLE.to_string())?;
+    let host = url.host_str().ok_or_else(|| NOT_CONNECTED.to_string())?;
     let found: Vec<SocketAddr> = match url.host() {
         Some(url::Host::Ipv4(ip)) => vec![SocketAddr::new(IpAddr::V4(ip), port)],
         Some(url::Host::Ipv6(ip)) => vec![SocketAddr::new(IpAddr::V6(ip), port)],
         _ => tokio::net::lookup_host((host, port))
             .await
-            .map_err(|_| UNREACHABLE.to_string())?
+            .map_err(|_| NOT_CONNECTED.to_string())?
             .collect(),
     };
-    let addr = first_local(&found, any_loopback_port).ok_or_else(|| NOT_LOCAL.to_string())?;
+    let addr = first_local(&found, any_loopback_port).ok_or_else(|| refusal(&found).to_string())?;
     // `host_str` keeps the brackets of an IPv6 literal, which a Host header needs.
     let authority = match url.port() {
         Some(p) => format!("{host}:{p}"),
@@ -141,11 +175,11 @@ async fn request(
         let target = destination_on(endpoint, any_loopback_port).await?;
         let stream = tokio::net::TcpStream::connect(target.addr)
             .await
-            .map_err(|_| UNREACHABLE.to_string())?;
+            .map_err(|_| NOT_CONNECTED.to_string())?;
         let (mut sender, connection) =
             hyper::client::conn::http1::handshake::<_, Full<Bytes>>(TokioIo::new(stream))
                 .await
-                .map_err(|_| UNREACHABLE.to_string())?;
+                .map_err(|_| NOT_CONNECTED.to_string())?;
         tokio::spawn(async move {
             let _ = connection.await;
         });
@@ -159,11 +193,11 @@ async fn request(
         }
         let request = request
             .body(Full::new(body))
-            .map_err(|_| UNREACHABLE.to_string())?;
+            .map_err(|_| NOT_CONNECTED.to_string())?;
         let mut response = sender
             .send_request(request)
             .await
-            .map_err(|_| UNREACHABLE.to_string())?;
+            .map_err(|_| LOST.to_string())?;
         let status = response.status().as_u16();
         let mut bytes: Vec<u8> = Vec::new();
         while let Some(frame) = response.frame().await {
@@ -268,6 +302,27 @@ mod tests {
             first_local(&[sa("192.168.1.9:8080")], false),
             Some(sa("192.168.1.9:8080"))
         );
+    }
+
+    #[test]
+    fn a_403_is_a_refusal_and_names_the_address_only_for_the_host_check() {
+        // reyin-server's host check says so in its text: only that case names the address.
+        let host = failed_reply(403, "host not allowed\n");
+        assert_eq!(host, REFUSED_ADDRESS);
+        assert!(host.contains("its own computer"), "{host}");
+        assert!(!host.contains("host not allowed"), "{host}");
+        // Any other 403 (origin check, a proxy, a sign-in wall) is a refusal with no guessed cause.
+        for text in ["origin not allowed\n", "", "<html>Forbidden</html>"] {
+            let said = failed_reply(403, text);
+            assert_eq!(said, REFUSED, "{text}");
+            assert!(!said.contains("own computer"), "{said}");
+            assert!(!said.contains("address"), "{said}");
+        }
+        for said in [host, REFUSED.to_string()] {
+            assert!(said.contains("this copy was not sent"), "{said}");
+        }
+        assert_eq!(failed_reply(500, "boom"), "server replied 500: boom");
+        assert_eq!(failed_reply(404, "no"), "server replied 404: no");
     }
 
     #[tokio::test]
@@ -423,6 +478,6 @@ mod tests {
             Duration::from_secs(2),
         )
         .await;
-        assert_eq!(closed, Err(UNREACHABLE.to_string()));
+        assert_eq!(closed, Err(NOT_CONNECTED.to_string()));
     }
 }

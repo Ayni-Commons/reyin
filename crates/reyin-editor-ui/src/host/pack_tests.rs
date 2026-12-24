@@ -8,9 +8,11 @@ use super::confirm::{
 };
 use super::engine::Engine;
 use super::mapping::MappingHost;
+use super::pack::{phase_of, resume_note};
 use super::pick::TestPicker;
 use super::run::NoDaemon;
 use super::templates::{LibrarySource, TemplateHost};
+use reyin::batch::{BatchState, Doubt};
 use reyin::data::pack::{
     DataSpec, FsPackStore, LabelPack, MemberBinding, PackMember, PackStore, Repeat, Scope, Shape,
 };
@@ -21,7 +23,7 @@ use reyin_editor_core::screens::batch::data_step::ReadChoices;
 use reyin_editor_core::screens::pack::api::{PackApi, PackRef, PackRequest};
 use reyin_editor_core::screens::pack::check::pack_needs_secret;
 use reyin_editor_core::screens::pack::send::{
-    PackRunAction, PackRunPhase, SendOptions, SendOutcome,
+    PackRunAction, PackRunPhase, RecoveredRun, SendOptions, SendOutcome,
 };
 use reyin_editor_core::screens::queue::QueueApi;
 use reyin_editor_core::screens::{
@@ -1059,6 +1061,253 @@ fn a_confirmed_continue_resumes_the_recovered_run() {
     .expect("stop");
 }
 
+/// A rig with one printer for each role that takes a second for each label, so a run can be cut
+/// off in the middle.
+fn slow_rig(roles: &[&str]) -> Rig {
+    SLOW.with(|s| s.set(Some(1)));
+    let pack = pack("orders", "Order pack", "Shipping label", roles, false);
+    let rig = rig_with(&plain(), &[pack], roles.len(), false);
+    SLOW.with(|s| s.set(None));
+    rig
+}
+
+/// Start the pack, stop the application while labels are going out on every printer, and start
+/// it again. The printers still print what they had received.
+fn cut_off_and_recover(rig: &Rig) -> RecoveredRun {
+    let s = rig.plan();
+    run(rig.api.start_pack(s.plan, SendOptions::default())).expect("start");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while rig
+        .devices
+        .iter()
+        .any(|d| d.host_status().formats_in_buffer == 0)
+    {
+        assert!(Instant::now() < deadline, "nothing was sent");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    rig.engine.shutdown();
+    for device in &rig.devices {
+        device.advance_time(Duration::from_secs(60));
+        assert!(!device.printed().is_empty());
+    }
+    recovered_run(rig)
+}
+
+fn recovered_run(rig: &Rig) -> RecoveredRun {
+    let mut found = run(rig.api.recovered_runs()).expect("recovered");
+    assert_eq!(found.len(), 1, "{found:?}");
+    found.remove(0)
+}
+
+/// Long enough for the engine to ask the printers for their status.
+fn let_the_engine_ask() {
+    std::thread::sleep(Duration::from_millis(1500));
+}
+
+/// The printers' clock moving in a thread of its own, for calls that wait for a printer.
+struct Clock(
+    Option<std::sync::mpsc::Sender<()>>,
+    Option<std::thread::JoinHandle<()>>,
+);
+
+impl Clock {
+    fn start(devices: &[SimDevice]) -> Self {
+        let devices = devices.to_vec();
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let ticking = std::thread::spawn(move || {
+            while stopped.recv_timeout(Duration::from_millis(50))
+                == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            {
+                for device in &devices {
+                    device.advance_time(Duration::from_secs(1));
+                }
+            }
+        });
+        Self(Some(stop), Some(ticking))
+    }
+}
+
+impl Drop for Clock {
+    fn drop(&mut self) {
+        self.0.take();
+        self.1.take().map(std::thread::JoinHandle::join);
+    }
+}
+
+/// A run cut off while its labels were going out: after the restart nothing prints, the run
+/// offers Continue, the window says labels may come out twice, and a confirmed Continue
+/// finishes the run.
+#[test]
+fn an_interrupted_run_is_continued_after_a_window_that_warns_of_second_copies() {
+    let mut rig = slow_rig(&["default"]);
+    let printer = rig.devices[0].clone();
+    let found = cut_off_and_recover(&rig);
+    let before = printer.printed().len();
+    assert_eq!(found.view.phase, PackRunPhase::Interrupted, "{found:?}");
+    assert!(found.view.actions().contains(&PackRunAction::Resume));
+    let nothing_is_sent = || {
+        let_the_engine_ask();
+        printer.advance_time(Duration::from_secs(60));
+        assert_eq!(printer.printed().len(), before);
+    };
+    nothing_is_sent();
+    let go_on = |rig: &Rig| run(rig.api.pack_run_control(found.run, PackRunAction::Resume));
+    let declined = Rc::new(TestPort::person(false));
+    rig.set_port(declined.clone());
+    assert_eq!(go_on(&rig).expect("answered"), None);
+    let body = declined.summaries()[0].body();
+    assert!(body.contains("may come out twice"), "{body}");
+    nothing_is_sent();
+
+    // From here the printer prints on, because the call below waits for it.
+    let clock = Clock::start(&rig.devices);
+    rig.set_port(Rc::new(TestPort::person(true)));
+    assert!(go_on(&rig).expect("answered").is_some());
+    let end = wait_for_run(&rig, found.run, PackRunPhase::ended);
+    drop(clock);
+    assert_eq!(end.phase, PackRunPhase::Done, "{end:?}");
+    assert_eq!(end.done, 3);
+    assert!(printer.printed().len() > before);
+}
+
+/// Continue is offered for what it can do: the button and the window never promise a label that
+/// cannot be sent again.
+#[test]
+fn a_paused_run_offers_what_its_doubtful_labels_allow() {
+    let phase = |doubt| phase_of(BatchState::Paused, doubt);
+    assert_eq!(phase(None), PackRunPhase::Paused);
+    assert_eq!(phase(Some(Doubt::NeedsChoice)), PackRunPhase::Interrupted);
+    assert_eq!(phase(Some(Doubt::Expired)), PackRunPhase::TooLate);
+    assert_eq!(phase(Some(Doubt::Ended)), PackRunPhase::PausedInDoubt);
+    // A part that waited more than 24 hours with no label in doubt: Continue only while
+    // another part can still go out.
+    let others = |others| phase(Some(Doubt::ExpiredUnsent { others }));
+    assert_eq!(others(true), PackRunPhase::PartExpired);
+    assert_eq!(others(false), PackRunPhase::Expired);
+    assert!(!others(true).in_doubt() && !others(false).in_doubt());
+}
+
+/// The Continue window says what the phase means for the labels: an expired part's labels are
+/// not sent, so fewer labels than the count may come out.
+#[test]
+fn the_continue_window_names_what_will_not_print() {
+    assert_eq!(
+        resume_note(PackRunPhase::PartExpired),
+        Some(SummaryNote::ExpiredLeft)
+    );
+    assert_eq!(
+        resume_note(PackRunPhase::Interrupted),
+        Some(SummaryNote::DoubtfulAgain)
+    );
+    assert_eq!(
+        resume_note(PackRunPhase::PausedInDoubt),
+        Some(SummaryNote::DoubtfulLeft)
+    );
+    assert_eq!(resume_note(PackRunPhase::Paused), None);
+    let words = SummaryNote::ExpiredLeft
+        .sentence()
+        .expect("the note has a sentence");
+    assert!(
+        words.contains("24 hours") && words.contains("fewer"),
+        "{words}"
+    );
+}
+
+/// Continue with the printer off: nothing is sent, the person reads that the run still waits,
+/// and Continue works once the printer is back.
+#[test]
+fn continue_with_the_printer_off_says_that_the_run_still_waits() {
+    let rig = slow_rig(&["default"]);
+    let printer = &rig.devices[0];
+    let found = cut_off_and_recover(&rig);
+    let before = printer.printed().len();
+    let_the_engine_ask();
+    printer.unplug();
+    let go_on = || run(rig.api.pack_run_control(found.run, PackRunAction::Resume));
+    for _ in 0..2 {
+        assert_eq!(
+            go_on().expect_err("no printer").code,
+            Some("run_still_waits")
+        );
+        assert_eq!(recovered_run(&rig).view.phase, PackRunPhase::Interrupted);
+    }
+    assert_eq!(printer.printed().len(), before);
+
+    printer.replug(false);
+    let clock = Clock::start(&rig.devices);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while let Err(refused) = go_on() {
+        assert_eq!(refused.code, Some("run_still_waits"));
+        assert!(Instant::now() < deadline, "the printer is back");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let end = wait_for_run(&rig, found.run, PackRunPhase::ended);
+    drop(clock);
+    assert_eq!(end.phase, PackRunPhase::Done, "{end:?}");
+}
+
+/// Two printers, the second one off: the first goes on with what it was printing, so the answer
+/// says that the run still waits, never that nothing was sent.
+#[test]
+fn continue_with_one_of_two_printers_off_says_that_the_run_still_waits() {
+    let rig = slow_rig(&["a", "b"]);
+    let found = cut_off_and_recover(&rig);
+    let before = rig.devices[0].printed().len();
+    let_the_engine_ask();
+    rig.devices[1].unplug();
+    let clock = Clock::start(&rig.devices[..1]);
+    let refused = run(rig.api.pack_run_control(found.run, PackRunAction::Resume))
+        .expect_err("one printer is off");
+    assert_eq!(refused.code, Some("run_still_waits"));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while rig.devices[0].printed().len() == before {
+        assert!(Instant::now() < deadline, "the first printer went on");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    drop(clock);
+    assert_eq!(recovered_run(&rig).view.phase, PackRunPhase::Interrupted);
+}
+
+/// Core stops keeping a cut-off job after 24 hours. Its labels can no longer be sent again, so
+/// the run does not offer Continue, says what to do, and Stop still ends it.
+#[test]
+fn a_run_interrupted_for_more_than_a_day_offers_only_stop() {
+    let rig = slow_rig(&["default"]);
+    let printer = &rig.devices[0];
+    let found = cut_off_and_recover(&rig);
+    let before = printer.printed().len();
+    let_the_engine_ask();
+    rig.engine.shutdown();
+    let journal = rig.dir.path().join("data").join("journal.sqlite");
+    let changed = rusqlite::Connection::open(journal)
+        .expect("journal")
+        .execute("UPDATE jobs SET expires_at = 1 WHERE state = 'paused'", [])
+        .expect("a day passes");
+    assert_eq!(changed, 1);
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let view = loop {
+        let view = recovered_run(&rig).view;
+        if !view.actions().contains(&PackRunAction::Resume) {
+            break view;
+        }
+        assert!(Instant::now() < deadline, "still offers Continue: {view:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(view.actions(), [PackRunAction::Cancel]);
+    let sentence = view.phase.sentence();
+    assert!(sentence.contains("24 hours"), "{sentence}");
+    // A page that still shows the old button gets the new state: no window and no label.
+    let asked = rig.port.asked.get();
+    let answer = run(rig.api.pack_run_control(found.run, PackRunAction::Resume));
+    assert_eq!(answer.expect("the state now"), Some(view));
+    assert_eq!(rig.port.asked.get(), asked);
+    printer.advance_time(Duration::from_secs(60));
+    assert_eq!(printer.printed().len(), before);
+    run(rig.api.pack_run_control(found.run, PackRunAction::Cancel)).expect("stop");
+    assert!(run(rig.api.recovered_runs()).expect("recovered").is_empty());
+}
+
 #[test]
 fn hostile_pack_file_through_the_real_adapter_is_inert() {
     let mut tried = 0;
@@ -1650,7 +1899,10 @@ fn is_image_name(path: &std::path::Path) -> bool {
         .any(|ext| name.ends_with(ext))
 }
 
-/// The files (of the walk, new or changed) that hold a run of a key, or are images.
+/// The files (of the walk, new or changed) that hold a run of a key, or are images. The tests run
+/// side by side and share the temporary folder, so an image in a picture queue there is taken as
+/// another test's: it is searched for keys only. The walk's own data directories are checked on
+/// their own.
 fn offending_files(
     roots: &[std::path::PathBuf],
     since: std::time::SystemTime,
@@ -1663,7 +1915,11 @@ fn offending_files(
         if file_holds(path, forms) {
             bad.push(format!("{} holds a run of the key", path.display()));
         }
-        if is_image_name(path) {
+        let queued = path.starts_with(std::env::temp_dir())
+            && path
+                .parent()
+                .is_some_and(|dir| dir.ends_with(super::engine::PICTURE_STORE_DIR));
+        if is_image_name(path) && !queued {
             bad.push(format!("an image file was written: {}", path.display()));
         }
     }
@@ -1776,7 +2032,8 @@ const WALK_KEYS: [(&str, KeyEnd); 4] = [
 /// panic hook run for the whole walk. Then everything a person, a log or the disk could show is
 /// read for every key of the four walks: the views, the windows' summaries, the captured events and
 /// panics, every file of each rig's data directory and every file at any depth under the temporary,
-/// cache and data folders of the user whose modified time is after the start. No image is written.
+/// cache and data folders of the user whose modified time is after the start. No image is written, apart
+/// from what other tests put in their picture queues.
 #[test]
 fn canary_outside_data_directory() {
     let started = std::time::SystemTime::now();
@@ -1899,6 +2156,21 @@ fn the_file_scan_finds_a_key_in_a_nested_file_and_an_image() {
     std::fs::write(fresh.join("shot.png"), b"x").expect("write");
     let (_, bad) = offending_files(&roots, started, nowhere, &forms);
     assert!(bad.iter().any(|b| b.contains("an image file")), "{bad:?}");
+    // A picture queue of another test may hold an image, but never a key.
+    let others = root
+        .path()
+        .join("z/data")
+        .join(super::engine::PICTURE_STORE_DIR);
+    std::fs::create_dir_all(&others).expect("dirs");
+    std::fs::write(others.join("plain.png"), b"x").expect("write");
+    std::fs::write(others.join("leak.png"), key).expect("write");
+    let (_, bad) = offending_files(&roots, started, nowhere, &forms);
+    assert!(!bad.iter().any(|b| b.contains("plain.png")), "{bad:?}");
+    let leaks: Vec<_> = bad.iter().filter(|b| b.contains("leak.png")).collect();
+    assert!(
+        leaks.len() == 1 && leaks[0].contains("holds a run"),
+        "{bad:?}"
+    );
     let (_, bad) = offending_files(&roots, started, root.path(), &forms);
     assert!(bad.is_empty(), "{bad:?}");
 }

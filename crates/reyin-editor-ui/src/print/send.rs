@@ -47,6 +47,8 @@ pub(crate) fn transport_of(choice: &str) -> PrintTransport {
             PrintTransport::WebServer
         } else if crate::raster_job::ble_id_of_choice(choice).is_some() {
             PrintTransport::WebBluetooth
+        } else if crate::raster_job::tcp_address_of_choice(choice).is_some() {
+            PrintTransport::WebNetwork
         } else {
             PrintTransport::WebUsb
         }
@@ -56,6 +58,25 @@ pub(crate) fn transport_of(choice: &str) -> PrintTransport {
 /// Whether the choice is a web print server (the browser build only).
 pub(crate) fn is_server(choice: &str) -> bool {
     !cfg!(feature = "desktop") && origin_of(choice) == SendOrigin::Server
+}
+
+/// Whether the app has no way to ask the chosen target if it is ready: a web print server, or a
+/// network printer reached by its address (the app never searches for one). Its state is "Not
+/// checked", not "Ready".
+pub(crate) fn cannot_be_asked(choice: &str) -> bool {
+    is_server(choice) || is_network_printer(choice)
+}
+
+/// A printer reached by its address (the app on a phone and in a browser; the desktop app has no
+/// such choice).
+#[cfg(not(feature = "desktop"))]
+fn is_network_printer(choice: &str) -> bool {
+    crate::raster_job::tcp_address_of_choice(choice).is_some()
+}
+
+#[cfg(feature = "desktop")]
+fn is_network_printer(_choice: &str) -> bool {
+    false
 }
 
 // ---- Desktop: real printers + the simulator -------------------------------------------------
@@ -122,6 +143,26 @@ pub(crate) async fn send(
             outcome: SendOutcome::Sent { detail },
         });
     }
+    // A network printer, reached by its address: the phone app only. The address is judged again
+    // inside `print`, on the place it dials.
+    if let (Some(profile), Some(address)) = (
+        crate::raster_job::profile_of_choice(&target),
+        crate::raster_job::tcp_address_of_choice(&target),
+    ) {
+        #[cfg(kind_mobile)]
+        {
+            let detail = crate::mobile_tcp::print(address, profile, &png, w, l, adjust).await?;
+            return Ok(SendResult {
+                origin: SendOrigin::Printer,
+                outcome: SendOutcome::Sent { detail },
+            });
+        }
+        #[cfg(not(kind_mobile))]
+        {
+            let _ = (profile, address);
+            return Err("This page cannot print to a network printer by its address.".to_string());
+        }
+    }
     if let Some(profile) = crate::raster_job::profile_of_choice(&target) {
         let detail = crate::web_print::print_usb(usb, profile, &png, w, l, adjust).await?;
         return Ok(SendResult {
@@ -176,6 +217,27 @@ mod tests {
     fn a_server_target_has_a_server_origin() {
         assert_eq!(origin_of("http://127.0.0.1:8632"), SendOrigin::Server);
         assert!(is_server("http://127.0.0.1:8632"));
+    }
+
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn a_network_choice_has_its_own_transport_and_is_a_printer() {
+        let choice = "tcp|generic-tspl-203-usb-0416-5011|192.168.1.50:9100";
+        assert_eq!(transport_of(choice), PrintTransport::WebNetwork);
+        assert_eq!(origin_of(choice), SendOrigin::Printer);
+        assert!(!is_server(choice));
+    }
+
+    /// Nothing asks a print server or a network printer whether it is ready (a network printer
+    /// is never searched for), so neither is ever called "Ready".
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn a_server_and_a_network_printer_cannot_be_asked_but_a_usb_one_can() {
+        assert!(cannot_be_asked("http://127.0.0.1:8632"));
+        assert!(cannot_be_asked(
+            "tcp|generic-tspl-203-usb-0416-5011|192.168.1.50:9100"
+        ));
+        assert!(!cannot_be_asked("usb|generic-tspl-203"));
     }
 
     #[cfg(not(feature = "desktop"))]

@@ -100,7 +100,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
@@ -116,7 +116,7 @@
       "weight": 700,
       "align": "right",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
@@ -149,7 +149,7 @@
       "weight": 700,
       "align": "center",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "barcode",
@@ -188,7 +188,7 @@
         "x": 28000,
         "y": 96000,
         "w": 69400,
-        "h": 8000
+        "h": 16000
       },
       "printIf": "note",
       "text": "Note: {{default note \"-\"}}",
@@ -196,7 +196,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "wrap"
     },
     {
       "type": "date",

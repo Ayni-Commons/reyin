@@ -1,0 +1,20 @@
+[package]
+name = "reyin-paths"
+description = "The one rule that names Reyin's data folder, for the command line, the service and the editor."
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+# No Reyin dependency on purpose: the programs reach the rule through `reyin-core`, the editor
+# names it directly, and so can the crates below `reyin-core` (hooks, the simulator).
+
+# Windows asks the system for the local application-data folder (`dirs` calls the known-folder
+# API); it never reads the `LOCALAPPDATA` variable, which any program can change.
+[target.'cfg(windows)'.dependencies]
+dirs = "6"

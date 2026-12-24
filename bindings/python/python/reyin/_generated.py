@@ -452,6 +452,7 @@ class LabelDocument(_WireModel):
     print_defaults: PrintOptions | None = None
     length_mode: LengthMode | None = None
     repeat: RepeatSpec | None = None
+    editor_values: dict[str, _Json] | None = None
 
     _FIELDS: ClassVar[tuple[tuple[str, str], ...]] = (
         ('schemaVersion', 'schema_version'),
@@ -466,6 +467,7 @@ class LabelDocument(_WireModel):
         ('printDefaults', 'print_defaults'),
         ('lengthMode', 'length_mode'),
         ('repeat', 'repeat'),
+        ('editorValues', 'editor_values'),
     )
 
 # A saved label stock with its print settings (.rymedia, JSON). Mirrored by reyin_model::media::MediaProfile; keep in sync with the serde attributes there and with the schemars export of `cargo xtask schemas`. The shared $defs duplicated across the schema files must stay identical in every file that defines them.

@@ -747,6 +747,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "dirs"
+version = "6.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3e8aa94d75141228480295a7d0e7feb620b1a5ad9f12bc40be62411e38cce4e"
+dependencies = [
+ "dirs-sys",
+]
+
+[[package]]
+name = "dirs-sys"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e01a3366d27ee9890022452ee61b2b63a67e6f13f58900b651ff5665f0bb1fab"
+dependencies = [
+ "libc",
+ "option-ext",
+ "redox_users",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "displaydoc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1944,6 +1965,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
+name = "libredox"
+version = "0.1.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61ff90caf6077a803a240f62fdbe88645a890bbca49ef8174c3cb0404362171d"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "libsqlite3-sys"
 version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2157,6 +2187,12 @@ name = "opaque-debug"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
+
+[[package]]
+name = "option-ext"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "parking_lot_core"
@@ -2613,6 +2649,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "redox_users"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
+dependencies = [
+ "libredox",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "regex"
 version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2667,7 +2713,7 @@ dependencies = [
 
 [[package]]
 name = "reyin"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "reyin-core",
  "reyin-driver-brother-pt",
@@ -2690,11 +2736,11 @@ dependencies = [
 
 [[package]]
 name = "reyin-alloc-probe"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 
 [[package]]
 name = "reyin-channel"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "der",
  "reyin-model",
@@ -2708,7 +2754,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-connect"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "chacha20poly1305",
  "ciborium",
@@ -2734,7 +2780,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-core"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "atomicwrites",
  "bytes",
@@ -2743,6 +2789,7 @@ dependencies = [
  "reyin-formats",
  "reyin-local-origin",
  "reyin-model",
+ "reyin-paths",
  "reyin-pdf",
  "reyin-profiles",
  "reyin-render",
@@ -2760,7 +2807,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-data"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "csv",
  "encoding_rs",
@@ -2780,7 +2827,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-brother-pt"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "bytes",
  "reyin-model",
@@ -2789,7 +2836,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-brother-ql"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "bytes",
  "reyin-model",
@@ -2798,7 +2845,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-cpcl"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "bytes",
  "reyin-model",
@@ -2807,7 +2854,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-dymo"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "bytes",
  "reyin-model",
@@ -2816,7 +2863,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-epl"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "reyin-model",
  "serde_json",
@@ -2824,7 +2871,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-escpos"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "bytes",
  "reyin-model",
@@ -2833,7 +2880,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-niimbot"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "bytes",
  "reyin-model",
@@ -2842,7 +2889,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-tspl"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "bytes",
  "reyin-model",
@@ -2851,7 +2898,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-driver-zpl"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2863,7 +2910,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-ffi"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -2879,7 +2926,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-flow"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "reyin-model",
  "serde",
@@ -2892,7 +2939,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-formats"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "fast_image_resize",
  "png 0.18.1",
@@ -2936,7 +2983,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-ipp"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2959,11 +3006,11 @@ dependencies = [
 
 [[package]]
 name = "reyin-local-origin"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 
 [[package]]
 name = "reyin-model"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2981,8 +3028,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "reyin-paths"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "dirs",
+]
+
+[[package]]
 name = "reyin-pdf"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "bytes",
  "hayro",
@@ -2998,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-profiles"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "include_dir",
  "regex-lite",
@@ -3011,7 +3065,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-qr"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "bech32",
  "bs58",
@@ -3031,7 +3085,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-raster"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "ciborium",
  "png 0.18.1",
@@ -3042,7 +3096,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-render"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "bwipp-rs",
  "cosmic-text",
@@ -3063,7 +3117,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-sim"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "async-trait",
  "flate2",
@@ -3077,12 +3131,13 @@ dependencies = [
 
 [[package]]
 name = "reyin-sync"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "automerge",
  "chacha20poly1305",
  "ciborium",
  "ed25519-dalek",
+ "flate2",
  "futures-util",
  "hkdf",
  "hmac",
@@ -3110,7 +3165,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-templates"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "icu_calendar",
  "icu_datetime",
@@ -3134,7 +3189,7 @@ dependencies = [
 
 [[package]]
 name = "reyin-transport-ble"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "async-trait",
  "btleplug",
@@ -3143,6 +3198,8 @@ dependencies = [
  "regex-lite",
  "reyin-model",
  "reyin-profiles",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
  "uuid",

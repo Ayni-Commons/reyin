@@ -278,7 +278,8 @@ fn runs_inside_a_group_are_validated_too() {
 fn runs_need_schema_version_four() {
     let styled = || Element::Text(element("Hello", vec![run(0, 2)]));
     assert_eq!(TEXT_RUNS_SCHEMA_VERSION, 4);
-    assert_eq!(LABEL_SCHEMA_VERSION, 4);
+    // The top revision moved on (values typed in the editor); runs still need 4.
+    assert_eq!(LABEL_SCHEMA_VERSION, 5);
     assert_eq!(
         LabelDocument::required_element_schema_version(&[styled()]),
         4
@@ -292,8 +293,8 @@ fn runs_need_schema_version_four() {
     }
     assert!(document(4, vec![styled()]).validate().is_empty());
     assert_eq!(
-        document(5, vec![styled()]).validate(),
-        vec!["unsupported schemaVersion 5 (this build reads up to 4)".to_string()]
+        document(6, vec![styled()]).validate(),
+        vec!["unsupported schemaVersion 6 (this build reads up to 5)".to_string()]
     );
 
     // One message per feature, each with its own version.

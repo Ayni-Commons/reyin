@@ -733,6 +733,10 @@ pub struct Overrides {
 }
 
 /// The platform default data directory.
+///
+/// The same answer as `reyin_core::paths::default_root(Program::Service)` on Linux and macOS (a
+/// test pins it); the command line and the editor ask that rule, so the three programs share one
+/// folder. This copy goes when the service calls the rule itself.
 pub fn default_data_dir() -> PathBuf {
     if cfg!(target_os = "macos") {
         home_dir().join("Library/Application Support/Reyin")
@@ -1555,6 +1559,20 @@ fn parse_addrs(text: &str) -> Result<Vec<SocketAddr>, ConfigError> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    /// Until the service asks the shared rule itself, its Unix default must still be the rule's
+    /// answer for a service: the editor's engine and the command line read that rule, and a
+    /// difference would put two programs in two folders. (Windows differs until the service
+    /// compiles there.)
+    #[cfg(unix)]
+    #[test]
+    fn the_default_data_dir_is_the_shared_rules_service_answer() {
+        use reyin_core::paths::{Program, default_root};
+        assert_eq!(
+            Some(default_data_dir()),
+            default_root(Program::Service).ok()
+        );
+    }
 
     #[test]
     fn debug_redacts_the_hub_root_key_and_tls_key() {

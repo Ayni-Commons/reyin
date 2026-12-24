@@ -158,7 +158,7 @@ pub use plan::{
 };
 pub use planner::{Chunk, PlannedRow, check_counts, plan_chunks, record_bytes, rows_per_chunk};
 pub use reconcile::{CancelOrigin, JobSnapshot, reconcile_chunk, reconcile_chunk_rows};
-pub use retry::{ResumeFrom, RetryReport, RetryRow};
+pub use retry::{Doubt, ResumeFrom, RetryReport, RetryRow};
 pub use row::{RowOp, RowState, RowStateKind, SkipReason};
 pub use runner::{DriveOutcome, Lane, RecoveredBatch, RecoveredChunk, Runner, RunnerSetup};
 pub use runner_host::{ChunkKey, ChunkSubmission, RowUpdate, RunnerHost, RunnerStore};

@@ -57,46 +57,46 @@
         "x": 2540,
         "y": 2540,
         "w": 19000,
-        "h": 11000
+        "h": 17500
       },
       "text": "{{network}}",
-      "sizePt": 8,
+      "sizePt": 7,
       "weight": 700,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "wrap"
     },
     {
       "type": "text",
       "id": "hint-line",
       "frame": {
         "x": 2540,
-        "y": 15000,
+        "y": 20500,
         "w": 19000,
-        "h": 5000
+        "h": 4000
       },
       "text": "Scan to join",
       "sizePt": 8,
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
       "id": "hint2-line",
       "frame": {
         "x": 2540,
-        "y": 21000,
+        "y": 24500,
         "w": 19000,
-        "h": 4000
+        "h": 3500
       },
       "text": "{{#unless wifi_key}}no password{{/unless}}",
       "sizePt": 6.5,
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "qr",

@@ -3150,3 +3150,22 @@ fn printer_setup_on_the_web_says_network_printers_need_the_desktop_app() {
         "the sentence names network printers"
     );
 }
+
+#[test]
+fn a_stacked_queue_row_does_not_take_the_title_width_as_its_height() {
+    let css = include_str!("styles/queue.css");
+    assert!(css.contains(".cq.narrow .cq-main { flex:none; }"), "{css}");
+}
+
+#[test]
+fn the_toast_stays_clear_of_the_print_button() {
+    let css = include_str!("styles/shell.css");
+    let shown = ":has(.screen:not([hidden]) .print-one-bottom)";
+    let rule = css
+        .lines()
+        .find(|line| line.contains(&format!("\"wide\"]){shown} .toast-region")))
+        .expect("the Print screen rule");
+    assert!(rule.contains("right:auto"), "{rule}");
+    // The hidden Print screen stays mounted and must not move the toast elsewhere.
+    assert_eq!(css.matches(":has(").count(), css.matches(shown).count());
+}

@@ -69,7 +69,7 @@
       "weight": 700,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
@@ -139,7 +139,7 @@
         "x": 2500,
         "y": 19300,
         "w": 35000,
-        "h": 6900
+        "h": 8500
       },
       "text": "{{fingerprint}}",
       "sizePt": 6.5,

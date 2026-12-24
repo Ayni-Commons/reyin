@@ -1142,6 +1142,7 @@ LabelDocument _$LabelDocumentFromJson(Map<String, dynamic> json) =>
           ? null
           : RepeatSpec.fromJson(json['repeat'] as Map<String, dynamic>),
       meta: DocumentMeta.fromJson(json['meta'] as Map<String, dynamic>),
+      editorValues: json['editorValues'],
     );
 
 Map<String, dynamic> _$LabelDocumentToJson(
@@ -1159,6 +1160,7 @@ Map<String, dynamic> _$LabelDocumentToJson(
   'lengthMode': _labelDocumentLengthModeToJson(instance.lengthMode),
   'repeat': instance.repeat?.toJson(),
   'meta': instance.meta.toJson(),
+  'editorValues': ?instance.editorValues,
 };
 
 MediaProfile _$MediaProfileFromJson(Map<String, dynamic> json) => MediaProfile(

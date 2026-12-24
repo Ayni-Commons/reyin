@@ -14,7 +14,7 @@ simulator.
 | Use Reyin from Node.js, Python or Dart | [Path 6: other languages](#path-6-nodejs-python-and-dart) |
 | Use a real printer | [Using a real printer](#using-a-real-printer) |
 
-Reyin is an alpha (`0.1.0-alpha.3`). The commands on the simulator paths were run on a
+Reyin is an alpha (`0.1.0-alpha.4`). The commands on the simulator paths were run on a
 Mac. A step that says it was not run was not.
 
 ## Install the command-line tool
@@ -24,7 +24,7 @@ Paths 2, 3, 4 and 5 use the `reyin` command. Install it one of two ways.
 **From crates.io.** You need Rust: install it with [rustup](https://rustup.rs/). The
 version number is needed because this release is an alpha.
 
-    cargo install reyin-cli --version 0.1.0-alpha.3 --locked
+    cargo install reyin-cli --version 0.1.0-alpha.4 --locked
 
 This puts `reyin` in `~/.cargo/bin`. To install somewhere else, add `--root DIR`; the
 program is then `DIR/bin/reyin`.
@@ -43,7 +43,7 @@ Check it:
     reyin --version
     reyin --help
 
-The version line reads `reyin 0.1.0-alpha.3`. The help lists every command, among them
+The version line reads `reyin 0.1.0-alpha.4`. The help lists every command, among them
 `discover`, `print`, `render`, `qr`, `template`, `batch`, `serve`, `setup` and `sim`.
 
 ## Try it without a printer
@@ -85,12 +85,12 @@ source checkout:
 The Reyin editor is a desktop app: you lay out a label, fill in text, a QR code or a
 barcode, and print it, starting from a ready-made template if you like. The [editor guide](editor.md) covers using it; this page only gets the app running.
 
-**macOS (Apple silicon).** Download `Reyin-0.1.0-alpha.3-macos-arm64.zip` and
-`SHA256SUMS` from the [releases page](https://github.com/Ayni-Commons/reyin/releases/tag/v0.1.0-alpha.3),
+**macOS (Apple silicon).** Download `Reyin-0.1.0-alpha.4-macos-arm64.zip` and
+`SHA256SUMS` from the [releases page](https://github.com/Ayni-Commons/reyin/releases/tag/v0.1.0-alpha.4),
 into one folder. Then, in that folder:
 
     shasum -a 256 -c SHA256SUMS --ignore-missing
-    unzip Reyin-0.1.0-alpha.3-macos-arm64.zip
+    unzip Reyin-0.1.0-alpha.4-macos-arm64.zip
 
 The first line must say `OK`. The app, `Reyin.app`, is signed only with an ad-hoc
 signature and is not notarized by Apple, so macOS blocks its first start. Move it to
@@ -166,7 +166,7 @@ Automation (flows, such as "print a label when an order is paid") runs in the
 background service `reyind`, not in the `reyin` command. Install it the same way as the
 command:
 
-    cargo install reyind --version 0.1.0-alpha.3 --locked
+    cargo install reyind --version 0.1.0-alpha.4 --locked
 
 This was not run for this page. Then read [flows](flows.md) before you turn anything on:
 it explains what a flow keeps, what happens after a restart and what needs your
@@ -176,7 +176,7 @@ approval. [daemon](daemon.md) covers the service itself.
 
 The Rust crate is `reyin`. In your own project:
 
-    cargo add reyin@0.1.0-alpha.3 --features sim,blocking,drivers-zpl
+    cargo add reyin@0.1.0-alpha.4 --features sim,blocking,drivers-zpl
 
 To see a complete program, run the example from the source checkout:
 

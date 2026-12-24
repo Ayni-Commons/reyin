@@ -27,6 +27,7 @@ use crate::{DEFAULT_CHUNK_BYTES, DEFAULT_PORT};
 /// `_printer._tcp` (RFC 6762/6763).
 pub struct TcpProvider {
     connector: Arc<dyn crate::backend::Connector>,
+    single_attempt: bool,
 }
 
 impl TcpProvider {
@@ -37,12 +38,15 @@ impl TcpProvider {
             connector: Arc::new(TokioConnector {
                 any_loopback_port: false,
             }),
+            single_attempt: false,
         }
     }
 
     /// For tests that listen on an ephemeral loopback port: like [`TcpProvider::new`], but
-    /// loopback is allowed on any port. Built only with the `test-any-loopback-port` feature,
-    /// which only this crate's own tests turn on, so applications cannot reach it.
+    /// loopback is allowed on any port. Built only with the `test-any-loopback-port` feature.
+    /// This crate's own tests and the dev-dependency of the phone screens' tests turn it on; a
+    /// dev-dependency's features are not part of a build that does not build tests, so no
+    /// application build has it.
     #[cfg(feature = "test-any-loopback-port")]
     #[doc(hidden)]
     pub fn new_allowing_any_loopback_port() -> Self {
@@ -50,12 +54,28 @@ impl TcpProvider {
             connector: Arc::new(TokioConnector {
                 any_loopback_port: true,
             }),
+            single_attempt: false,
         }
+    }
+
+    /// The links this provider opens never reconnect inside a write: a printer that closes the
+    /// socket before or during a job ends the write with [`TransportError::Gone`], and the
+    /// transport sends nothing again. By default a closed socket is replaced and the chunk
+    /// that failed is written again, which keeps a printer that closes after every job
+    /// working but can leave it with a job cut in two. An app that shows the person how a
+    /// print ended, and lets them decide about a second one, wants this instead.
+    #[must_use]
+    pub fn single_attempt(mut self) -> Self {
+        self.single_attempt = true;
+        self
     }
 
     #[cfg(test)]
     fn with_connector(connector: Arc<dyn crate::backend::Connector>) -> Self {
-        Self { connector }
+        Self {
+            connector,
+            single_attempt: false,
+        }
     }
 
     fn resolve(
@@ -129,13 +149,17 @@ impl TransportProvider for TcpProvider {
         let (host, port, chunk) = self.resolve(addr, tuning)?;
         tracing::debug!(host, port, chunk, "opening TCP transport");
         let initial = self.connector.connect(&host, port).await?;
-        let core = Arc::new(TransportCore::new(
+        let mut core = TransportCore::new(
             Arc::clone(&self.connector),
             host.clone(),
             port,
             chunk,
             Some(initial),
-        ));
+        );
+        if self.single_attempt {
+            core = core.single_attempt();
+        }
+        let core = Arc::new(core);
         Ok(Box::new(TcpTransport::new(
             DeviceAddress {
                 kind: TransportKind::Tcp,
@@ -243,6 +267,73 @@ mod tests {
             *self.connects.lock().unwrap() += 1;
             Ok(Box::new(StubBackend))
         }
+    }
+
+    /// A backend whose socket the printer has closed: every write fails as a reset.
+    struct ResetBackend;
+
+    #[async_trait]
+    impl Backend for ResetBackend {
+        fn eof_pending(&mut self) -> bool {
+            false
+        }
+        async fn write_all(&mut self, _data: &[u8]) -> Result<(), TransportError> {
+            Err(TransportError::Gone)
+        }
+        async fn read(
+            &mut self,
+            _buf: &mut [u8],
+            _timeout: Duration,
+        ) -> Result<ReadOutcome, TransportError> {
+            Ok(ReadOutcome::Timeout)
+        }
+    }
+
+    #[derive(Default)]
+    struct ResetConnector {
+        connects: std::sync::Mutex<usize>,
+    }
+
+    #[async_trait]
+    impl Connector for ResetConnector {
+        async fn connect(
+            &self,
+            _host: &str,
+            _port: u16,
+        ) -> Result<Box<dyn Backend>, TransportError> {
+            *self.connects.lock().unwrap() += 1;
+            Ok(Box::new(ResetBackend))
+        }
+    }
+
+    /// A phone must not send a job again by itself: its links report a drop, the default
+    /// links reconnect once.
+    #[tokio::test]
+    async fn a_single_attempt_provider_opens_links_that_do_not_reconnect() {
+        let address = tcp_address("10.0.0.5:9100");
+        let once = Arc::new(ResetConnector::default());
+        let link = TcpProvider::with_connector(once.clone())
+            .single_attempt()
+            .open(&address, &Default::default())
+            .await
+            .unwrap();
+        assert!(matches!(
+            link.write_all(b"job").await,
+            Err(TransportError::Gone)
+        ));
+        assert_eq!(*once.connects.lock().unwrap(), 1);
+
+        let usual = Arc::new(ResetConnector::default());
+        let link = TcpProvider::with_connector(usual.clone())
+            .open(&address, &Default::default())
+            .await
+            .unwrap();
+        assert!(link.write_all(b"job").await.is_err());
+        assert_eq!(
+            *usual.connects.lock().unwrap(),
+            2,
+            "the default retries once"
+        );
     }
 
     #[tokio::test]

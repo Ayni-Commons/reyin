@@ -334,6 +334,9 @@ LayoutWarning _warningFromWire(Map<String, dynamic> json) {
       'Element ' + (element ?? '') + ' is outside the safe area.',
     'outside-head' =>
       'Element ' + (element ?? '') + ' extends past the print head.',
+    'text-cut-off' => 'Text in ' +
+        (element ?? '') +
+        ' runs past the label edge and is cut off.',
     'text-shrunk' => 'Text in ' +
         (element ?? '') +
         ' was shrunk to ' +
@@ -366,7 +369,7 @@ LayoutWarning _warningFromWire(Map<String, dynamic> json) {
   };
   return LayoutWarning(
     message: message,
-    severity: type.startsWith('outside')
+    severity: type.startsWith('outside') || type == 'text-cut-off'
         ? LayoutWarningSeverity.error
         : LayoutWarningSeverity.warning,
     elementId: element,

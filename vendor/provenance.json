@@ -73,7 +73,7 @@
     },
     "license": "MIT OR Apache-2.0",
     "upstream_change": "https://github.com/DioxusLabs/dioxus/pull/5893 (head e1a1c68147030fb4d8b169bb9e4cfdcf65b0fd54, open, base v0.7), the dependency part only",
-    "local_change": "webbrowser::open compiled out on iOS and Android (threat T171): the browser_open IPC message and http, https and mailto navigation open nothing there",
+    "local_change": "webbrowser::open compiled out on iOS and Android (threat T171): the browser_open IPC message and http, https and mailto navigation open nothing there; devtools (developer-server client, web view inspector feature) removed from the default features so a phone build can leave it out",
     "reviewed_pins": [
       {
         "package": "tao",
@@ -82,6 +82,22 @@
         "targets": "target_os = \"ios\" only"
       }
     ],
+    "archive_check": "required"
+  },
+  {
+    "package": "tao-0.34.8",
+    "sha256": "9103edf55f2da3c82aea4c7fab7c4241032bfeea0e71fa557d98e00e7ce7cc20",
+    "repository": "https://github.com/tauri-apps/tao",
+    "vcs": {
+      "git": {
+        "sha1": "10b26c8712033af65c0721461590a57ec9549bbc",
+        "dirty": true
+      },
+      "path_in_vcs": ""
+    },
+    "license": "Apache-2.0",
+    "upstream_change": "https://github.com/tauri-apps/tao/pull/1304 (merged as beb8824915150aebd3938aa46895a9bbf930c212, released in tao 0.37.0), backported to the Android event loop of 0.34.8",
+    "local_change": "Android only: the event loop delivers queued EventLoopProxy events after every poll, not only when the poll reported a wake, so a wake that arrives with an activity or input event is not lost",
     "archive_check": "required"
   }
 ]

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The app's theme. The template's own one is fixed to light, which makes the web view answer
+  "light" to a page asking for the phone's dark mode, so the Settings choice "System" could never
+  follow it. This one switches with the phone (the day/night parent), and the manifest names it.
+-->
+<resources>
+    <style name="ReyinTheme" parent="@style/Theme.AppCompat.DayNight.NoActionBar" />
+</resources>

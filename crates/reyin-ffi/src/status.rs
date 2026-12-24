@@ -314,6 +314,10 @@ mod tests {
         };
         let mut statuses = Vec::new();
         for row in parity_page::rows(&page, "## Error codes") {
+            // A binding-level code (a closed handle) has no C status and no row here.
+            if row[1] == "-" {
+                continue;
+            }
             let text = row[0].trim_matches('`');
             let code: ErrorCode = serde_json::from_value(serde_json::json!(text))
                 .unwrap_or_else(|_| panic!("{text} is not a registry code"));

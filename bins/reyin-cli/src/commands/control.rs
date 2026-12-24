@@ -880,7 +880,11 @@ mod tests {
         walk(&root.join("src"), &mut hits);
         assert_eq!(hits.len(), 1, "writers of the member: {hits:?}");
         assert_eq!(hits[0].1, 1, "writers of the member: {hits:?}");
-        assert!(hits[0].0.ends_with("commands/control.rs"), "{hits:?}");
+        // Compared as a path: Windows writes the separator as a backslash.
+        assert!(
+            std::path::Path::new(&hits[0].0).ends_with("commands/control.rs"),
+            "{hits:?}"
+        );
         // ... and it sits in the function that takes the proof.
         let text = std::fs::read_to_string(root.join("src/commands/control.rs")).unwrap();
         let code = text.split("#[cfg(test)]").next().unwrap();

@@ -9,13 +9,13 @@ use std::collections::BTreeMap;
 use reyin_model::ErrorCode;
 use reyin_model::event::{JobState, PauseReason};
 
-use super::{ChunkRun, Lane, Runner};
+use super::{ChunkRun, Lane, Runner, expired};
 use crate::limits::MAX_ROWS;
 use crate::retry::{label_ends, resume_after, takes};
 use crate::runner_host::job_gone;
 use crate::{
-    BatchError, BatchOp, BatchState, Chunk, PlannedRow, ResumeFrom, RetryOptions, RetryReport,
-    RetryScope, RowOp, RowState, RowUpdate, RunnerHost, RunnerStore, plan_chunks,
+    BatchError, BatchOp, BatchState, Chunk, Doubt, PlannedRow, ResumeFrom, RetryOptions,
+    RetryReport, RetryScope, RowOp, RowState, RowUpdate, RunnerHost, RunnerStore, plan_chunks,
 };
 
 /// Where a candidate row sits now: its chunk, its slot, its attempts.
@@ -218,6 +218,59 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
             retried: nos.len() as u32,
             exhausted,
             new_chunks: count,
+        })
+    }
+
+    /// What the doubtful labels wait for, and whether a job core no longer resumes leaves
+    /// anything that can move; `None` when the batch has neither. It only reads.
+    ///
+    /// [`resolve_interrupted`](Self::resolve_interrupted) is refused with the same error when
+    /// the choice came too late as when no label needs one, and [`resume`](Self::resume)
+    /// succeeds in both cases: a caller that offers "continue" asks here first, so that it
+    /// promises only labels that can still be sent.
+    ///
+    /// # Errors
+    /// Core errors.
+    pub async fn doubt(&self) -> Result<Option<Doubt>, BatchError> {
+        let mut live = BTreeMap::new();
+        let (mut needs_choice, mut expired_unsent) = (false, false);
+        for (i, c) in self.chunks.iter().enumerate().filter(|(_, c)| c.live) {
+            let Some(job) = &c.job else { continue };
+            let snap = match self.host.job_snapshot(job).await {
+                Ok(s) => s,
+                Err(e) if job_gone(&e) => continue,
+                Err(e) => return Err(e.into()),
+            };
+            if expired(&snap) {
+                // A label in doubt: a sent label not confirmed, or one marked while core still
+                // kept the job (a restart can leave the next label on the printer uncounted).
+                let in_doubt = snap.labels_sent > snap.labels_confirmed
+                    || c.owned().any(|(_, s, _)| s == RowState::Interrupted);
+                if in_doubt {
+                    return Ok(Some(Doubt::Expired));
+                }
+                expired_unsent = true;
+            } else if snap.state == JobState::Paused
+                && matches!(
+                    snap.pause_reason,
+                    Some(PauseReason::NeedsUser { .. } | PauseReason::HostRestarted)
+                )
+            {
+                needs_choice = true;
+            }
+            if !snap.state.is_terminal() {
+                live.insert(i, snap);
+            }
+        }
+        let others = expired_unsent && self.can_go_on(&live);
+        Ok(if expired_unsent && !others {
+            Some(Doubt::ExpiredUnsent { others: false })
+        } else if needs_choice {
+            Some(Doubt::NeedsChoice)
+        } else if self.counts().interrupted > 0 {
+            Some(Doubt::Ended)
+        } else {
+            expired_unsent.then_some(Doubt::ExpiredUnsent { others: true })
         })
     }
 

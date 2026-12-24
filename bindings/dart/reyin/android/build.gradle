@@ -43,9 +43,15 @@ android {
     defaultConfig {
         minSdk = 21
     }
+
+    testOptions {
+        unitTests.all { useTestNG() }
+    }
 }
 
 dependencies {
     implementation("org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version")
     implementation("androidx.core:core-ktx:1.13.1")
+    // TestNG, not JUnit: JUnit's licence is copyleft, which this repository does not accept.
+    testImplementation("org.jetbrains.kotlin:kotlin-test-testng:$kotlin_version")
 }

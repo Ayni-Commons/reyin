@@ -33,8 +33,8 @@ use super::pack::PackHost;
 use super::preview::{Printers, map_core_error};
 use reyin::batch::BatchId;
 use reyin::batch::queue::{
-    GroupPause, GroupState, ItemId, ItemState, PrintScope, QueueGroup, QueueItem, QueueKind,
-    ReleaseOutcome,
+    GroupPause, GroupState, ItemId, ItemState, PartFate, PrintScope, QueueGroup, QueueItem,
+    QueueKind, ReleaseOutcome,
 };
 use reyin_editor_core::queue::size_text;
 use reyin_editor_core::screens::batch::run_step::needs_large_confirmation;
@@ -136,7 +136,7 @@ impl QueueHost {
     }
 
     /// Read the queue and the printers' names. The drawer builds the engine (it recovers the
-    /// journal's items, paused); the toolbar's count never does (`queue_len` of the pack host).
+    /// journal's items, paused), as does the toolbar's first count (`queue_len` of the pack host).
     async fn read(&self) -> Result<Option<Read>, ApiError> {
         if !self.engine.is_running() && self.engine.data_dir().is_none() {
             return Ok(None);
@@ -230,6 +230,7 @@ impl QueueHost {
                     .failure
                     .as_deref()
                     .map(|reason| display_text(reason, 200)),
+                kept_by_clear: kept_by_clear(it),
             })
             .collect();
         let groups = read
@@ -240,7 +241,12 @@ impl QueueHost {
                 GroupView {
                     printer,
                     name,
-                    state: group_view(&g.state, &number_in_queue),
+                    state: match holder_of(&g.printer, &read.items) {
+                        Some(item) => GroupStateView::HeldByItem {
+                            item_number: number_in_queue(&item.id),
+                        },
+                        None => group_view(&g.state, &number_in_queue),
+                    },
                     entries: g
                         .items
                         .iter()
@@ -265,6 +271,7 @@ impl QueueHost {
                                 failure: whole
                                     .and_then(|i| i.failure.as_deref())
                                     .map(|reason| display_text(reason, 200)),
+                                kept_by_clear: whole.is_some_and(kept_by_clear),
                             }
                         })
                         .collect(),
@@ -311,8 +318,7 @@ impl QueueHost {
         };
         packs.note_queue_len(read.items.len());
         let (items, groups) = self.views(&read, printers);
-        let mut totals = Self::totals_of(&items);
-        totals.pending_prints = groups.iter().map(GroupView::pending_prints).sum();
+        let totals = Self::totals_of(&items, &groups);
         let end = items.len().min(page.limit() as usize);
         Ok(QueueView {
             more: end < items.len(),
@@ -322,16 +328,11 @@ impl QueueHost {
         })
     }
 
-    fn totals_of(items: &[QueueItemView]) -> QueueTotals {
+    fn totals_of(items: &[QueueItemView], groups: &[GroupView]) -> QueueTotals {
         QueueTotals {
             items: u32::try_from(items.iter().filter(|i| !i.state.ended()).count())
                 .unwrap_or(u32::MAX),
-            pending_prints: items
-                .iter()
-                .flat_map(|i| i.shares.iter())
-                .filter(|s| !s.state.ended())
-                .map(|s| s.prints)
-                .sum(),
+            pending_prints: groups.iter().map(GroupView::pending_prints).sum(),
             movable: u32::try_from(items.iter().filter(|i| i.movable()).count())
                 .unwrap_or(u32::MAX),
             done: u32::try_from(
@@ -367,8 +368,8 @@ impl QueueHost {
             return Ok(QueueTotals::default());
         };
         packs.note_queue_len(read.items.len());
-        let (items, _) = self.views(&read, printers);
-        Ok(Self::totals_of(&items))
+        let (items, groups) = self.views(&read, printers);
+        Ok(Self::totals_of(&items, &groups))
     }
 
     /// Run `call` on the queue off the UI thread.
@@ -872,6 +873,33 @@ fn state_view(state: ItemState) -> ItemStateView {
     }
 }
 
+/// Whether Clear leaves the item in the list: its run or batch can still print it.
+fn kept_by_clear(item: &QueueItem) -> bool {
+    item.part.is_some_and(|part| part.fate != PartFate::Lost)
+}
+
+/// The item that keeps `printer` waiting although it cannot go on: only removing it helps, so it
+/// is shown before any other reason the printer is held. A run goes out on all its printers at
+/// once, so a printer whose next item also needs a held printer waits for the same item.
+fn holder_of<'a>(printer: &PrinterId, items: &'a [QueueItem]) -> Option<&'a QueueItem> {
+    let holds = |printer: &PrinterId| {
+        items.iter().find(|item| {
+            item.part.is_some_and(|part| part.holds_printer)
+                && item.shares.iter().any(|share| &share.printer == printer)
+        })
+    };
+    holds(printer).or_else(|| {
+        let next = items.iter().find(|item| {
+            let mut here = item.shares.iter().filter(|share| &share.printer == printer);
+            here.any(|share| !share_ended(share.state))
+        })?;
+        if next.state != ItemState::Pending {
+            return None;
+        }
+        next.shares.iter().find_map(|share| holds(&share.printer))
+    })
+}
+
 fn group_view(state: &GroupState, number_in_queue: &dyn Fn(&ItemId) -> u32) -> GroupStateView {
     match state {
         GroupState::Running => GroupStateView::Running,
@@ -923,11 +951,17 @@ impl Facts {
                 .shares
                 .iter()
                 .filter(|s| {
-                    in_scope(&s.printer)
-                        && (!share_ended(s.state)
-                            || (kind == ConfirmKind::PrintQueue
-                                && s.state == ItemState::Failed
-                                && it.kind == QueueKind::Picture))
+                    let sent_by_kind = match kind {
+                        // Print all retries a failed picture; it sends neither a run that
+                        // stopped (its own panel continues it) nor an item that cannot resume.
+                        ConfirmKind::PrintQueue => match s.state {
+                            ItemState::Failed => it.kind == QueueKind::Picture,
+                            ItemState::Paused | ItemState::NotResumable => false,
+                            state => !share_ended(state),
+                        },
+                        _ => !share_ended(s.state),
+                    };
+                    in_scope(&s.printer) && sent_by_kind
                 })
                 .collect();
             if shares.is_empty() {

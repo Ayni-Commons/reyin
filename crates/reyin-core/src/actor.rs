@@ -813,21 +813,35 @@ impl Actor {
     }
 
     async fn expire_parked(&mut self) {
-        let now = time::OffsetDateTime::now_utc();
+        let now = self.wall_now();
         let expired = self
             .paused
             .as_ref()
             .is_some_and(|p| p.expires.is_some_and(|e| e <= now));
-        if expired {
-            let Some(parked) = self.paused.take() else {
+        if !expired {
+            return;
+        }
+        let Some(parked) = self.paused.take() else {
+            return;
+        };
+        let mut row = parked.row.clone();
+        row.state = JobState::Held;
+        row.pause_reason = Some(PauseReason::Expired);
+        // The later parts of the same batch already waiting here are held with it, before
+        // the printer is free: printed now, they would come out after the labels this job
+        // never sent, a day later and with no one watching. Jobs of other batches and
+        // single jobs still print, so one abandoned print never blocks the printer.
+        let held = match self.shared.journal.expire_job(&row).await.log_err() {
+            Ok(held) => held,
+            Err(_) => {
+                // Nothing was written: keep the printer occupied and try again.
+                self.paused = Some(parked);
                 return;
-            };
-            let mut row = parked.row;
-            row.state = JobState::Held;
-            row.pause_reason = Some(PauseReason::Expired);
-            self.shared.journal.update_job(&row).await.log_err().ok();
+            }
+        };
+        for job in std::iter::once(row.id).chain(held) {
             self.bus.publish(Event::JobPaused {
-                job: row.id,
+                job,
                 reason: PauseReason::Expired,
             });
         }
@@ -1155,6 +1169,16 @@ impl Actor {
     pub(crate) fn producer_fault(&self) -> Option<crate::pipeline::ProducerFault> {
         let inner = self.inner.upgrade()?;
         *crate::error::lock(&inner.producer_fault)
+    }
+
+    /// The wall clock a pause expiry is checked against; a test can move it forward.
+    fn wall_now(&self) -> time::OffsetDateTime {
+        let now = time::OffsetDateTime::now_utc();
+        #[cfg(test)]
+        if let Some(inner) = self.inner.upgrade() {
+            return now + *crate::error::lock(&inner.clock_skew);
+        }
+        now
     }
 
     #[cfg(feature = "pdf")]

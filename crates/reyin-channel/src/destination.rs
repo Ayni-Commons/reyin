@@ -20,7 +20,7 @@
 //! TCP printer transport's connect step; a server or desktop host that decides other
 //! destinations needs its own review before reusing it.
 //!
-//! The two address helpers have separate contracts on purpose. A security review found that
+//! The two address helpers have separate contracts on purpose. Note that
 //! unmapping the IPv4-compatible form too would turn `::1` into `0.0.0.1`, and that judging a
 //! NAT64, 6to4 or Teredo address by the IPv4 address it carries would let a gateway address
 //! count as local; both must stay refused:

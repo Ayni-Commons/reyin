@@ -30,12 +30,12 @@ pub use crate::print::options::Adjust;
 /// What the Print screen says to a person whose printer is not listed, where there is nothing to
 /// set up by hand: the app's own words for what this build can drive and where the rest is.
 ///
-/// The phone build links the network transport crate but no code opens it (its only network path
-/// is the print server, `mobile_net`), so the phone cannot reach a printer by address either.
+/// The phone reaches a network printer by its address (`mobile_tcp`) as well as a print server
+/// (`mobile_net`); the browser page has no socket for either kind of address.
 #[cfg(not(feature = "desktop"))]
 fn not_listed_text(mobile: bool) -> &'static str {
     if mobile {
-        "Printer not listed? This app drives Bluetooth printers and, through a print server on your network, other printers. A network printer by its address needs the desktop app."
+        "Printer not listed? This app drives Bluetooth printers, network printers by their address and, through a print server on your network, other printers."
     } else {
         "Printer not listed? The web page drives USB printers (in Chrome or Edge) and, through a print server, the printers that server has. Bluetooth printers and network printers by their address need the desktop app."
     }
@@ -138,6 +138,11 @@ const CHANGED_RETRY_SENTENCE: &str = "Restore the original label, printer, copie
 
 pub(crate) fn render(editor: &Editor, printer_dpi: Option<u16>) -> Result<Rendered, String> {
     let size = &editor.document().media.size;
+    // Printing stays strict; a missing value is said in plain words, not the engine's.
+    let missing = crate::missing_values_sentence(editor);
+    if !missing.is_empty() {
+        return Err(missing);
+    }
     let resolved = crate::resolve_at(editor, printer_dpi)?;
     // Printing must not bypass the drawn-QR verification that preview skips.
     let png = crate::render_print_png(&resolved)?;
@@ -496,12 +501,15 @@ fn AreaCheckLine(mut editor: Signal<Editor>, area: AreaCheck, printing: bool) ->
     }
 }
 
-/// What the checks beside the label say: the QR module readouts and the
-/// printable-area check, read from the same resolved label that is printed.
+/// What the checks beside the label say: the QR module readouts, the printable-area
+/// check and the text that had to shrink a lot, read from the same resolved labels
+/// that are printed.
 #[derive(Clone, Debug, PartialEq)]
 struct LabelChecks {
     qr: Vec<realsize::ModuleReadout>,
     area: AreaCheck,
+    /// Elements whose text had to shrink a lot, with the smallest size in points.
+    small: Vec<(String, f32)>,
 }
 
 /// The queue job for a label as it is now: the picture that would be printed,
@@ -727,16 +735,24 @@ fn queue_add_error(error: &reyin_editor_core::screens::ApiError) -> String {
     }
 }
 
-/// The checks for a label, or `None` when it cannot even be resolved (the
-/// drawing error says why).
-fn label_checks(editor: &Editor, printer_dpi: Option<u16>) -> Option<LabelChecks> {
+/// The checks for the `copies` a press would print, or `None` when the label cannot
+/// even be resolved (the drawing error says why). Only a Counter makes one copy
+/// differ from another, so only then is more than the first resolved.
+fn label_checks(editor: &Editor, printer_dpi: Option<u16>, copies: u32) -> Option<LabelChecks> {
     let dpi = reyin_editor_core::effective_dpi(editor.document().media.dpi, printer_dpi);
-    crate::resolve_at(editor, printer_dpi)
-        .ok()
-        .map(|doc| LabelChecks {
-            qr: realsize::qr_readouts(&doc, dpi),
-            area: one::area_check(&doc),
-        })
+    let drawn = one::pictures_to_draw(editor.has_counter(), copies);
+    // A later number that cannot be resolved is reported when it is drawn; the
+    // first copy is still checked.
+    let labels = crate::resolve_copies_at(editor, printer_dpi, drawn)
+        .or_else(|_| crate::resolve_copies_at(editor, printer_dpi, 1))
+        .ok()?;
+    let doc = labels.first()?;
+    let text = crate::preview::text_check(&labels);
+    Some(LabelChecks {
+        qr: realsize::qr_readouts(doc, dpi),
+        area: one::area_check(doc, text.cut_off),
+        small: text.small,
+    })
 }
 
 /// When Print becomes able to act while the keyboard still rests on the
@@ -751,14 +767,41 @@ fn focus_print_if_waiting() {
 /// Put the keyboard on Print when it can act, else on the screen's heading, so
 /// Cmd/Ctrl+P then Enter prints with a remembered printer.
 pub(crate) fn focus_print_screen() {
-    let _ = document::eval(FOCUS_PRINT_SCREEN_JS);
+    run_fixed_script(FOCUS_PRINT_SCREEN_JS);
 }
 
-/// The script of [`focus_print_screen`]. After it focuses, an open printer chooser that the pinned
-/// bar covers (a phone, where the bar is about 190 px tall) is scrolled up, by just enough to
-/// clear the bar and never past the chooser's own top (MO-5L, L2). The scrolling parent is the
-/// nearest ancestor that scrolls, since the shell scrolls inside the page.
-const FOCUS_PRINT_SCREEN_JS: &str = include_str!("print_focus.js");
+/// Runs one of this screen's own scripts. It takes `&'static str` so that no text from a file, a
+/// printer or a person can ever be the script.
+fn run_fixed_script(script: &'static str) {
+    #[cfg(test)]
+    SCRIPTS_RUN.with(|run| run.borrow_mut().push(script));
+    let _ = document::eval(script);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The scripts a test made the screen run, in order.
+    static SCRIPTS_RUN: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The script of [`focus_print_screen`]: the focus, then the scroll of [`REVEAL_PRINTER_CHOOSER_JS`].
+const FOCUS_PRINT_SCREEN_JS: &str = concat!(
+    include_str!("print_focus.js"),
+    include_str!("print_reveal.js")
+);
+
+/// An open printer chooser that the pinned bar covers (a phone, where the bar is about 190 px
+/// tall) is scrolled up, by just enough to clear the bar and never past the chooser's own top.
+/// The scrolling parent is the nearest ancestor that scrolls, since the shell scrolls inside
+/// the page.
+const REVEAL_PRINTER_CHOOSER_JS: &str = include_str!("print_reveal.js");
+
+/// Scrolls the chooser into view after the person opened it with the printer button: the screen's
+/// own entry script runs only when the screen is entered, so without this the list opens under
+/// the pinned bar and the tap looks dead.
+fn reveal_printer_chooser() {
+    run_fixed_script(REVEAL_PRINTER_CHOOSER_JS);
+}
 
 pub(crate) fn focus_id(id: &'static str) {
     // Deferred, so a panel opened by the same press is mounted first.
@@ -842,6 +885,123 @@ fn use_fresh_for_new_label(state: NewLabelState) {
     });
 }
 
+/// A finished result is cleared when the screen is left: the person has seen it. A failure is
+/// kept, so is the result of a send that was still going out when they left (the screen is
+/// only hidden, the send goes on): coming back must show how it ended and how many copies
+/// went out, and nothing is sent again to find out.
+fn use_wipe_seen_result_when_left(
+    active: ReadSignal<bool>,
+    mut status: Signal<PrintStatus>,
+    mut copies_note: Signal<String>,
+    mut partial_print: Signal<Option<PartialPrint>>,
+) {
+    let mut left_while_sending = use_signal(|| false);
+    use_effect(move || {
+        let current = status();
+        if active() {
+            left_while_sending.set(false);
+            return;
+        }
+        if current.is_busy() {
+            left_while_sending.set(true);
+        }
+        if current.wiped_while_away(*left_while_sending.peek()) {
+            status.set(PrintStatus::idle());
+            copies_note.set(String::new());
+            partial_print.set(None);
+        }
+    });
+}
+
+/// A failure that choosing another printer cleared, kept with the printer it was for: choosing
+/// that printer again brings it back, with its record of the copies already sent. Otherwise a
+/// wrong tap on another printer, and back, would leave a screen that sends all the copies again.
+struct ClearedFailure {
+    printer: String,
+    status: PrintStatus,
+    note: String,
+    partial: Option<PartialPrint>,
+}
+
+/// A failed result belongs to the job that failed, and its warning ("if a label is there, do not
+/// send again") is for the person who has not yet decided what to do. It is cleared when that
+/// person, on this screen, chooses another printer (and comes back if they choose that printer
+/// again before anything newer happens), or when the queue finishes a run that began while this
+/// failure was on this screen. It is never cleared by leaving the screen (see
+/// [`use_wipe_seen_result_when_left`]), nor by a run that began elsewhere: they may not have read
+/// it. A send of this screen itself is not a queue run: its own result replaces the old one.
+fn use_clear_old_failure(
+    active: ReadSignal<bool>,
+    choice: ReadSignal<String>,
+    queue_running: ReadSignal<bool>,
+    mut status: Signal<PrintStatus>,
+    mut copies_note: Signal<String>,
+    mut partial_print: Signal<Option<PartialPrint>>,
+) {
+    let mut cleared = use_signal(|| None::<ClearedFailure>);
+    // Anything newer than the stored failure (a send, another result) or another label makes it
+    // stale: it comes back only to a screen that is still empty and still on the same label.
+    use_effect(move || {
+        if !matches!(status(), PrintStatus::Idle) {
+            cleared.set(None);
+        }
+    });
+    use_effect(move || {
+        let _ = crate::file_bar::LABEL_EPOCH();
+        cleared.set(None);
+    });
+    let mut forget = move || {
+        status.set(PrintStatus::idle());
+        copies_note.set(String::new());
+        partial_print.set(None);
+    };
+    let mut chosen = use_signal(move || choice.peek().clone());
+    use_effect(move || {
+        let now = choice();
+        let before = std::mem::replace(&mut *chosen.write(), now.clone());
+        if before == now || !*active.peek() {
+            return;
+        }
+        if matches!(*status.peek(), PrintStatus::Failed { .. }) {
+            cleared.set(Some(ClearedFailure {
+                printer: before,
+                status: status.peek().clone(),
+                note: copies_note.peek().clone(),
+                partial: partial_print.write().take(),
+            }));
+            forget();
+        } else if matches!(*status.peek(), PrintStatus::Idle)
+            && partial_print.peek().is_none()
+            && cleared.peek().as_ref().is_some_and(|c| c.printer == now)
+            && let Some(back) = cleared.write().take()
+        {
+            status.set(back.status);
+            copies_note.set(back.note);
+            partial_print.set(back.partial);
+        }
+    });
+    let mut was_running = use_signal(move || *queue_running.peek());
+    // The failure that was in view on this screen when a queue run began.
+    let mut began_with = use_signal(|| None::<PrintStatus>);
+    use_effect(move || {
+        let running = queue_running();
+        if running == *was_running.peek() {
+            return;
+        }
+        was_running.set(running);
+        let in_view = Some(status.peek().clone())
+            .filter(|shown| matches!(shown, PrintStatus::Failed { .. }) && *active.peek());
+        if running {
+            began_with.set(in_view);
+        } else if let Some(old) = began_with.write().take() {
+            // Only that same failure goes: a newer one of this screen's own send stays.
+            if in_view == Some(old) {
+                forget();
+            }
+        }
+    });
+}
+
 #[component]
 pub fn PrintTab(
     editor: Signal<Editor>,
@@ -905,6 +1065,31 @@ pub fn PrintTab(
     let queue_busy = queue_busy_now();
     let queue_summary = queue_summary_now();
     let mut queue_note = use_signal(String::new);
+    // Each new sentence is scrolled to: it can appear below the fold of a stacked screen.
+    let mut note_element = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    use_effect(move || {
+        if queue_note.read().is_empty() {
+            return;
+        }
+        if let Some(note) = note_element.peek().clone() {
+            spawn(async move {
+                let _ = note
+                    .scroll_to_with_options(ScrollToOptions {
+                        behavior: ScrollBehavior::Instant,
+                        vertical: ScrollLogicalPosition::Center,
+                        horizontal: ScrollLogicalPosition::Nearest,
+                    })
+                    .await;
+            });
+        }
+    });
+    // Opening the queue ends the "Added to the queue" note: what it says stops being true
+    // once the person prints or removes the items there.
+    use_effect(move || {
+        if crate::print::queue_drawer::QUEUE_OPEN() && !queue_note.peek().is_empty() {
+            queue_note.set(String::new());
+        }
+    });
     use_fresh_for_new_label(NewLabelState {
         copies,
         copies_text,
@@ -947,18 +1132,16 @@ pub fn PrintTab(
         active_flag.set(now);
     });
     use_hook(focus_print_screen);
-    // A finished result is cleared when the screen is left, and also when it
-    // arrives after the screen was left. A failure is kept: coming back must
-    // show that the job stopped and how many copies went out.
-    use_effect(move || {
-        let current = status();
-        let failed = matches!(current, PrintStatus::Failed { .. });
-        if !active() && current.is_terminal() && !failed {
-            status.set(PrintStatus::idle());
-            copies_note.set(String::new());
-            partial_print.set(None);
-        }
-    });
+    use_wipe_seen_result_when_left(active, status, copies_note, partial_print);
+    let queue_running = use_memo(queue_busy_now);
+    use_clear_old_failure(
+        active,
+        choice.into(),
+        queue_running.into(),
+        status,
+        copies_note,
+        partial_print,
+    );
 
     // Drawn only while this screen is showing, and only when the label changes.
     let label_memo = use_memo(move || {
@@ -972,11 +1155,12 @@ pub fn PrintTab(
         if !active() {
             return None;
         }
-        label_checks(&editor.read(), printer_dpi())
+        label_checks(&editor.read(), printer_dpi(), copies())
     });
     let checks = checks_memo().unwrap_or(LabelChecks {
         qr: Vec::new(),
         area: AreaCheck::Inside,
+        small: Vec::new(),
     });
     // The Counter's numbers for the copies box: worked out again only when the label
     // (its fingerprint), the printer's resolution or the copies change, not on every render.
@@ -1022,7 +1206,7 @@ pub fn PrintTab(
         // state word: `seen` is false, so the chooser opens for a new profile.
         chosen: ready || (cfg!(feature = "desktop") && !chosen_now.is_empty()),
         simulator: chosen_now == SIM,
-        server: ready && crate::print::send::is_server(&chosen_now),
+        cannot_ask: ready && crate::print::send::cannot_be_asked(&chosen_now),
         scanning: scanning(),
         // Compared by the printer's own name, never by how it was found (the
         // Bluetooth switch, the address), so a remembered printer is recognised.
@@ -1166,7 +1350,12 @@ pub fn PrintTab(
         // The same rule as the Print button, checked again here so no path
         // (a retry, a key press) can send past a failing check or a search.
         if kind == JobKind::Label {
-            let checks = label_checks(&editor.read(), printer_dpi());
+            // A retry prints only what is left, so only those numbers are checked.
+            let sent = match partial_print.peek().as_ref() {
+                Some(failed) if retry => failed.sent,
+                _ => 0,
+            };
+            let checks = label_checks(&editor.read(), printer_dpi(), copies().saturating_sub(sent));
             let blocked = one::print_block(&PrintInputs {
                 printer_chosen: choice_ready(&target),
                 // A label that cannot be drawn is reported as its own result below.
@@ -1405,8 +1594,10 @@ pub fn PrintTab(
     // copies and these settings. Nothing is sent.
     let mut add_to_queue = move || {
         crate::ui::toast::dismiss_actions();
+        // Emptied first, so a repeated sentence can be announced again once a render falls between.
+        queue_note.set(String::new());
         let target = choice.read().clone();
-        let checks = label_checks(&editor.read(), printer_dpi());
+        let checks = label_checks(&editor.read(), printer_dpi(), copies());
         let rendered = render(&editor.read(), printer_dpi());
         let blocked = one::print_block(&PrintInputs {
             printer_chosen: choice_ready(&target),
@@ -1571,6 +1762,12 @@ pub fn PrintTab(
                     if label.is_ok() {
                         AreaCheckLine { editor, area: checks.area.clone(), printing }
                     }
+                    if let Some(text) = one::small_text_notice(&checks.small) {
+                        li { class: "warn",
+                            span { class: "check-mark", "aria-hidden": "true", "!" }
+                            span { "{text}" }
+                        }
+                    }
                     if let Some(text) = &width_warning {
                         li { class: "warn",
                             span { class: "check-mark", "aria-hidden": "true", "!" }
@@ -1608,6 +1805,7 @@ pub fn PrintTab(
                             picker_open.set(open);
                             if open {
                                 settings_open.set(false);
+                                reveal_printer_chooser();
                             }
                         },
                         span { id: "print-printer-value", class: "printer-select-value",
@@ -1909,6 +2107,14 @@ pub fn PrintTab(
                 if !keep_note.read().is_empty() {
                     p { class: "hint print-keep-note", role: "status", "{keep_note}" }
                 }
+                // Here and not in the pinned bar, which it would make tall on a phone.
+                // Always mounted, so each sentence that appears is announced.
+                p {
+                    class: if queue_note.read().is_empty() { "sr-only" } else { "hint print-queue-note" },
+                    role: "status",
+                    onmounted: move |e| note_element.set(Some(e.data())),
+                    "{queue_note}"
+                }
                 if printing && copies_running() {
                     button {
                         id: "print-stop-copies",
@@ -1941,9 +2147,6 @@ pub fn PrintTab(
                     "View queue ({queue_summary})"
                 }
                 BatchLink { on_batch }
-                if !queue_note.read().is_empty() {
-                    p { class: "hint print-queue-note", role: "status", "{queue_note}" }
-                }
                 if !storage_problem.is_empty() {
                     p { class: "notice warn print-queue-note", role: "alert", "{storage_problem}" }
                 }
@@ -2232,7 +2435,17 @@ pub(crate) fn PrinterSetupView(on_close: EventHandler<()>) -> Element {
     let pressed = SETUP_ENTRY();
     let seeded = pressed
         .clone()
-        .or_else(|| crate::printer_picker::entry_from_choice(&app_choice.read()));
+        .or_else(|| crate::printer_picker::entry_from_choice(&app_choice.read()))
+        .map(|mut row| {
+            // The name the person gave it, as the Print screen shows it.
+            if let Some(saved) = crate::printer_picker::saved_rows()
+                .into_iter()
+                .find(|saved| saved.device == row.device)
+            {
+                row.name = saved.name;
+            }
+            row
+        });
     let initial_entries: Vec<PrinterEntry> = seeded.iter().cloned().collect();
     use_effect(move || {
         let _ = document::eval(
@@ -2329,25 +2542,34 @@ mod tests {
         let mut dom = VirtualDom::new(app);
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);
-        assert!(html.contains("Bluetooth printers and"), "{html}");
+        assert!(html.contains("Bluetooth printers,"), "{html}");
         assert!(
             !html.contains("<button"),
             "no link to a repeat screen: {html}"
         );
     }
 
-    /// The phone sentence names what the phone drives (Bluetooth, a print server), never USB.
+    /// The phone sentence names what the phone drives (Bluetooth, a network printer by its
+    /// address, a print server), never USB, and no longer sends a person to the desktop app for
+    /// a network printer.
     #[cfg(not(feature = "desktop"))]
     #[test]
     fn the_phone_and_the_web_sentences_name_what_each_build_drives() {
         let phone = not_listed_text(true);
-        assert!(phone.contains("Bluetooth printers and") && phone.contains("print server"));
-        assert!(!phone.contains("USB") && phone.contains("needs the desktop app"));
+        assert!(phone.contains("Bluetooth printers,") && phone.contains("print server"));
+        assert!(
+            phone.contains("network printers by their address"),
+            "{phone}"
+        );
+        assert!(
+            !phone.contains("USB") && !phone.contains("desktop app"),
+            "{phone}"
+        );
         let web = not_listed_text(false);
         assert!(web.contains("USB") && web.contains("need the desktop app"));
     }
 
-    /// MO5-L2 and RL4C-N4: after the screen takes focus, the Printer section (the open chooser,
+    /// After the screen takes focus, the Printer section (the open chooser,
     /// when there is one) and the Copies row are scrolled clear of the pinned bar (a phone) or
     /// of the foot of the scrolling column (a tablet), by just enough and never past the
     /// section's own top.
@@ -2375,6 +2597,44 @@ mod tests {
             js.find("focus()").expect("focus") < js.find("scrollBy").expect("scroll"),
             "after the focus"
         );
+    }
+
+    /// A tap on "Choose a printer" opens the list under the pinned bar of a phone unless it is
+    /// scrolled into view: replayed under node, the scroll alone (no focus move) and the button
+    /// that runs it.
+    #[test]
+    fn a_tap_on_the_printer_button_scrolls_the_open_list_clear_of_the_pinned_bar() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let out = std::process::Command::new("node")
+            .arg(dir.join("print_reveal_check.js"))
+            .arg(dir.join("print_reveal.js"))
+            .output()
+            .expect("node is required to replay the scroll");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // What the button calls runs that very script, whose effect the replay above shows.
+        fn press() -> Element {
+            use_hook(reveal_printer_chooser);
+            rsx! {}
+        }
+        SCRIPTS_RUN.with(|run| run.borrow_mut().clear());
+        VirtualDom::new(press).rebuild_in_place();
+        SCRIPTS_RUN.with(|run| {
+            let run = run.borrow();
+            assert_eq!(run.as_slice(), [include_str!("print_reveal.js")]);
+            assert!(run[0].contains("scrollBy"), "it scrolls");
+        });
+        let source = include_str!("print_tab.rs");
+        let handler = &source[source
+            .find("\"aria-controls\": \"print-printer-panel\"")
+            .expect("the printer button")..];
+        let handler = &handler[..handler
+            .find("span { id: \"print-printer-value\"")
+            .expect("its label")];
+        assert!(handler.contains("reveal_printer_chooser();"), "{handler}");
     }
 
     /// The rows of the printed raster that hold ink.
@@ -2503,6 +2763,57 @@ mod tests {
             reyin_model::label::LabelDocument::from_json_slice(json.as_bytes())
                 .expect("label parses"),
         )
+    }
+
+    /// A 50 x 30 mm label with one text box that starts at `x` and ends on the
+    /// label's right edge.
+    fn edge_text_editor(x: i32, body: &str, extra: &str, counter_start: i64) -> Editor {
+        let w = 50_000 - x;
+        let json = format!(
+            r#"{{"schemaVersion":1,"id":"01J8PK2R0V0A1B2C3D4E5FGH6J","name":"t",
+            "media":{{"size":{{"width":50000,"length":30000}},"kind":"die-cut","dpi":"use-printer"}},
+            "variables":[{{"key":"lot","label":"Lot","kind":{{"type":"counter","start":{counter_start},"step":1,"pad":0}}}}],
+            "elements":[{{"type":"text","id":"line","frame":{{"x":{x},"y":3000,"w":{w},"h":8000}},
+                "text":"{body}","sizePt":10.0{extra}}}],
+            "meta":{{"created":"2026-01-01T00:00:00Z","modified":"2026-01-01T00:00:00Z"}}}}"#
+        );
+        reyin_editor_core::Editor::new(
+            reyin_model::label::LabelDocument::from_json_slice(json.as_bytes())
+                .expect("label parses"),
+        )
+    }
+
+    #[test]
+    fn a_later_copy_whose_number_outgrows_the_label_is_caught() {
+        // "Lot 999" ends inside the label; "Lot 1000" passes its right edge.
+        let ed = edge_text_editor(36_500, "Lot {{lot}}", "", 998);
+        let area = |copies| label_checks(&ed, Some(203), copies).expect("resolves").area;
+        // The box reaches the label edge, past the safe margin: that still prints.
+        assert!(area(1).ok());
+        assert!(area(2).ok());
+        assert_eq!(area(3), AreaCheck::Outside(vec!["line".to_string()]));
+        // The last of the most copies one press sends is checked too.
+        let ed = edge_text_editor(36_500, "Lot {{lot}}", "", 902);
+        let area = |copies| label_checks(&ed, Some(203), copies).expect("resolves").area;
+        assert!(area(one::MAX_COPIES - 1).ok());
+        assert!(!area(one::MAX_COPIES).ok());
+    }
+
+    #[test]
+    fn text_that_shrinks_below_six_points_is_noted_and_still_prints() {
+        let shrink = r#","fit":"shrink""#;
+        let ed = edge_text_editor(28_000, "Refrigerated after opening", shrink, 1);
+        let checks = label_checks(&ed, Some(203), 1).expect("resolves");
+        assert!(checks.area.ok(), "{:?}", checks.area);
+        assert!(
+            matches!(&checks.small[..], [(id, pt)] if id == "line" && *pt < 6.0),
+            "{:?}",
+            checks.small
+        );
+        // Shrunk, but still readable: nothing to say.
+        let ed = edge_text_editor(28_000, "Refrigerated", shrink, 1);
+        let checks = label_checks(&ed, Some(203), 1).expect("resolves");
+        assert_eq!(checks.small, Vec::new());
     }
 
     /// The PNGs of `copies` printed copies, drawn as the run draws them.
@@ -3199,7 +3510,7 @@ mod tests {
                 // The test label's text lines start 1 mm from the edge, past the 3 mm guard.
                 Editor::new(crate::test_label_document(50_000, 30_000))
             });
-            let area = one::area_check(editor.read().document());
+            let area = one::area_check(editor.read().document(), Vec::new());
             rsx! { AreaCheckLine { editor, area, printing: false } }
         }
         install_test_converter();
@@ -3573,6 +3884,314 @@ mod tests {
         let rendered = test_label(&editor, Some(203)).expect("draws");
         assert_eq!(rendered.width_um, 62_000);
         assert_eq!(rendered.length_um, 30_000, "the disclosed test length");
+    }
+
+    /// Leaving the Print screen (Back or a tap on Design) while a send is going out keeps its
+    /// result for the return; a result the person had already seen is cleared on leaving, and a
+    /// failure stays either way. Coming back clears the memory of the leave.
+    #[test]
+    fn a_result_that_arrives_while_the_person_is_away_is_kept_and_a_seen_one_is_cleared() {
+        use crate::print::status::{SendOrigin, SendOutcome, SendResult};
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        type Out = Rc<RefCell<Option<(Signal<bool>, Signal<PrintStatus>)>>>;
+        fn app() -> Element {
+            let out = use_context::<Out>();
+            let active = use_signal(|| true);
+            let status = use_signal(PrintStatus::idle);
+            *out.borrow_mut() = Some((active, status));
+            use_wipe_seen_result_when_left(
+                active.into(),
+                status,
+                use_signal(String::new),
+                use_signal(|| None),
+            );
+            rsx! {}
+        }
+        // Built once: a sent result carries the time it was made.
+        let sent = {
+            let result = PrintStatus::from_send(
+                SendResult {
+                    origin: SendOrigin::Printer,
+                    outcome: SendOutcome::Sent {
+                        detail: "Sent.".into(),
+                    },
+                },
+                false,
+            );
+            move || result.clone()
+        };
+        let sending = PrintStatus::Sending {
+            test: false,
+            origin: SendOrigin::Printer,
+        };
+        let out: Out = Default::default();
+        let mut dom = VirtualDom::new(app).with_root_context(out.clone());
+        dom.rebuild_in_place();
+        dom.process_events();
+        let (mut active, mut status) = out.borrow().expect("signals");
+        let mut set = move |dom: &mut VirtualDom, on: Option<bool>, now: Option<PrintStatus>| {
+            dom.in_runtime(|| {
+                if let Some(on) = on {
+                    active.set(on);
+                }
+                if let Some(now) = now {
+                    status.set(now);
+                }
+            });
+            dom.process_events();
+        };
+        let shown = move |dom: &VirtualDom| dom.in_runtime(|| status.read().clone());
+
+        // Leave while the send goes out: its result is still there on the way back.
+        set(&mut dom, None, Some(sending));
+        set(&mut dom, Some(false), None);
+        set(&mut dom, None, Some(sent()));
+        assert_eq!(shown(&dom), sent(), "kept while away");
+        set(&mut dom, Some(true), None);
+        assert_eq!(shown(&dom), sent(), "shown on the return");
+
+        // The result was seen: leaving clears it, and the leave does not carry over.
+        set(&mut dom, Some(false), None);
+        assert_eq!(shown(&dom), PrintStatus::idle(), "a seen result is cleared");
+        set(&mut dom, Some(true), None);
+        set(&mut dom, None, Some(sent()));
+        set(&mut dom, Some(false), None);
+        assert_eq!(
+            shown(&dom),
+            PrintStatus::idle(),
+            "no memory of the first leave"
+        );
+
+        // A failure stays when the person was away.
+        let failed = PrintStatus::failed("cover open", false, SendOrigin::Printer);
+        set(&mut dom, Some(true), Some(failed.clone()));
+        set(&mut dom, Some(false), None);
+        assert_eq!(shown(&dom), failed);
+    }
+
+    /// The signals `use_clear_old_failure` reads and writes, mounted alone in a page of their own.
+    #[derive(Clone, Copy)]
+    struct OldFailureKnobs {
+        active: Signal<bool>,
+        choice: Signal<String>,
+        running: Signal<bool>,
+        status: Signal<PrintStatus>,
+        note: Signal<String>,
+        partial: Signal<Option<PartialPrint>>,
+    }
+
+    type OldFailureOut = std::rc::Rc<std::cell::RefCell<Option<OldFailureKnobs>>>;
+
+    fn old_failure_page() -> (VirtualDom, OldFailureKnobs) {
+        fn app() -> Element {
+            let out = use_context::<OldFailureOut>();
+            let knobs = OldFailureKnobs {
+                active: use_signal(|| true),
+                choice: use_signal(|| "printer-a".to_string()),
+                running: use_signal(|| false),
+                status: use_signal(PrintStatus::idle),
+                note: use_signal(String::new),
+                partial: use_signal(|| None),
+            };
+            *out.borrow_mut() = Some(knobs);
+            use_clear_old_failure(
+                knobs.active.into(),
+                knobs.choice.into(),
+                knobs.running.into(),
+                knobs.status,
+                knobs.note,
+                knobs.partial,
+            );
+            rsx! {}
+        }
+        let out: OldFailureOut = Default::default();
+        let mut dom = VirtualDom::new(app).with_root_context(out.clone());
+        dom.rebuild_in_place();
+        dom.process_events();
+        let knobs = out.borrow().expect("signals");
+        (dom, knobs)
+    }
+
+    /// An old failure goes when the person on this screen chooses another printer, or when the
+    /// queue finishes a run that began with the failure in view. It stays when they were away,
+    /// when the run began elsewhere, and when the failure is the screen's own newer one.
+    #[test]
+    fn an_old_failure_is_cleared_by_a_new_printer_or_a_queue_run_but_never_unseen() {
+        use crate::print::status::SendOrigin;
+        let (mut dom, mut k) = old_failure_page();
+        let failed = || PrintStatus::failed("cover open", false, SendOrigin::Printer);
+        let mut act = move |dom: &mut VirtualDom, change: &dyn Fn(&mut OldFailureKnobs)| {
+            dom.in_runtime(|| change(&mut k));
+            dom.process_events();
+        };
+        let shown = move |dom: &VirtualDom| dom.in_runtime(|| k.status.read().clone());
+
+        // Another printer, chosen here: the old failure and its note go.
+        act(&mut dom, &|k| {
+            k.status.set(failed());
+            k.note.set("2 of 5 copies were sent.".into());
+        });
+        act(&mut dom, &|k| k.choice.set("printer-b".into()));
+        assert_eq!(shown(&dom), PrintStatus::idle());
+        assert_eq!(dom.in_runtime(|| k.note.read().clone()), "");
+
+        // Chosen while away: not read yet, so it stays, and it stays on the return.
+        act(&mut dom, &|k| k.status.set(failed()));
+        act(&mut dom, &|k| k.active.set(false));
+        act(&mut dom, &|k| k.choice.set("printer-a".into()));
+        act(&mut dom, &|k| k.active.set(true));
+        assert_eq!(shown(&dom), failed(), "a change while away leaves it");
+
+        // A queue run that began with the failure in view clears it when the run ends.
+        act(&mut dom, &|k| k.running.set(true));
+        assert_eq!(shown(&dom), failed(), "still there while the queue runs");
+        act(&mut dom, &|k| k.running.set(false));
+        assert_eq!(shown(&dom), PrintStatus::idle());
+
+        // A run that began while the person was elsewhere does not clear it.
+        act(&mut dom, &|k| k.status.set(failed()));
+        act(&mut dom, &|k| k.active.set(false));
+        act(&mut dom, &|k| k.running.set(true));
+        act(&mut dom, &|k| k.active.set(true));
+        act(&mut dom, &|k| k.running.set(false));
+        assert_eq!(shown(&dom), failed(), "a run they did not see start");
+
+        // The screen's own send is not a queue run: the busy flag follows it, and its new failure
+        // is the one to keep.
+        let sending = PrintStatus::Sending {
+            test: false,
+            origin: SendOrigin::Printer,
+        };
+        act(&mut dom, &|k| k.status.set(sending.clone()));
+        act(&mut dom, &|k| k.running.set(true));
+        let newer = PrintStatus::failed("paper out", false, SendOrigin::Printer);
+        act(&mut dom, &|k| k.status.set(newer.clone()));
+        act(&mut dom, &|k| k.running.set(false));
+        assert_eq!(shown(&dom), newer, "the newer failure stays");
+
+        // Even if the busy flag came before the send (the other order): a different failure than
+        // the one in view when the run began is not the one to clear.
+        act(&mut dom, &|k| k.running.set(true));
+        let latest = PrintStatus::failed("jam", false, SendOrigin::Printer);
+        act(&mut dom, &|k| k.status.set(latest.clone()));
+        act(&mut dom, &|k| k.running.set(false));
+        assert_eq!(shown(&dom), latest, "a failure that arrived during the run");
+
+        // A result that is not a failure is left to the rules it already has.
+        let sent = PrintStatus::Sent {
+            test: false,
+            origin: SendOrigin::Printer,
+            detail: "Sent.".into(),
+            at: "now".into(),
+        };
+        act(&mut dom, &|k| k.status.set(sent.clone()));
+        act(&mut dom, &|k| k.choice.set("printer-c".into()));
+        assert_eq!(shown(&dom), sent);
+    }
+
+    /// What a test does to the page's values in one step.
+    type Change<'a> = &'a dyn Fn(&mut OldFailureKnobs);
+
+    /// 2 of 5 copies went out on printer A and the job failed. A tap on printer B clears the
+    /// screen, but a tap back on A brings the failure, its note and the copies already sent back,
+    /// so the retry sends the remaining 3 and not all 5 again. Anything newer than the failure
+    /// (a send, another label) makes the stored one stale.
+    #[test]
+    fn choosing_the_failed_printer_again_brings_back_the_failure_and_its_retry() {
+        use crate::print::status::SendOrigin;
+        let (mut dom, mut k) = old_failure_page();
+        let failed = || PrintStatus::failed("cover open", false, SendOrigin::Printer);
+        let note = "2 of 5 copies were sent.";
+        let label = Rendered {
+            png: vec![1, 2, 3],
+            width_um: 50_000,
+            length_um: 30_000,
+        };
+        let adjust = Adjust::default();
+        let mut act = move |dom: &mut VirtualDom, change: &dyn Fn(&mut OldFailureKnobs)| {
+            dom.in_runtime(|| change(&mut k));
+            dom.process_events();
+        };
+        let fail_on_a = |dom: &mut VirtualDom, act: &mut dyn FnMut(&mut VirtualDom, Change<'_>)| {
+            act(dom, &|k| k.choice.set("printer-a".into()));
+            act(dom, &|k| {
+                k.status.set(failed());
+                k.note.set(note.into());
+                k.partial.set(Some(PartialPrint {
+                    request: CopyRequest::new("printer-a", 5, adjust, &label),
+                    sent: 2,
+                }));
+            });
+        };
+        let sent_of = move |dom: &VirtualDom| {
+            dom.in_runtime(|| k.partial.read().as_ref().map(|partial| partial.sent))
+        };
+
+        fail_on_a(&mut dom, &mut act);
+        act(&mut dom, &|k| k.choice.set("printer-b".into()));
+        assert_eq!(
+            dom.in_runtime(|| k.status.read().clone()),
+            PrintStatus::idle()
+        );
+        assert_eq!(sent_of(&dom), None, "cleared on printer B");
+        act(&mut dom, &|k| k.choice.set("printer-a".into()));
+        assert_eq!(dom.in_runtime(|| k.status.read().clone()), failed());
+        assert_eq!(dom.in_runtime(|| k.note.read().clone()), note);
+        assert_eq!(sent_of(&dom), Some(2), "the retry sends only the rest");
+
+        // A different printer than the one that failed brings nothing back.
+        act(&mut dom, &|k| k.choice.set("printer-b".into()));
+        act(&mut dom, &|k| k.choice.set("printer-c".into()));
+        assert_eq!(
+            dom.in_runtime(|| k.status.read().clone()),
+            PrintStatus::idle()
+        );
+
+        // A newer result in between: the old failure is stale and stays away.
+        act(&mut dom, &|k| k.choice.set("printer-a".into()));
+        act(&mut dom, &|k| k.choice.set("printer-b".into()));
+        act(&mut dom, &|k| {
+            k.status.set(PrintStatus::Sending {
+                test: false,
+                origin: SendOrigin::Printer,
+            })
+        });
+        act(&mut dom, &|k| k.status.set(PrintStatus::idle()));
+        act(&mut dom, &|k| k.choice.set("printer-a".into()));
+        assert_eq!(
+            dom.in_runtime(|| k.status.read().clone()),
+            PrintStatus::idle()
+        );
+
+        // A different label: the stored failure is for the old one.
+        fail_on_a(&mut dom, &mut act);
+        act(&mut dom, &|k| k.choice.set("printer-b".into()));
+        dom.in_runtime(|| *crate::file_bar::LABEL_EPOCH.write() += 1);
+        dom.process_events();
+        act(&mut dom, &|k| k.choice.set("printer-a".into()));
+        assert_eq!(
+            dom.in_runtime(|| k.status.read().clone()),
+            PrintStatus::idle()
+        );
+    }
+
+    /// The rule above is tested on its own; the screen's signals cannot be reached from outside,
+    /// so this checks that the screen uses it, with its own status, note and record of copies.
+    #[test]
+    fn the_print_screen_uses_the_old_failure_rule() {
+        let source = include_str!("print_tab.rs");
+        let screen = &source[source.find("pub fn PrintTab(").expect("the screen")..];
+        let screen = &screen[..screen
+            .find("#[cfg(test)]\nmod tests")
+            .expect("the tests after it")];
+        assert!(
+            screen.contains("use_clear_old_failure(\n        active,\n        choice.into(),")
+                && screen.contains(
+                    "        status,\n        copies_note,\n        partial_print,\n    );"
+                ),
+            "the call"
+        );
     }
 
     /// A different label starts the Print screen fresh (copies, notes, zoom), but never under

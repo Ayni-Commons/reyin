@@ -414,6 +414,75 @@ async fn restart_pauses_then_resumes() {
     assert_eq!(done.state, JobState::Completed);
 }
 
+/// After a restart nothing prints until a person acts. A job left pending behind a
+/// paused one does not start when the paused job expires to `held` at the next start
+/// (paused for longer than the expiry while the app was closed, paper reloaded): it is
+/// held with `host-restarted` and prints only once released.
+#[tokio::test(start_paused = true)]
+async fn restart_holds_pending_jobs_until_released() {
+    let provider = SimProvider::new();
+    let device = SimDevice::new(Emulator::Zpl, "zebra-zd421-203", "SN2B")
+        .with_faults(vec![Fault::PaperOutAfterLabels(1)]);
+    provider.add(device.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().to_path_buf();
+    let build = |provider: SimProvider| {
+        Manager::builder()
+            .data_dir(&data_dir)
+            .driver(Arc::new(ZplDriver))
+            .transport(Arc::new(provider))
+            .poll_intervals(Duration::from_secs(3600), Duration::from_secs(3600))
+            .build()
+    };
+    let manager = build(provider.clone()).await.unwrap();
+    let info = discover_one(&manager).await;
+    let printer = manager.printer(&info.id).await.unwrap();
+    let paused = submit_png(&printer).await;
+    wait_until(&paused, JobState::Paused).await;
+    let queued = submit_png(&printer).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(queued.info().await.unwrap().state, JobState::Pending);
+    manager.shutdown().await.unwrap();
+
+    // While the app is closed: the pause runs past its expiry and the paper is reloaded.
+    rusqlite::Connection::open(data_dir.join("journal.sqlite"))
+        .unwrap()
+        .execute(
+            "UPDATE jobs SET expires_at = ?1 WHERE id = ?2",
+            rusqlite::params![
+                (time::OffsetDateTime::now_utc() - time::Duration::hours(25)).unix_timestamp(),
+                paused.id().0.to_string()
+            ],
+        )
+        .unwrap();
+    device.reload_media();
+    let printed = device.printed().len();
+
+    let manager = build(provider).await.unwrap();
+    // The app looks for printers at start, as the desktop app does.
+    discover_one(&manager).await;
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    assert_eq!(device.printed().len(), printed, "nothing printed");
+    let expired = manager
+        .job(&paused.id())
+        .await
+        .unwrap()
+        .info()
+        .await
+        .unwrap();
+    assert_eq!(expired.state, JobState::Held);
+    assert_eq!(expired.pause_reason, Some(PauseReason::Expired));
+    let queued = manager.job(&queued.id()).await.unwrap();
+    let info = queued.info().await.unwrap();
+    assert_eq!(info.state, JobState::Held, "nothing starts by itself");
+    assert_eq!(info.pause_reason, Some(PauseReason::HostRestarted));
+
+    // The person's release is the act that prints it.
+    queued.release().await.unwrap();
+    assert_eq!(queued.wait().await.unwrap().state, JobState::Completed);
+    assert_eq!(device.printed().len(), printed + 1);
+}
+
 /// Secrets are never written to the spool; a restart holds the job.
 #[tokio::test(start_paused = true)]
 async fn secrets_stay_in_memory_and_hold_on_restart() {

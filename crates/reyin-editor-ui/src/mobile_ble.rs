@@ -1,7 +1,8 @@
 //! Bluetooth printers in the phone app: looking for them and printing to one.
 //!
 //! The only way in is the person's own action: nothing here runs at app start, and the first
-//! request to the native host is what makes iOS ask for the Bluetooth permission. A refusal, or
+//! request to the native host is what makes the phone (iOS or Android) ask for the Bluetooth
+//! permission. A refusal, or
 //! Bluetooth being off, ends in one plain sentence ([`reason`]); the print server of the same
 //! picker is untouched. The transport core (`reyin_transport_ble`) chunks and paces the writes;
 //! this module adds only the choice and the sentences.
@@ -55,14 +56,24 @@ fn reason(error: &TransportError, looking: bool) -> String {
         return format!("{NO_ANSWER} {NO_ANSWER_NEXT}");
     }
     match error {
-        TransportError::Permission(PermissionKind::Bluetooth) => "Reyin is not allowed to use Bluetooth. Allow it for Reyin in the Settings app, then look again.",
+        TransportError::Permission(PermissionKind::Bluetooth) => not_allowed(cfg!(target_os = "android")),
         TransportError::Gone if looking => "Bluetooth is off. Turn it on, then look again.",
         TransportError::Timeout => "Bluetooth did not answer in time. Try again.",
         TransportError::Unsupported => "This Bluetooth device does not offer the printer service its profile expects. Check that you chose the right printer.",
-        TransportError::Busy(_) => "Bluetooth is busy with another request. Try again in a moment.",
+        TransportError::Busy(_) => "Bluetooth is busy. Try again in a moment.",
         _ => "Bluetooth could not be used this time. Try again.",
     }
     .to_string()
+}
+
+/// The sentence for a refused Bluetooth permission. Android's Settings app lists that permission
+/// as "Nearby devices"; iOS calls it Bluetooth.
+fn not_allowed(android: bool) -> &'static str {
+    if android {
+        "Reyin is not allowed to use Bluetooth. Allow Nearby devices for Reyin in the Settings app, then look again."
+    } else {
+        "Reyin is not allowed to use Bluetooth. Allow it for Reyin in the Settings app, then look again."
+    }
 }
 
 /// The printers one round of `listen` finds that this app can drive, or why the round failed.
@@ -297,6 +308,27 @@ mod tests {
         );
     }
 
+    /// A printer chosen while Bluetooth was allowed, printed to after the permission was refused
+    /// (in the Settings app, or by a "Don't allow" when the question shows again): the print ends
+    /// in the permission sentence, never in a printer fault or an error code.
+    #[tokio::test]
+    async fn printing_to_a_chosen_printer_after_a_refusal_names_the_permission() {
+        let found = look(&BleProvider::with_backend(Arc::new(scripted())), |_| {})
+            .await
+            .expect("found while allowed");
+        let choice = found[0].choice.clone();
+        let profile = crate::raster_job::profile_of_choice(&choice).expect("profile");
+        let id = crate::raster_job::ble_id_of_choice(&choice).expect("a Bluetooth choice");
+
+        let refused = provider(Arc::new(Refuses(|| {
+            TransportError::Permission(PermissionKind::Bluetooth)
+        })));
+        let why = send_bytes(&refused, id, profile, b"label")
+            .await
+            .expect_err("nothing is printed");
+        assert_eq!(why, not_allowed(cfg!(target_os = "android")));
+    }
+
     /// A printer that advertises every 3 s (and every 10 s) is listed by one look, then printed
     /// to twice. Each print starts after the phone has forgotten it (a later scan, an app
     /// restart): the transport looks for it and connects on its next advertisement.
@@ -338,6 +370,18 @@ mod tests {
         assert_eq!(
             why,
             "The printer did not answer over Bluetooth. Make sure it is on and nearby, then try again."
+        );
+    }
+
+    #[test]
+    fn the_permission_sentence_names_the_setting_of_each_phone() {
+        assert_eq!(
+            not_allowed(false),
+            "Reyin is not allowed to use Bluetooth. Allow it for Reyin in the Settings app, then look again."
+        );
+        assert_eq!(
+            not_allowed(true),
+            "Reyin is not allowed to use Bluetooth. Allow Nearby devices for Reyin in the Settings app, then look again."
         );
     }
 

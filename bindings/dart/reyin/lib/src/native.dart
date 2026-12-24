@@ -82,8 +82,8 @@ class CallbackKind {
   static const int hostCancel = 5;
 }
 
-/// Handles one host request and returns its JSON reply.
-typedef HostRequestHandler = Future<Map<String, dynamic>> Function(
+/// Handles one host request and returns its JSON reply (an object or an array).
+typedef HostRequestHandler = Future<Object> Function(
     Map<String, dynamic> request);
 
 /// Notifies the platform that a host request timed out or was cancelled.

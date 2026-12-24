@@ -14,7 +14,6 @@ publish = false
 doctest = false
 
 [dependencies]
-reyind = { path = "../../bins/reyind" }
 reyin = { path = "../../crates/reyin", features = ["sim", "flow", "hooks"] }
 reyin-batch = { path = "../../crates/reyin-batch", features = ["core"] }
 reyin-channel = { path = "../../crates/reyin-channel" }
@@ -35,6 +34,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
+
+# The service: its Windows build is refused until its pipe channel exists, and the whole suite is
+# Unix only (the crate and its tests are `cfg(unix)`), so Windows builds an empty crate.
+[target.'cfg(unix)'.dependencies]
+reyind = { path = "../../bins/reyind" }
 
 [target.'cfg(unix)'.dev-dependencies]
 # A pseudo-terminal for the scenarios that type a confirmation (safe API, no unsafe code; the

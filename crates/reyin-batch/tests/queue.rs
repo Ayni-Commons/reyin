@@ -5,8 +5,8 @@
 mod rig;
 
 use reyin_batch::queue::{
-    GroupPause, GroupState, ItemId, ItemState, LabelRequest, PrintScope, QueueKind, QueueService,
-    ReleaseOutcome,
+    GroupPause, GroupState, ItemId, ItemState, LabelRequest, PartFate, PrintScope, QueueKind,
+    QueueService, ReleaseOutcome,
 };
 use reyin_batch::{BatchConfig, BatchError, StartOptions};
 use reyin_data::pack::SecretText;
@@ -145,6 +145,907 @@ mod queue {
         );
         assert_eq!(rig.dev1.printed().len(), 1 + 4);
         assert_eq!(rig.dev2.printed().len(), 2);
+    }
+
+    /// Submit a two-copy job on printer one outside the queue and wait until it pauses.
+    async fn paper_out_job(rig: &Rig) -> reyin_model::ids::JobId {
+        let printer = rig.manager.printer(&rig.p1).await.unwrap();
+        let options = reyin_model::options::PrintOptions {
+            copies: Some(2),
+            media_size: Some(reyin_model::media::MediaSize {
+                width: reyin_model::units::Um(50000),
+                length: Some(reyin_model::units::Um(30000)),
+            }),
+            ..Default::default()
+        };
+        let job = printer
+            .submit(
+                reyin_core::Document::Bytes {
+                    format: reyin_core::DocumentFormat::Png,
+                    data: reyin_fixtures::input("gradient_400x300.png").into(),
+                },
+                options,
+            )
+            .await
+            .unwrap();
+        for _ in 0..200 {
+            if job.info().await.unwrap().state == reyin_core::JobState::Paused {
+                return job.id();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("the job outside the queue did not pause");
+    }
+
+    /// A started pack run whose chunk had not started at a restart: core holds that chunk job,
+    /// and the queue shows the run once, not the chunk as a label item of its own. Printing it
+    /// prints each label once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_started_pack_comes_back_as_one_item() {
+        let dir = tempfile::tempdir().unwrap();
+        let (id, blocker);
+        {
+            // A job outside the queue pauses printer one (paper out after its first label), so
+            // the run's chunk for printer one reaches core and waits there, not started.
+            let rig = open_faulty(dir.path(), vec![reyin_sim::Fault::PaperOutAfterLabels(1)]).await;
+            let q = queue(&rig);
+            blocker = paper_out_job(&rig).await;
+            id = q
+                .add(
+                    plan_list(&rig, 1, &rig.p1, &rig.p2, None).await,
+                    StartOptions::default(),
+                )
+                .await
+                .unwrap();
+            q.print_all(PrintScope::All).await.unwrap();
+            for _ in 0..100 {
+                q.pump().await.unwrap();
+                if rig.dev2.printed().len() == 1 && rig.dev1.printed().len() == 1 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            assert_eq!(rig.dev2.printed().len(), 1);
+            assert_eq!(rig.dev1.printed().len(), 1);
+            let jobs = rig
+                .manager
+                .jobs(reyin_core::JobFilter {
+                    limit: 10,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            assert!(
+                jobs.iter().any(|j| !j.state.is_terminal()),
+                "printer one's chunk waits in core: {jobs:?}"
+            );
+            rig.manager.clone().shutdown().await.ok();
+        }
+        let rig = open(dir.path()).await;
+        let held = rig.manager.held_jobs().await.unwrap();
+        assert_eq!(held.len(), 1, "the waiting chunk is held at the restart");
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        let l = q.list().await.unwrap();
+        assert_eq!(
+            l.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            [id.as_str()],
+            "the run once, no item for its chunk"
+        );
+        assert_eq!(rig.dev1.printed().len() + rig.dev2.printed().len(), 0);
+        // The person ends the job that blocked printer one, then continues the run, which came
+        // back paused.
+        rig.manager
+            .job(&blocker)
+            .await
+            .unwrap()
+            .cancel()
+            .await
+            .unwrap();
+        assert_eq!(states(&q).await[0].1, ItemState::Paused);
+        q.runs().runs().pop().unwrap().resume().await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(states(&q).await[0].1, ItemState::Completed);
+        assert_eq!(rig.dev1.printed().len(), 2);
+        assert_eq!(rig.dev2.printed().len(), 0);
+    }
+
+    /// Wait until printer two's job is recorded as ended: a label on the device comes before
+    /// that record, and a job still in flight at the shutdown comes back paused.
+    async fn second_printer_done(rig: &Rig) {
+        for _ in 0..200 {
+            let jobs = rig
+                .manager
+                .jobs(reyin_core::JobFilter {
+                    printer: Some(rig.p2.clone()),
+                    limit: 10,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            if !jobs.is_empty() && jobs.iter().all(|j| j.state.is_terminal()) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("printer two's job did not end");
+    }
+
+    /// A started pack run whose files are damaged while the app is closed: recovery fails the
+    /// run, and its chunk job that core held at the restart is listed as an item that cannot be
+    /// resumed, also after a second restart. Print all sends nothing of it; Remove cancels it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_that_fails_to_load_keeps_its_held_chunk_unprintable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (id, blocker);
+        {
+            let rig = open_faulty(dir.path(), vec![reyin_sim::Fault::PaperOutAfterLabels(1)]).await;
+            let q = queue(&rig);
+            blocker = paper_out_job(&rig).await;
+            id = q
+                .add(
+                    plan_list(&rig, 1, &rig.p1, &rig.p2, None).await,
+                    StartOptions::default(),
+                )
+                .await
+                .unwrap();
+            q.print_all(PrintScope::All).await.unwrap();
+            for _ in 0..100 {
+                q.pump().await.unwrap();
+                if rig.dev2.printed().len() == 1 && rig.dev1.printed().len() == 1 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            assert_eq!(rig.dev2.printed().len(), 1);
+            second_printer_done(&rig).await;
+            rig.manager.clone().shutdown().await.ok();
+        }
+        let run = id.as_str().strip_prefix("batch:").unwrap();
+        let file = dir
+            .path()
+            .join("spool")
+            .join(format!("batch-{run}"))
+            .join("template.json");
+        let mut bytes = std::fs::read(&file).unwrap();
+        bytes[10] ^= 1;
+        std::fs::write(&file, bytes).unwrap();
+        // The run fails at the first start; at the second it is no longer among the runs to
+        // load, and its chunk must still not print.
+        {
+            let rig = open(dir.path()).await;
+            queue(&rig).recover().await.unwrap();
+            rig.manager.clone().shutdown().await.ok();
+        }
+        let rig = open(dir.path()).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        let chunks: Vec<_> = q
+            .list()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|i| i.id.as_str().starts_with("job:"))
+            .collect();
+        assert_eq!(chunks.len(), 1, "the held chunk stays reachable");
+        assert_eq!(chunks[0].state, ItemState::NotResumable);
+        // Printer one is free again: a released chunk would print now.
+        rig.manager
+            .job(&blocker)
+            .await
+            .unwrap()
+            .cancel()
+            .await
+            .unwrap();
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len() + rig.dev2.printed().len(), 0);
+        q.remove(&chunks[0].id).await.unwrap();
+        let open: Vec<_> = rig
+            .manager
+            .held_jobs()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|j| matches!(j.origin, reyin_core::JobOrigin::Batch { .. }))
+            .collect();
+        assert!(open.is_empty(), "Remove canceled it: {open:?}");
+    }
+
+    /// A started pack run whose own chunk stopped mid-print (paper out) and whose files are
+    /// damaged while the app is closed: the paused chunk is listed as an item that cannot be
+    /// resumed, and Remove cancels it, so no job of the run is left in core.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_paused_chunk_of_a_run_that_fails_to_load_is_removable() {
+        let dir = tempfile::tempdir().unwrap();
+        let id;
+        {
+            let rig = open_faulty(dir.path(), vec![reyin_sim::Fault::PaperOutAfterLabels(1)]).await;
+            let q = queue(&rig);
+            id = q
+                .add(
+                    plan_list(&rig, 1, &rig.p1, &rig.p2, None).await,
+                    StartOptions::default(),
+                )
+                .await
+                .unwrap();
+            q.print_all(PrintScope::All).await.unwrap();
+            for _ in 0..100 {
+                q.pump().await.unwrap();
+                if rig.dev1.printed().len() == 1 && rig.dev2.printed().len() == 1 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            let paused = rig
+                .manager
+                .jobs(reyin_core::JobFilter {
+                    states: vec![reyin_core::JobState::Paused],
+                    limit: 10,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            assert_eq!(paused.len(), 1, "printer one's chunk stopped mid-print");
+            second_printer_done(&rig).await;
+            rig.manager.clone().shutdown().await.ok();
+        }
+        let run = id.as_str().strip_prefix("batch:").unwrap();
+        let file = dir
+            .path()
+            .join("spool")
+            .join(format!("batch-{run}"))
+            .join("template.json");
+        let mut bytes = std::fs::read(&file).unwrap();
+        bytes[10] ^= 1;
+        std::fs::write(&file, bytes).unwrap();
+        let rig = open(dir.path()).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        let l = q.list().await.unwrap();
+        assert_eq!(l.len(), 1, "the paused chunk is listed: {l:?}");
+        assert_eq!(l[0].state, ItemState::NotResumable);
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len() + rig.dev2.printed().len(), 0);
+        q.remove(&l[0].id).await.unwrap();
+        let open: Vec<_> = rig
+            .manager
+            .jobs(reyin_core::JobFilter {
+                limit: 50,
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|j| !j.state.is_terminal())
+            .collect();
+        assert!(open.is_empty(), "no job of the run left: {open:?}");
+    }
+
+    /// A held chunk job whose batch record is gone (the journal's clean-up removes old ended
+    /// batches, never held jobs) is not known to belong to a plain batch: it is listed as an
+    /// item that cannot be resumed, and Print all sends nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_chunk_without_a_batch_record_never_prints() {
+        let dir = tempfile::tempdir().unwrap();
+        let rig = open(dir.path()).await;
+        let printer = rig.manager.printer(&rig.p1).await.unwrap();
+        let mut data = serde_json::Map::new();
+        data.insert("name".into(), "x".into());
+        printer
+            .submit_with(reyin_core::SubmitRequest {
+                document: reyin_core::Document::Label {
+                    doc: Box::new(big()),
+                    data: vec![data],
+                },
+                options: Default::default(),
+                title: "orphan chunk".into(),
+                origin: reyin_core::JobOrigin::Batch {
+                    batch: reyin_batch::BatchId::new().to_string(),
+                    chunk: 1,
+                },
+                hold: true,
+                reprint_safe: false,
+                contains_secrets: false,
+                render_time: None,
+                untrusted_values: true,
+                value_source: Default::default(),
+            })
+            .await
+            .unwrap();
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        let l = q.list().await.unwrap();
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].state, ItemState::NotResumable);
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 0);
+        q.remove(&l[0].id).await.unwrap();
+        assert!(rig.manager.held_jobs().await.unwrap().is_empty());
+    }
+
+    /// Plan a plain batch of `labels` labels on printer one.
+    async fn plan_plain(rig: &Rig, labels: usize, secret: bool) -> reyin_batch::BatchPlan {
+        plan_chunked(rig, labels, secret, reyin_batch::limits::DEFAULT_CHUNK_SIZE).await
+    }
+
+    /// A plain batch of `labels` labels on printer one, `chunk_size` rows to a chunk.
+    async fn plan_chunked(
+        rig: &Rig,
+        labels: usize,
+        secret: bool,
+        chunk_size: u32,
+    ) -> reyin_batch::BatchPlan {
+        let doc = big();
+        let mapping = reyin_data::ColumnMapping::new(vec![reyin_data::ColumnBinding::new(
+            "name",
+            reyin_data::ColumnRef::ByHeader("name".into()),
+        )]);
+        let mut rows = reyin_data::map(
+            &names(labels),
+            &mapping,
+            &doc.variables,
+            &reyin_data::ValidateOptions::default(),
+        )
+        .unwrap();
+        rows.contains_secrets = secret;
+        let mut spec = reyin_batch::BatchSpec::new(
+            reyin_batch::TemplateRef::Document(Box::new(doc)),
+            rows,
+            rig.p1.clone(),
+        );
+        spec.title = "plain".into();
+        spec.chunk_size = chunk_size;
+        reyin_batch::plan_batch(
+            &reyin_batch::CorePlanHost::new(&rig.manager),
+            &reyin_templates::Engine::new(),
+            spec,
+            &BatchConfig::default(),
+            reyin_batch::PlanOrigin::unattended(),
+            &reyin_data::Budget::default(),
+        )
+        .await
+        .unwrap()
+    }
+
+    /// Start a real plain batch of one label on printer one and put it in `state`, with its
+    /// chunk job held in core. Returns the batch id.
+    async fn plain_batch_with_held_chunk(
+        rig: &Rig,
+        state: reyin_core::batch_log::BatchState,
+    ) -> String {
+        let plan = plan_plain(rig, 1, false).await;
+        let store = reyin_batch::CoreStore::new(&rig.manager);
+        let id = store
+            .start_batch(&plan, reyin_batch::BatchState::Running)
+            .await
+            .unwrap()
+            .id
+            .to_string();
+        let log = rig.manager.batch_log();
+        log.set_state(&id, state, None, None).await.unwrap();
+        let mut data = serde_json::Map::new();
+        data.insert("name".into(), "x".into());
+        rig.manager
+            .printer(&rig.p1)
+            .await
+            .unwrap()
+            .submit_with(reyin_core::SubmitRequest {
+                document: reyin_core::Document::Label {
+                    doc: Box::new(big()),
+                    data: vec![data],
+                },
+                options: Default::default(),
+                title: "plain chunk".into(),
+                origin: reyin_core::JobOrigin::Batch {
+                    batch: id.clone(),
+                    chunk: 1,
+                },
+                hold: true,
+                reprint_safe: false,
+                contains_secrets: false,
+                render_time: None,
+                untrusted_values: true,
+                value_source: Default::default(),
+            })
+            .await
+            .unwrap();
+        id
+    }
+
+    /// Recovery fails a plain batch whose files cannot be trusted and keeps its jobs: nothing of
+    /// it is sent again, so its held chunk cannot be resumed; Remove still cancels it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_chunk_of_a_failed_plain_batch_never_prints() {
+        let dir = tempfile::tempdir().unwrap();
+        let rig = open(dir.path()).await;
+        plain_batch_with_held_chunk(&rig, reyin_core::batch_log::BatchState::Failed).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        let l = q.list().await.unwrap();
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].state, ItemState::NotResumable);
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 0);
+        q.remove(&l[0].id).await.unwrap();
+        assert!(rig.manager.held_jobs().await.unwrap().is_empty());
+    }
+
+    /// The held chunk of an unfinished plain batch stays reachable and printable.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_chunk_of_a_paused_plain_batch_stays_printable() {
+        let dir = tempfile::tempdir().unwrap();
+        let rig = open(dir.path()).await;
+        plain_batch_with_held_chunk(&rig, reyin_core::batch_log::BatchState::Paused).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        assert_eq!(q.list().await.unwrap()[0].state, ItemState::Pending);
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 1);
+    }
+
+    /// The list print itself is still paused and can go on, so Clear leaves its waiting part
+    /// alone. Once the part has printed it is cleared like any other item.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clear_keeps_the_waiting_part_of_an_unfinished_plain_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let rig = open(dir.path()).await;
+        plain_batch_with_held_chunk(&rig, reyin_core::batch_log::BatchState::Paused).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        q.add_label(label(&rig.p1, big(), "own", 1)).await.unwrap();
+        q.clear().await.unwrap();
+        assert_eq!(
+            states(&q).await,
+            [("plain chunk".to_owned(), ItemState::Pending)]
+        );
+        assert_eq!(rig.manager.held_jobs().await.unwrap().len(), 1);
+        assert_eq!(rig.dev1.printed().len(), 0);
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 1);
+        q.clear().await.unwrap();
+        assert!(q.list().await.unwrap().is_empty());
+    }
+
+    /// Start a plain batch of three labels with secret values, which printer one leaves paused
+    /// after the first label (out of paper).
+    async fn secret_batch_out_of_paper(
+        rig: &Rig,
+    ) -> reyin_batch::Runner<reyin_batch::CoreStore, reyin_batch::CoreRunnerHost> {
+        batch_out_of_paper(rig, true, ONE_CHUNK).await
+    }
+
+    /// Rows to a chunk that keep a batch of a few labels in one chunk.
+    const ONE_CHUNK: u32 = reyin_batch::limits::DEFAULT_CHUNK_SIZE;
+
+    /// Start a plain batch of three labels, `chunk_size` rows to a chunk, which printer one leaves
+    /// paused after the first label (out of paper).
+    async fn batch_out_of_paper(
+        rig: &Rig,
+        secret: bool,
+        chunk_size: u32,
+    ) -> reyin_batch::Runner<reyin_batch::CoreStore, reyin_batch::CoreRunnerHost> {
+        let plan = plan_chunked(rig, 3, secret, chunk_size).await;
+        let store = reyin_batch::CoreStore::new(&rig.manager);
+        let host = reyin_batch::CoreRunnerHost::new(&rig.manager);
+        let running = reyin_batch::BatchState::Running;
+        let id = store.start_batch(&plan, running).await.unwrap().id;
+        host.prime(&id, &plan);
+        let setup = reyin_batch::RunnerSetup::from_plan(id.clone(), &plan, &BatchConfig::default());
+        let mut runner =
+            reyin_batch::Runner::new(store, host, setup, plan.chunks().to_vec(), running).unwrap();
+        for _ in 0..200 {
+            runner.drive().await.unwrap();
+            if runner.state() == reyin_batch::BatchState::Paused {
+                return runner;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("the batch did not pause");
+    }
+
+    /// The queue may load while a list print with secret values waits for paper in the same
+    /// process. Its values are still in memory, so it is not lost: the queue does not list its
+    /// job, and Clear does not end it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_secret_list_print_that_still_runs_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let rig = open_faulty(dir.path(), vec![reyin_sim::Fault::PaperOutAfterLabels(1)]).await;
+        let mut batch = secret_batch_out_of_paper(&rig).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        assert_eq!(states(&q).await, []);
+        q.clear().await.unwrap();
+        batch.drive().await.unwrap();
+        assert_eq!(batch.state(), reyin_batch::BatchState::Paused);
+        assert_eq!(batch.counts().interrupted, 0);
+        batch.cancel().await.unwrap();
+    }
+
+    /// After a restart the values are gone, whichever recovery runs first: the part of a secret
+    /// list print can only be removed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_secret_list_print_is_lost_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let rig = open_faulty(dir.path(), vec![reyin_sim::Fault::PaperOutAfterLabels(1)]).await;
+            drop(secret_batch_out_of_paper(&rig).await);
+            rig.manager.clone().shutdown().await.ok();
+        }
+        let rig = open(dir.path()).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        let l = q.list().await.unwrap();
+        assert_eq!(l[0].state, ItemState::NotResumable);
+        assert_eq!(l[0].part.unwrap().fate, PartFate::Lost);
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 0);
+        q.clear().await.unwrap();
+        assert!(q.list().await.unwrap().is_empty());
+    }
+
+    /// Open the app again after more than a day: core keeps a paused job for 24 hours, so its
+    /// expiry is moved into the past in the journal while the app is closed (no real waiting).
+    /// Returns once core holds the job as expired.
+    async fn open_a_day_later(dir: &std::path::Path) -> Rig {
+        let journal = rusqlite::Connection::open(dir.join("journal.sqlite")).unwrap();
+        let aged = journal
+            .execute("UPDATE jobs SET expires_at = 1 WHERE state = 'paused'", [])
+            .unwrap();
+        assert_eq!(aged, 1, "one job was paused when the app closed");
+        drop(journal);
+        let rig = open(dir).await;
+        // Woken by core's events, never by a timer; the time limit only stops a test that hangs.
+        let mut events = rig.manager.events();
+        loop {
+            let held = rig.manager.held_jobs().await.unwrap();
+            if held
+                .iter()
+                .any(|j| j.pause_reason == Some(reyin_core::PauseReason::Expired))
+            {
+                return rig;
+            }
+            let next = tokio::time::timeout(std::time::Duration::from_secs(30), events.recv());
+            next.await.expect("core did not hold the expired job").ok();
+        }
+    }
+
+    /// A list print that ran out of paper after its first label, and the app was closed for more
+    /// than a day. Core no longer resumes the job, and releasing it would start it again at its
+    /// first label, which already printed. So the part can only be removed: Print all sends
+    /// nothing, the batch itself never sends it again, and Clear takes it out.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_expired_part_of_a_plain_batch_never_prints_again() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let rig = open_faulty(dir.path(), vec![reyin_sim::Fault::PaperOutAfterLabels(1)]).await;
+            drop(batch_out_of_paper(&rig, false, ONE_CHUNK).await);
+            assert_eq!(rig.dev1.printed().len(), 1);
+            rig.manager.clone().shutdown().await.ok();
+        }
+        let rig = open_a_day_later(dir.path()).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        let l = q.list().await.unwrap();
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].state, ItemState::NotResumable);
+        let part = l[0].part.unwrap();
+        assert_eq!(part.fate, PartFate::Lost);
+        assert!(!part.holds_printer, "core prints other jobs beside it");
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 0);
+        q.clear().await.unwrap();
+        assert!(q.list().await.unwrap().is_empty());
+        assert!(rig.manager.held_jobs().await.unwrap().is_empty());
+    }
+
+    /// The same with two chunks: the second was waiting in core behind the first when the app
+    /// closed, and core holds it since the restart. It would print after the labels the expired
+    /// part never sent, and its batch never sends it, so it is not offered as a waiting part of a
+    /// batch that can go on: Print all sends neither, the batch recovered and resumed sends
+    /// neither, and Clear takes both out.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_part_behind_an_expired_part_never_prints_after_the_gap() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let rig = open_faulty(dir.path(), vec![reyin_sim::Fault::PaperOutAfterLabels(1)]).await;
+            drop(batch_out_of_paper(&rig, false, 2).await);
+            assert_eq!(rig.dev1.printed().len(), 1);
+            rig.manager.clone().shutdown().await.ok();
+        }
+        let rig = open_a_day_later(dir.path()).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        let l = q.list().await.unwrap();
+        assert_eq!(l.len(), 2, "both chunks are listed");
+        for item in &l {
+            assert_eq!(item.state, ItemState::NotResumable, "{}", item.title);
+            assert_eq!(item.part.unwrap().fate, PartFate::Lost);
+        }
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 0);
+        // The batch itself, recovered and resumed by a person, sends nothing after the gap.
+        let store = reyin_batch::CoreStore::new(&rig.manager);
+        let host = reyin_batch::CoreRunnerHost::new(&rig.manager);
+        let b = store
+            .load_unfinished(&BatchConfig::default())
+            .await
+            .unwrap()
+            .remove(0);
+        let mut r = reyin_batch::Runner::recover(store, host, b.setup, b.recovered)
+            .await
+            .unwrap();
+        r.resume().await.unwrap();
+        for _ in 0..3 {
+            r.drive().await.unwrap();
+        }
+        assert_eq!(r.state(), reyin_batch::BatchState::Paused);
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 0);
+        q.clear().await.unwrap();
+        assert!(q.list().await.unwrap().is_empty());
+        assert!(rig.manager.held_jobs().await.unwrap().is_empty());
+    }
+
+    /// The same for a label of the queue: it ran out of paper after its first copy, and the app was
+    /// closed for more than a day. Releasing it would print the first copy again, so it can only be
+    /// removed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_expired_label_never_prints_again() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let rig = open_faulty(dir.path(), vec![reyin_sim::Fault::PaperOutAfterLabels(1)]).await;
+            let q = queue(&rig);
+            q.add_label(label(&rig.p1, big(), "two copies", 2))
+                .await
+                .unwrap();
+            q.print_all(PrintScope::All).await.unwrap();
+            q.settle().await.unwrap();
+            assert_eq!(states(&q).await[0].1, ItemState::Paused);
+            assert_eq!(rig.dev1.printed().len(), 1);
+            rig.manager.clone().shutdown().await.ok();
+        }
+        let rig = open_a_day_later(dir.path()).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        let l = q.list().await.unwrap();
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].state, ItemState::NotResumable);
+        assert_eq!(l[0].part, None);
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 0);
+        q.clear().await.unwrap();
+        assert!(q.list().await.unwrap().is_empty());
+        assert!(rig.manager.held_jobs().await.unwrap().is_empty());
+    }
+
+    fn batch_file(dir: &std::path::Path, batch: &str, name: &str) -> std::path::PathBuf {
+        dir.join("spool").join(format!("batch-{batch}")).join(name)
+    }
+
+    fn damage(file: &std::path::Path) {
+        let mut bytes = std::fs::read(file).unwrap();
+        bytes[10] ^= 1;
+        std::fs::write(file, bytes).unwrap();
+    }
+
+    /// The rule holds whichever recovery runs first: a program that loads the queue before the
+    /// plain batches gets the same answer for a batch whose files are damaged.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_damaged_plain_batch_never_prints_when_the_queue_loads_first() {
+        use reyin_core::batch_log::BatchState;
+        let dir = tempfile::tempdir().unwrap();
+        let rig = open(dir.path()).await;
+        let id = plain_batch_with_held_chunk(&rig, BatchState::Paused).await;
+        damage(&batch_file(dir.path(), &id, "template.json"));
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        assert_eq!(states(&q).await[0].1, ItemState::NotResumable);
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 0);
+        // The queue only looked: failing the batch stays the work of the batch recovery.
+        let store = reyin_batch::CoreStore::new(&rig.manager);
+        assert_eq!(
+            store.log().info(&id).await.unwrap().state,
+            BatchState::Paused
+        );
+        let rec = store.recover(&BatchConfig::default()).await.unwrap();
+        assert_eq!(rec.failed.len(), 1);
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 0);
+    }
+
+    /// A plain batch the person was stopping when the app closed sends nothing more, also when
+    /// no batch recovery ran before the queue loaded.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_chunk_of_a_plain_batch_being_stopped_never_prints() {
+        let dir = tempfile::tempdir().unwrap();
+        let rig = open(dir.path()).await;
+        plain_batch_with_held_chunk(&rig, reyin_core::batch_log::BatchState::Canceling).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        assert_eq!(states(&q).await[0].1, ItemState::NotResumable);
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 0);
+    }
+
+    /// Print a two-printer pack and close the app while its part for printer one waits: held
+    /// behind another job (`mid_print` false), or cut off after its first of two labels (true).
+    /// Printer two's label is out. Returns the run's id and the job in front of it.
+    async fn close_with_a_waiting_part(
+        dir: &std::path::Path,
+        mid_print: bool,
+    ) -> (String, Option<reyin_model::ids::JobId>) {
+        let rig = open_faulty(dir, vec![reyin_sim::Fault::PaperOutAfterLabels(1)]).await;
+        let q = queue(&rig);
+        let blocker = if mid_print {
+            None
+        } else {
+            Some(paper_out_job(&rig).await)
+        };
+        let id = q
+            .add(
+                plan_list(&rig, 1, &rig.p1, &rig.p2, None).await,
+                StartOptions::default(),
+            )
+            .await
+            .unwrap();
+        q.print_all(PrintScope::All).await.unwrap();
+        for _ in 0..100 {
+            q.pump().await.unwrap();
+            if rig.dev1.printed().len() == 1 && rig.dev2.printed().len() == 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(rig.dev1.printed().len(), 1);
+        second_printer_done(&rig).await;
+        rig.manager.clone().shutdown().await.ok();
+        let run = id.as_str().strip_prefix("batch:").unwrap().to_owned();
+        (run, blocker)
+    }
+
+    /// Make a file unreadable, a fault that proves nothing about its content. False when the
+    /// tests run as root, which ignores the mode: then there is no fault to inject.
+    #[cfg(unix)]
+    fn make_unreadable(file: &std::path::Path) -> bool {
+        set_mode(file, 0o000);
+        std::fs::read(file).is_err()
+    }
+
+    #[cfg(unix)]
+    fn set_mode(file: &std::path::Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// A run whose files cannot be read for a moment is put off, not failed: a later start loads
+    /// it. Clear leaves its held part alone, so that start still prints every label once, and
+    /// only after the person continues.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clear_keeps_a_part_that_a_later_start_can_recover() {
+        let dir = tempfile::tempdir().unwrap();
+        let (run, blocker) = close_with_a_waiting_part(dir.path(), false).await;
+        let file = batch_file(dir.path(), &run, "template.json");
+        if !make_unreadable(&file) {
+            return;
+        }
+        {
+            let rig = open(dir.path()).await;
+            let blocker = rig.manager.job(&blocker.unwrap()).await.unwrap();
+            blocker.cancel().await.unwrap();
+            let q = queue(&rig);
+            q.recover().await.unwrap();
+            assert_eq!(states(&q).await[0].1, ItemState::NotResumable);
+            q.print_all(PrintScope::All).await.unwrap();
+            q.clear().await.unwrap();
+            q.settle().await.unwrap();
+            let l = q.list().await.unwrap();
+            assert_eq!(l.len(), 1, "Clear left the part");
+            let part = l[0].part.unwrap();
+            assert_eq!(part.fate, PartFate::MayRecover);
+            assert!(!part.holds_printer);
+            assert_eq!(rig.manager.held_jobs().await.unwrap().len(), 1);
+            assert_eq!(rig.dev1.printed().len() + rig.dev2.printed().len(), 0);
+            rig.manager.clone().shutdown().await.ok();
+        }
+        set_mode(&file, 0o600);
+        let rig = open(dir.path()).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len() + rig.dev2.printed().len(), 0);
+        assert_eq!(states(&q).await, [("twin".to_owned(), ItemState::Paused)]);
+        q.runs().runs().pop().unwrap().resume().await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(states(&q).await[0].1, ItemState::Completed);
+        assert_eq!(rig.dev1.printed().len(), 2);
+        assert_eq!(rig.dev2.printed().len(), 0);
+    }
+
+    /// Remove names one item, so it does give up a part that could have been recovered.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn remove_gives_up_a_part_that_a_later_start_could_recover() {
+        let dir = tempfile::tempdir().unwrap();
+        let (run, _) = close_with_a_waiting_part(dir.path(), false).await;
+        if !make_unreadable(&batch_file(dir.path(), &run, "template.json")) {
+            return;
+        }
+        let rig = open(dir.path()).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        let part = q.list().await.unwrap()[0].id.clone();
+        q.remove(&part).await.unwrap();
+        assert!(q.list().await.unwrap().is_empty());
+        q.settle().await.unwrap();
+        assert!(rig.manager.held_jobs().await.unwrap().is_empty());
+        assert_eq!(rig.dev1.printed().len(), 0);
+    }
+
+    /// A part cut off mid-print whose run can never go on keeps its printer waiting. A label
+    /// released for that printer stays pending (so it can still be taken back) until the person
+    /// removes the part; then the printer is free.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn removing_a_stranded_paused_part_frees_its_printer() {
+        let dir = tempfile::tempdir().unwrap();
+        let (run, _) = close_with_a_waiting_part(dir.path(), true).await;
+        damage(&batch_file(dir.path(), &run, "template.json"));
+        let rig = open(dir.path()).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        let l = q.list().await.unwrap();
+        let stranded = l[0].part.unwrap();
+        assert_eq!(stranded.fate, PartFate::Lost);
+        assert!(stranded.holds_printer);
+        let part = l[0].id.clone();
+        q.add_label(label(&rig.p1, big(), "next", 1)).await.unwrap();
+        q.print_all(PrintScope::All).await.unwrap();
+        for _ in 0..10 {
+            q.pump().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(states(&q).await[1], ("next".to_owned(), ItemState::Pending));
+        assert_eq!(rig.dev1.printed().len(), 0);
+        q.remove(&part).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(
+            states(&q).await,
+            [("next".to_owned(), ItemState::Completed)]
+        );
+        assert_eq!(rig.dev1.printed().len(), 1, "the label, nothing of the run");
+    }
+
+    /// Clear takes out a part whose run is lost for good, which frees its printer too.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clear_removes_a_part_whose_run_is_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        let (run, _) = close_with_a_waiting_part(dir.path(), true).await;
+        damage(&batch_file(dir.path(), &run, "template.json"));
+        let rig = open(dir.path()).await;
+        let q = queue(&rig);
+        q.recover().await.unwrap();
+        q.clear().await.unwrap();
+        q.settle().await.unwrap();
+        assert!(q.list().await.unwrap().is_empty());
+        assert_eq!(rig.dev1.printed().len(), 0);
+        q.add_label(label(&rig.p1, big(), "next", 1)).await.unwrap();
+        q.print_all(PrintScope::All).await.unwrap();
+        q.settle().await.unwrap();
+        assert_eq!(rig.dev1.printed().len(), 1);
     }
 
     #[tokio::test(flavor = "multi_thread")]

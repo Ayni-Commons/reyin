@@ -355,7 +355,7 @@ for n, kind_word in enumerate(["MAXICODE", "PDF-417", "PDF417", "AZTEC", "DATAMA
       note="MAXICODE, PDF-417 and AZTEC open multi-line blocks that end at a keyword; only 1D names and QR are allowed")
 c("denied-barcode-maxicode-hides-command", "element", REF,
   "B MAXICODE 1 1 1 1 1 X\r\nCG 53 1 0 0 \r\nENDMAXICODE\r\n! U1 setvar \"device.languages\" \"zpl\"\r\n\r\n", NOT,
-  note="the security review's H1 payload: the graphic data would be read as commands once the block closes")
+  note="a hostile payload from the security review: the graphic data would be read as commands once the block closes")
 c("denied-barcode-pdf417-job", "job", REF, "! 0 200 200 100 1\r\nB PDF-417 1 1 1 1 1 X\r\nPRINT\r\n", NOT)
 c("denied-barcode-aztec-job", "job", REF, "! 0 200 200 100 1\r\nVB AZTEC 1 1 1 1 1 X\r\nPRINT\r\n", NOT)
 c("denied-lowercase-cg", "element", REF, "cg 5 1 0 0 PRINT\r\n", NOT, note="length-framed commands only in the exact upper case the driver writes")
@@ -516,7 +516,7 @@ t("bitmap-then-command", "both", REF, "BITMAP 0,0,1,1,0,a\r\nKILL\r\n", NOT)
 t("bitmap-lowercase", "both", REF, "bitmap 0,0,1,1,0,a\r\n", NOT, note="length-framed commands only in the exact upper case the driver writes")
 t("bitmap-mixedcase", "both", REF, "Bitmap 0,0,1,1,0,a\r\n", NOT)
 t("bitmap-lowercase-hides-command", "element", REF, 'bitmap 0,0,30,1,0,<\r\nKILL "*"\r\nSET COUNTER @1 1\r\n>\r\n', NOT,
-  note="the security review's M1 payload")
+  note="a hostile payload from the security review")
 t("bitmap-bare-lf-terminator", "both", REF, "BITMAP 0,0,1,1,0,a\nKILL\r\n", LEN, note="the data must end with CR LF")
 _tspl("bare-lf-line", "both", REF, "BAR 1,1,1,1\n", CTL, note="a firmware that ends lines at CR LF only would join the next lines")
 _tspl("bare-lf-before-bitmap", "both", REF, "CLS\nBITMAP 0,0,1,1,0,a\r\n", CTL)
@@ -575,7 +575,7 @@ ep("ok-job-boundary-4m", "job", ACC, "", unit_hex="0a", count=4194304)
 ep("size-element-over-64k", "element", REF, "", BIG, unit_hex="0a", count=65537)
 ep("size-job-over-4m", "job", REF, "", BIG, unit_hex="0a", count=4194305)
 ep("lead-byte-before-introducer-attack", "both", REF, "fe1d76300005000100 1014010005", CTL,
-   note="the security review's M2 payload: FE 1D read as one double-byte character hides GS v 0")
+   note="a hostile payload from the security review: FE 1D read as one double-byte character hides GS v 0")
 ep("lead-byte-at-end", "both", REF, "41ad", CTL)
 ep("lead-byte-before-lf", "both", REF, "e4b8ad0a", CTL, note="a UTF-8 character leaves AD as a lead byte")
 ep("lead-byte-before-esc", "both", REF, "41ad1b40", CTL)

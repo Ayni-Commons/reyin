@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
 use time::OffsetDateTime;
 
-use reyin_model::event::JobState;
+use reyin_model::event::{JobState, PauseReason};
 use reyin_model::ids::{JobId, PrinterId};
 use reyin_model::{Error, ErrorCode};
 
@@ -425,6 +425,42 @@ pub(crate) fn job_queue_seq(c: &Connection, id: &JobId) -> Result<Option<i64>, E
     .optional()
     .map_err(crate::error::from_sqlite)?
     .ok_or_else(|| Error::new(ErrorCode::EJobNotFound, format!("no such job: {}", id.0)))
+}
+
+/// Write the expired job `row` (already `held`, reason `expired`) and, in the same
+/// transaction, hold with that reason every job of the same batch still pending at its
+/// printer. Returns the jobs held that way.
+///
+/// One transaction, so the printer is never free while those jobs are still pending: a
+/// crash leaves either both writes or neither (and a restart holds every pending job).
+pub(crate) fn expire_job(c: &Connection, row: &JobRow, now: i64) -> Result<Vec<JobId>, Error> {
+    let tx = c
+        .unchecked_transaction()
+        .map_err(crate::error::from_sqlite)?;
+    update_job(&tx, row)?;
+    let mut held = Vec::new();
+    if let (Some(batch), _) = origin_columns(&row.origin)? {
+        let reason = serde_json::to_string(&PauseReason::Expired)
+            .map_err(|e| crate::error::journal(format!("serialize pause reason: {e}")))?;
+        let mut stmt = tx
+            .prepare(
+                "UPDATE jobs SET state = 'held', pause_reason = ?3, updated_at = ?4
+                 WHERE printer_id = ?1 AND origin_batch = ?2 AND state = 'pending'
+                 RETURNING id",
+            )
+            .map_err(crate::error::from_sqlite)?;
+        let ids = stmt
+            .query_map(rusqlite::params![row.printer.0, batch, reason, now], |r| {
+                let id: String = r.get(0)?;
+                id.parse().map(JobId).map_err(|e| bad_row(0, e))
+            })
+            .map_err(crate::error::from_sqlite)?;
+        for id in ids {
+            held.push(id.map_err(crate::error::from_sqlite)?);
+        }
+    }
+    tx.commit().map_err(crate::error::from_sqlite)?;
+    Ok(held)
 }
 
 /// FIFO selection must happen in SQL; reversing a one-row newest-first result

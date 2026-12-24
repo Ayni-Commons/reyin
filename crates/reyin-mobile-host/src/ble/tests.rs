@@ -589,3 +589,48 @@ async fn a_connect_dropped_after_the_native_answer_closes_the_link() {
     assert_eq!(told[0]["connection"].as_u64().unwrap(), token);
     assert_eq!(links().len(), base);
 }
+
+/// The JNI entry's path (`android.rs`): the Java array's length is checked and the token looked
+/// up before a byte is copied, so an oversized, negative, empty or unknown-token notification is
+/// dropped without being read.
+#[tokio::test(start_paused = true)]
+async fn a_kotlin_notification_is_bounded_and_needs_a_live_token_before_it_is_copied() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let (ble, fake) = start(|body, id| {
+        if body["op"] == "connect" {
+            let token = body["connection"].as_u64().unwrap();
+            take_notification(token, 1, |_| panic!("copied before the link was live"));
+        }
+        printer(body, id)
+    });
+    let connection = connected(&ble).await;
+    let token = token_of(fake);
+    let mut stream = connection.notifications();
+    let over = i32::try_from(MAX_PAYLOAD).unwrap() + 1;
+    for (to, length) in [
+        (token, over),
+        (token, i32::MAX),
+        (token, -1),
+        (token, 0),
+        (token + 1000, 2),
+    ] {
+        take_notification(to, length, |_| {
+            panic!("copied {length} bytes for token {to}")
+        });
+    }
+    // A copy that fails (the Java call threw) delivers nothing.
+    take_notification(token, 2, |_| None);
+    let limit = i32::try_from(MAX_PAYLOAD).unwrap();
+    take_notification(token, limit, |n| Some(vec![5; n]));
+    assert_eq!(
+        stream.next().await.unwrap().len(),
+        MAX_PAYLOAD,
+        "the limit itself passes"
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1), stream.next())
+            .await
+            .is_err(),
+        "nothing else was delivered"
+    );
+}

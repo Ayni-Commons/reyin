@@ -86,7 +86,7 @@
       "weight": 700,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
@@ -102,7 +102,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
@@ -118,7 +118,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "wrap"
     },
     {
       "type": "text",
@@ -135,7 +135,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
@@ -151,7 +151,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     }
   ],
   "meta": {

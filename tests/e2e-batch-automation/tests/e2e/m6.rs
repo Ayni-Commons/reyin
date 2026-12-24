@@ -92,7 +92,7 @@ async fn m6_signed_delivery_prints_once() {
     w.finish().await;
 }
 
-/// Product finding D-1 (fixed): the shipped example reads its version from
+/// The shipped example reads its version from
 /// `trigger.payload.updated_at`, which Shopify sends as an RFC 3339 string. The engine reads it as
 /// UTC seconds, so a newer `updated_at` is a second run and label, and an older or equal one (a
 /// new body, so a new delivery digest, so only the version can stop it) makes none.

@@ -69,6 +69,10 @@ pub(crate) fn QuickTemplates(
     let (calibration, choices): (Vec<&Preset>, Vec<&Preset>) = choices
         .into_iter()
         .partition(|preset| crate::library::display::is_calibration(preset));
+    // Key labels are a specialist set: they get their own heading too.
+    let (keys, choices): (Vec<&Preset>, Vec<&Preset>) = choices
+        .into_iter()
+        .partition(|preset| preset.id.starts_with("key:"));
     let pending = confirm().and_then(|id| catalog.iter().find(|p| p.id == id).cloned());
     let on_use = EventHandler::new(move |_| {
         crate::shell::close_overlay();
@@ -85,14 +89,28 @@ pub(crate) fn QuickTemplates(
                 }
             }
         }
-        h3 { "Quick templates" }
-        for preset in choices.into_iter().take(4) {
-            QuickTemplateButton {
-                key: "{preset.id}", preset: preset.clone(),
-                on_use: {
-                    let preset = preset.clone();
-                    move |_| apply_or_confirm(editor, selected, &preset, Some(on_use), note, confirm)
-                },
+        if !choices.is_empty() {
+            h3 { "Quick templates" }
+            for preset in choices.into_iter().take(4) {
+                QuickTemplateButton {
+                    key: "{preset.id}", preset: preset.clone(),
+                    on_use: {
+                        let preset = preset.clone();
+                        move |_| apply_or_confirm(editor, selected, &preset, Some(on_use), note, confirm)
+                    },
+                }
+            }
+        }
+        if !keys.is_empty() {
+            h3 { "Keys" }
+            for preset in keys {
+                QuickTemplateButton {
+                    key: "{preset.id}", preset: preset.clone(),
+                    on_use: {
+                        let preset = preset.clone();
+                        move |_| apply_or_confirm(editor, selected, &preset, Some(on_use), note, confirm)
+                    },
+                }
             }
         }
         if !calibration.is_empty() {
@@ -219,34 +237,13 @@ fn save_then_apply_recent(
     selected: Signal<Option<usize>>,
     preset: Preset,
     on_use: Option<EventHandler<()>>,
-    mut note: Signal<String>,
+    note: Signal<String>,
 ) {
-    let saved = crate::file_bar::save_current(&editor.read());
-    match saved {
-        Ok(Some(_path)) => {
+    spawn(async move {
+        if crate::file_bar::save_before_template(editor, note, focus_confirm).await {
             let _ = apply_recent(editor, selected, &preset, on_use, note);
         }
-        Ok(None) => {
-            spawn(async move {
-                if crate::file_bar::trigger_web_download().await {
-                    note.set(
-                        "Keep the downloaded label, then choose Replace to use the template."
-                            .to_string(),
-                    );
-                } else {
-                    note.set(
-                        "The download did not start, so the label is unchanged. Use Save and keep the file, then try again."
-                            .to_string(),
-                    );
-                    focus_confirm();
-                }
-            });
-        }
-        Err(e) => {
-            note.set(format!("{}{e}", crate::file_bar::SAVE_FAILED));
-            focus_confirm();
-        }
-    }
+    });
 }
 
 /// Apply a preset now, or ask to replace an unsaved label first.
@@ -276,9 +273,11 @@ fn ReplaceTemplate(
     note: Signal<String>,
     #[props(default)] on_use: Option<EventHandler<()>>,
 ) -> Element {
+    // What Save first would leave out, said before the button.
+    let left_out = crate::file_bar::not_kept_sentence(&editor.read());
     rsx! {
                 div { class: "confirm", role: "group", "aria-live": "polite",
-                    span { "Replace the current label with {preset.name}? Unsaved changes will be lost." }
+                    span { "Replace the current label with {preset.name}? Unsaved changes will be lost.{left_out}" }
                     div { class: "row",
                         button {
                             id: "recent-confirm-save",
@@ -794,7 +793,7 @@ mod tests {
 
     /// RL4a-03: test sheets sit under their own heading, never among the quick templates.
     #[test]
-    fn quick_templates_keep_test_sheets_under_their_own_heading() {
+    fn quick_templates_keep_test_sheets_and_keys_under_their_own_headings() {
         fn app() -> Element {
             let editor = use_signal(|| Editor::new(crate::test_label_document(40_000, 30_000)));
             let selected = use_signal(|| None::<usize>);
@@ -806,8 +805,14 @@ mod tests {
         let quick = html.find("Quick templates").expect("heading");
         let calibration = html.find("Calibration").expect("calibration heading");
         let blank = html.find("Start blank").expect("blank heading");
-        assert!(quick < calibration && calibration < blank, "{html}");
-        let everyday = &html[quick..calibration];
+        let keys = html.find(">Keys</h3>").expect("keys heading");
+        assert!(
+            quick < keys && keys < calibration && calibration < blank,
+            "{html}"
+        );
+        let everyday = &html[quick..keys];
+        assert!(!everyday.contains("Public key") && !everyday.contains("Private key"));
+        assert!(html[keys..calibration].contains("Public key"), "{html}");
         assert!(!everyday.contains("Alignment test") && !everyday.contains("QR test"));
         let sheets = &html[calibration..blank];
         assert!(
@@ -851,6 +856,45 @@ mod tests {
         }
         let mut dom = VirtualDom::new(app);
         assert!(!dom.rebuild_to_vec().edits.is_empty());
+    }
+
+    #[test]
+    fn the_replace_question_names_a_value_the_file_does_not_keep() {
+        fn app() -> Element {
+            let editor = use_signal(crate::file_bar::test_editor_with_logo);
+            let selected = use_signal(|| None::<usize>);
+            let preset = reyin_editor_core::library::builtin_presets()
+                .into_iter()
+                .next()
+                .expect("a built-in preset");
+            let confirm = use_signal(|| Some(preset.id.clone()));
+            let note = use_signal(String::new);
+            rsx! { ReplaceTemplate { editor, selected, preset, confirm, note } }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        let said = "Unsaved changes will be lost. Logo will not be saved in the file.";
+        let at = html.find(said).unwrap_or_else(|| panic!("{html}"));
+        assert!(at < html.find("Save first").expect("button"), "{html}");
+    }
+
+    /// The template browser asks the same, inside its own replace question and before its
+    /// Save first button. (Its question opens only after a click, so the source is read.)
+    #[test]
+    fn the_browser_replace_question_names_a_value_the_file_does_not_keep() {
+        let source = include_str!("library/browser.rs");
+        let question = source
+            .find("strong { \"Replace the current label?\" }")
+            .expect("question");
+        let rest = &source[question..];
+        let hint = rest
+            .find("p { class: \"hint\", \"{left_out.trim()}\" }")
+            .expect("hint");
+        assert!(hint < rest.find("\"Save first\"").expect("button"));
+        assert!(
+            source.contains("let left_out = crate::file_bar::not_kept_sentence(&editor.read());")
+        );
     }
 
     #[test]

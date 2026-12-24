@@ -46,7 +46,7 @@ class SppHost(
         val adapter: BluetoothAdapter = manager?.adapter ?: return
         val bonded = runCatching { adapter.bondedDevices }.getOrNull() ?: return
         for (device in bonded) {
-            val address = "bt:" + device.address
+            val address = sppDescriptorText(device.address)
             if (sockets.containsKey(address)) continue
             Thread {
                 val socket = runCatching {
@@ -104,3 +104,11 @@ class SppHost(
         val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
 }
+
+/**
+ * The address text sent with a socket descriptor: the JSON device address Rust parses, with
+ * the `bt:` form the Bluetooth Classic discovery uses. Android prints the hardware address
+ * as upper-case colon-separated hex, which is already that form's body.
+ */
+internal fun sppDescriptorText(mac: String): String =
+    """{"kind":"bt-classic","address":"bt:$mac"}"""

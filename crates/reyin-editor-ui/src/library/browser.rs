@@ -156,32 +156,13 @@ fn save_then_apply(
     selected: Signal<Option<usize>>,
     preset: Preset,
     on_use: Option<EventHandler<()>>,
-    mut note: Signal<String>,
+    note: Signal<String>,
 ) {
-    let saved = crate::file_bar::save_current(&editor.read());
-    match saved {
-        Ok(Some(_path)) => apply_now(editor, selected, preset, on_use, note),
-        Ok(None) => {
-            spawn(async move {
-                if crate::file_bar::trigger_web_download().await {
-                    note.set(
-                        "Keep the downloaded label, then choose Replace to use the template."
-                            .to_string(),
-                    );
-                } else {
-                    note.set(
-                        "The download did not start, so the label is unchanged. Use Save and keep the file, then try again."
-                            .to_string(),
-                    );
-                    focus_confirm();
-                }
-            });
+    spawn(async move {
+        if crate::file_bar::save_before_template(editor, note, focus_confirm).await {
+            apply_now(editor, selected, preset, on_use, note);
         }
-        Err(e) => {
-            note.set(format!("{}{e}", crate::file_bar::SAVE_FAILED));
-            focus_confirm();
-        }
-    }
+    });
 }
 
 /// The browser dialog. Mounted once by the app's DialogHost; it renders nothing
@@ -237,6 +218,10 @@ pub fn BrowseDialog(
             let _ = document::eval(&format!(
                 "setTimeout(() => document.getElementById('{dom_id}')?.scrollIntoView({{block:'nearest'}}), 60)"
             ));
+        } else {
+            // An earlier visit's word is not this visit's: typing again would add to it.
+            query.set(String::new());
+            selection.set(None);
         }
         let _ = document::eval(
             "setTimeout(() => document.getElementById('library-browse-search')?.focus(), 0)",
@@ -341,6 +326,7 @@ pub fn BrowseDialog(
         selection_keys.set(Some(shown_ids[next].clone()));
         confirm_keys.set(None);
     };
+    let left_out = crate::file_bar::not_kept_sentence(&editor.read());
 
     rsx! {
         Dialog {
@@ -574,6 +560,10 @@ pub fn BrowseDialog(
                             div { class: "confirm", role: "group", "aria-live": "polite",
                                 strong { "Replace the current label?" }
                                 p { class: "hint", "Unsaved changes will be lost." }
+                                // What Save first would leave out, said before the button.
+                                if !left_out.is_empty() {
+                                    p { class: "hint", "{left_out.trim()}" }
+                                }
                                 div { class: "row",
                                     button {
                                         key: "confirm-save-{preset.id}",
@@ -783,6 +773,56 @@ mod tests {
         assert!(!dom.rebuild_to_vec().edits.is_empty());
         let mut reset_dom = VirtualDom::new(reset);
         reset_dom.rebuild_to_vec();
+    }
+
+    /// The search box keeps nothing from the visit before: typing "price" again gave "priceprice".
+    #[test]
+    fn the_search_box_starts_empty_on_every_visit() {
+        use crate::inspector_tests::{form_event, install_test_converter};
+        install_test_converter();
+        fn app() -> Element {
+            let editor = use_signal(|| Editor::new(crate::test_label_document(40_000, 30_000)));
+            let selected = use_signal(|| None::<usize>);
+            let library = use_signal(|| (UserLibrary::new(), None));
+            use_hook(|| *crate::library_panel::BROWSE_OPEN.write() = true);
+            rsx! { BrowseDialog { editor, selected, library } }
+        }
+        let mut dom = VirtualDom::new(app);
+        let edits = dom.rebuild_to_vec();
+        // The box is the first control with a bound value: its id is part of the template, so the
+        // `value` it is given is what names it in the mutations.
+        let search = edits
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                dioxus::dioxus_core::Mutation::SetAttribute {
+                    name: "value", id, ..
+                } => Some(*id),
+                _ => None,
+            })
+            .expect("the search box is bound to its text");
+        let settle = |dom: &mut VirtualDom| {
+            for _ in 0..3 {
+                dom.process_events();
+                dom.render_immediate_to_vec();
+            }
+        };
+        // The opening effects run first, as they do in the page before anyone can type.
+        settle(&mut dom);
+        dom.runtime()
+            .handle_event("input", form_event("zzqqword"), search);
+        settle(&mut dom);
+        assert!(dioxus_ssr::render(&dom).contains("zzqqword"), "typed");
+        for open in [false, true] {
+            dom.in_runtime(|| *crate::library_panel::BROWSE_OPEN.write() = open);
+            settle(&mut dom);
+        }
+        let again = dioxus_ssr::render(&dom);
+        assert!(again.contains("library-browse-search"), "open again");
+        assert!(
+            !again.contains("zzqqword"),
+            "the second visit starts with an empty box"
+        );
     }
 
     #[test]

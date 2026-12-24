@@ -189,7 +189,7 @@ fn the_focus_ring_hides_after_a_touch_only() {
 /// revert fails here. The mouse switch on `pointermove` keeps hover for a trackpad.
 #[test]
 fn the_ios_lows_stay_in_the_sources() {
-    assert!(TOUCH_FOCUS.contains(".design-panels-menu, .toolbar-more"));
+    assert!(TOUCH_FOCUS.contains(".design-panels-menu, .toolbar-more, .zoom-menu"));
     assert!(
         TOUCH_FOCUS.contains("trigger.click()")
             && TOUCH_FOCUS.contains("menus[i].contains(e.target)")
@@ -199,7 +199,9 @@ fn the_ios_lows_stay_in_the_sources() {
     assert!(css.contains(
         ":is([data-layout=\"medium\"],[data-layout=\"wide\"]) .toast-region { left:auto; right:"
     ));
-    assert!(css.contains(":has(.print-one-bottom) .toast-region { bottom:calc(var(--print-bar-h)"));
+    assert!(css.contains(
+        ":has(.screen:not([hidden]) .print-one-bottom) .toast-region { bottom:calc(var(--print-bar-h)"
+    ));
     assert!(css.contains("--print-bar-h:"));
     let shell = include_str!("../src/shell.rs");
     assert!(shell.contains("cfg!(kind_mobile)") && shell.contains("Tap one to preview it."));

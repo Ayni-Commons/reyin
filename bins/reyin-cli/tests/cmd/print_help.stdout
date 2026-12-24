@@ -1,6 +1,6 @@
 Print files
 
-Usage: reyin print [OPTIONS] <FILE>...
+Usage: reyin[EXE] print [OPTIONS] <FILE>...
 
 Arguments:
   <FILE>...  Images, PDF, PWG/URF or .rylabel label documents
@@ -9,7 +9,7 @@ Options:
       --json                Machine output: one JSON document per command
       --printer <PRINTER>   Printer id or name (required when several are known)
       --copies <N>          Number of copies (default: 1)
-      --data-dir <DIR>      Data directory for the journal, spool and profiles
+      --data-dir <DIR>      Data directory for the journal, spool and profiles (also read from REYIN_DATA_DIR; this flag wins)
       --control-dir <DIR>   Service-user mode (Linux): the control directory of a daemon that runs as the account `reyin`, usually /run/reyin. Also read from REYIN_CONTROL_DIR; this flag wins. Never detected and never a fall back. The commands that talk to the daemon use it, and so does `inbox put`, which only uses it to check the service account and group and sends no request
       --media <MEDIA>       Media-profile id or WIDTHxLENGTH inches, e.g. 4x6
       --darkness <PCT>      Darkness, 0-100 percent

@@ -8,6 +8,7 @@ use std::time::Duration;
 use clap::ArgMatches;
 use serde_json::{Value, json};
 
+use super::batch;
 use crate::Global;
 use crate::device;
 use crate::output;
@@ -48,6 +49,10 @@ pub(crate) async fn status(global: &Global, sub: &ArgMatches) -> Result<ExitCode
         let Some(info) = device::select(&printers, Some(wanted)) else {
             return Ok(output::not_found(global.json));
         };
+        // Said before the status is read: an unreachable printer returns its error from there.
+        if !global.json {
+            status_notes(global, &manager, &printers, Some(wanted)).await;
+        }
         let printer = manager.printer(&info.id).await?;
         let status = printer.status().await?;
         let capabilities = printer.capabilities().await?;
@@ -73,7 +78,94 @@ pub(crate) async fn status(global: &Global, sub: &ArgMatches) -> Result<ExitCode
             outln!("{}\t{}\t{:?}", printer.id.0, printer.name, printer.state);
         }
     }
+    if wanted.is_none() && !global.json {
+        status_notes(global, &manager, &printers, None).await;
+    }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The sentences `status` adds in its text output, on stderr so the lines scripts read stay as
+/// they were: a printer Reyin refuses to connect to, and why each paused job waits.
+async fn status_notes(
+    global: &Global,
+    manager: &reyin::Manager,
+    printers: &[reyin::PrinterInfo],
+    wanted: Option<&str>,
+) {
+    let shown: Vec<reyin::PrinterInfo> = match wanted {
+        Some(wanted) => device::select(printers, Some(wanted)).into_iter().collect(),
+        None => printers.to_vec(),
+    };
+    for printer in &shown {
+        // With `--sim` no connection is made, so the port is not what the run is about. The
+        // printer is named by its id: two printers of one profile share a name.
+        if !global.sim && loopback_port_refused(&printer.address) {
+            eprintln!("reyin: {}: {LOOPBACK_PORT_REFUSED}", printer.id.0);
+        }
+    }
+    let filter = reyin::JobFilter {
+        states: vec![reyin::JobState::Paused],
+        ..Default::default()
+    };
+    let paused = manager.jobs(filter).await.unwrap_or_default();
+    for job in paused
+        .iter()
+        .filter(|job| shown.iter().any(|printer| printer.id == job.printer))
+    {
+        eprintln!(
+            "reyin: job {} is paused: {}",
+            job.id.0,
+            batch::pause_why(job.pause_reason.as_ref())
+        );
+    }
+}
+
+/// What Reyin refuses on a printer on this computer: a port that is not a printer port.
+const LOOPBACK_PORT_REFUSED: &str = "this printer is on this computer at a port Reyin does not use for printers; it only connects there on 9100 to 9109, 515 and 631";
+
+/// Whether the printer's address is on this computer at a port the transport refuses before it
+/// connects (`reyin_channel::destination`), the same test it applies to what it dials. Only an
+/// address written as a number is judged; a name is judged when the transport resolves it.
+fn loopback_port_refused(address: &reyin::DeviceAddress) -> bool {
+    use reyin_channel::destination::{LOOPBACK_PRINTER_PORTS, LocalKind, classify_local};
+    if address.kind != reyin::TransportKind::Tcp {
+        return false;
+    }
+    let text = address
+        .address
+        .strip_prefix("tcp:")
+        .unwrap_or(&address.address);
+    text.trim()
+        .parse::<std::net::SocketAddr>()
+        .is_ok_and(|place| {
+            classify_local(place.ip()) == Some(LocalKind::Loopback)
+                && !LOOPBACK_PRINTER_PORTS.contains(&place.port())
+        })
+}
+
+/// The sentence that says why a `--wait`ed job stopped, when the job's own data does not: a
+/// paused job's reason, or, for a failure with the internal code on such an address, the refusal
+/// above as a fact about the printer. The internal code has other causes too, so the sentence
+/// does not say the refusal is why the job failed.
+fn stopped_note(job: &reyin::JobInfo, address: &reyin::DeviceAddress, sim: bool) -> Option<String> {
+    match job.state {
+        reyin::JobState::Paused => Some(format!(
+            "job {} is paused: {}",
+            job.id.0,
+            batch::pause_why(job.pause_reason.as_ref())
+        )),
+        reyin::JobState::Failed
+            if !sim
+                && job.error == Some(reyin::ErrorCode::EInternal)
+                && loopback_port_refused(address) =>
+        {
+            Some(format!(
+                "job {} failed. Note that {LOOPBACK_PORT_REFUSED}",
+                job.id.0
+            ))
+        }
+        _ => None,
+    }
 }
 
 /// `reyin print FILE...`.
@@ -250,6 +342,8 @@ pub(crate) async fn print(global: &Global, sub: &ArgMatches) -> Result<ExitCode,
         None => None,
     };
     let mut results: Vec<Value> = Vec::new();
+    // Sentences for the text output only: why a job stopped, which the JSON carries as data.
+    let mut notes: Vec<String> = Vec::new();
     let mut exit = ExitCode::SUCCESS;
     for (path, label, data) in documents {
         let document = if let Some(language) = raw_language.clone() {
@@ -315,6 +409,7 @@ pub(crate) async fn print(global: &Global, sub: &ArgMatches) -> Result<ExitCode,
         match wait_job(&job, wait_timeout).await? {
             WaitOutcome::Done(job_info) => {
                 let code = finished_exit(job_info.state);
+                notes.extend(stopped_note(&job_info, &info.address, global.sim));
                 results.push(job_result(&job_info, &options));
                 if code != 0 {
                     exit = ExitCode::from(code);
@@ -322,6 +417,7 @@ pub(crate) async fn print(global: &Global, sub: &ArgMatches) -> Result<ExitCode,
                 }
             }
             WaitOutcome::Paused(job_info) => {
+                notes.extend(stopped_note(&job_info, &info.address, global.sim));
                 results.push(job_result(&job_info, &options));
                 exit = ExitCode::from(4);
                 break;
@@ -354,6 +450,9 @@ pub(crate) async fn print(global: &Global, sub: &ArgMatches) -> Result<ExitCode,
                 value["id"].as_str().unwrap_or(""),
                 value["state"].as_str().unwrap_or("")
             );
+        }
+        for note in &notes {
+            eprintln!("reyin: {note}");
         }
     }
     Ok(exit)
@@ -1004,5 +1103,97 @@ mod tests {
         assert_eq!(json["labels_total"].as_u64(), Some(5));
         assert_eq!(json["labels_sent"].as_u64(), Some(5));
         assert!(json.get("error").is_none());
+    }
+
+    fn job(state: reyin::JobState, error: Option<reyin::ErrorCode>) -> reyin::JobInfo {
+        reyin::JobInfo {
+            id: reyin::JobId::new(),
+            printer: reyin::PrinterId("p".to_string()),
+            state,
+            pause_reason: Some(reyin::PauseReason::Offline),
+            title: "label".to_string(),
+            origin: reyin::JobOrigin::Cli,
+            labels_total: Some(1),
+            labels_sent: 0,
+            labels_confirmed: 0,
+            error,
+            created: time::OffsetDateTime::now_utc(),
+            updated: time::OffsetDateTime::now_utc(),
+        }
+    }
+
+    fn tcp(address: &str) -> reyin::DeviceAddress {
+        reyin::DeviceAddress {
+            kind: reyin::TransportKind::Tcp,
+            address: address.to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_refusal_sentence_names_the_ports_the_transport_allows() {
+        use reyin_channel::destination::LOOPBACK_PRINTER_PORTS;
+        // The sentence is written out; this keeps it equal to the list it describes.
+        assert_eq!(
+            LOOPBACK_PRINTER_PORTS[..10],
+            (9100..=9109).collect::<Vec<u16>>()[..]
+        );
+        assert_eq!(LOOPBACK_PRINTER_PORTS[10..], [515, 631]);
+        assert!(LOOPBACK_PORT_REFUSED.contains("9100 to 9109, 515 and 631"));
+    }
+
+    #[test]
+    fn only_a_numeric_loopback_address_on_another_port_is_refused() {
+        for (address, refused) in [
+            ("tcp:127.0.0.1:19102", true),
+            ("127.0.0.1:80", true),
+            ("tcp:[::1]:5432", true),
+            ("tcp:127.0.0.1:9100", false),
+            ("tcp:127.0.0.1:9109", false),
+            ("tcp:127.0.0.1:515", false),
+            ("tcp:[::1]:631", false),
+            ("tcp:10.0.0.5:8080", false),
+            ("tcp:printer.local:80", false),
+            ("tcp:127.0.0.1", false),
+        ] {
+            assert_eq!(loopback_port_refused(&tcp(address)), refused, "{address}");
+        }
+        let usb = reyin::DeviceAddress {
+            kind: reyin::TransportKind::Usb,
+            address: "127.0.0.1:80".to_owned(),
+        };
+        assert!(!loopback_port_refused(&usb));
+    }
+
+    #[test]
+    fn a_stopped_job_is_explained_only_when_the_program_knows_why() {
+        let refused = tcp("tcp:127.0.0.1:19102");
+        let paused = stopped_note(&job(reyin::JobState::Paused, None), &refused, false).unwrap();
+        assert!(
+            paused.ends_with("is paused: the printer could not be reached"),
+            "{paused}"
+        );
+        let failed = job(reyin::JobState::Failed, Some(reyin::ErrorCode::EInternal));
+        assert!(
+            stopped_note(&failed, &refused, false)
+                .unwrap()
+                .contains("9100 to 9109")
+        );
+        // Under `--sim` nothing is dialled, so the refusal is not mentioned.
+        assert_eq!(stopped_note(&failed, &refused, true), None);
+        // A failure that is not the internal code, or on an address that is allowed, says nothing:
+        // the refusal is not the reason.
+        let other = job(
+            reyin::JobState::Failed,
+            Some(reyin::ErrorCode::EInvalidDocument),
+        );
+        assert_eq!(stopped_note(&other, &refused, false), None);
+        assert_eq!(
+            stopped_note(&failed, &tcp("tcp:127.0.0.1:9100"), false),
+            None
+        );
+        assert_eq!(
+            stopped_note(&job(reyin::JobState::Completed, None), &refused, false),
+            None
+        );
     }
 }

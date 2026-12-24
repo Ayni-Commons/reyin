@@ -195,8 +195,20 @@ pub enum PackRunPhase {
     Done,
     /// Some labels failed.
     DoneWithFailures,
-    /// A restart interrupted it; nothing prints until the person continues.
+    /// Something stopped it while labels were going out, a restart for example; nothing prints
+    /// until the person continues, which sends those labels again.
     Interrupted,
+    /// It waited for the person for so long that its labels can no longer be sent again: only
+    /// stopping it is left.
+    TooLate,
+    /// It can go on, but not with a label that may or may not have printed.
+    PausedInDoubt,
+    /// A part of it waited so long that its labels not yet sent can no longer go out; no label
+    /// is in doubt, and the rest of the run can still go on.
+    PartExpired,
+    /// It waited so long that its labels not yet sent can no longer go out, and nothing else of
+    /// it can: only stopping it is left. No label is in doubt.
+    Expired,
 }
 
 impl PackRunPhase {
@@ -210,7 +222,19 @@ impl PackRunPhase {
             Self::Done => "Done.",
             Self::DoneWithFailures => "Done, but some labels failed.",
             Self::Interrupted => {
-                "Interrupted. A label may or may not have printed. Check the printer first. Stopping discards the labels that have not printed."
+                "Interrupted. A label may or may not have printed. Check the printer first. Continue sends the labels again that were going out when it stopped, so some may come out twice. Stopping discards the labels that have not printed."
+            }
+            Self::TooLate => {
+                "Interrupted for more than 24 hours, so this run cannot go on. A label may or may not have printed. Check which labels came out, stop the run, then print the missing ones again."
+            }
+            Self::PartExpired => {
+                "Paused for more than 24 hours, so the labels left in the part that stopped are no longer sent. Continue sends the labels still waiting for the other printers. Stopping discards every label that has not printed."
+            }
+            Self::Expired => {
+                "Paused for more than 24 hours, so this run cannot go on. Check which labels came out, stop the run, then print the missing ones again."
+            }
+            Self::PausedInDoubt => {
+                "Paused. A label may or may not have printed, and Continue does not send it again. Check which labels came out. Stopping discards the labels that have not printed."
             }
         }
     }
@@ -219,6 +243,15 @@ impl PackRunPhase {
     #[must_use]
     pub const fn ended(self) -> bool {
         matches!(self, Self::Stopped | Self::Done | Self::DoneWithFailures)
+    }
+
+    /// Whether nobody knows if a label of it printed, so the person decides how it ends.
+    #[must_use]
+    pub const fn in_doubt(self) -> bool {
+        matches!(
+            self,
+            Self::Interrupted | Self::TooLate | Self::PausedInDoubt
+        )
     }
 }
 
@@ -269,8 +302,11 @@ impl PackRunView {
     pub fn actions(&self) -> Vec<PackRunAction> {
         match self.phase {
             PackRunPhase::Printing => vec![PackRunAction::Pause, PackRunAction::Cancel],
-            PackRunPhase::Paused => vec![PackRunAction::Resume, PackRunAction::Cancel],
-            PackRunPhase::Interrupted => vec![PackRunAction::Cancel],
+            PackRunPhase::Paused
+            | PackRunPhase::Interrupted
+            | PackRunPhase::PausedInDoubt
+            | PackRunPhase::PartExpired => vec![PackRunAction::Resume, PackRunAction::Cancel],
+            PackRunPhase::TooLate | PackRunPhase::Expired => vec![PackRunAction::Cancel],
             PackRunPhase::DoneWithFailures => vec![PackRunAction::RetryFailed],
             PackRunPhase::Stopped | PackRunPhase::Done => Vec::new(),
         }

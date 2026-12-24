@@ -55,7 +55,7 @@ pub(crate) enum PrinterState {
     Ready,
     /// The last search did not see this printer; printing looks for it again.
     NotSeen,
-    /// A print server: the app cannot tell whether its printer is ready.
+    /// A print server or a network printer: the app cannot tell whether it is ready.
     NotChecked,
 }
 
@@ -88,8 +88,8 @@ pub(crate) struct PrinterFacts {
     pub(crate) chosen: bool,
     /// The choice is the Simulator.
     pub(crate) simulator: bool,
-    /// The choice is a web print server.
-    pub(crate) server: bool,
+    /// The choice is a web print server or a network printer: nothing can ask it if it is ready.
+    pub(crate) cannot_ask: bool,
     /// A search is running.
     pub(crate) scanning: bool,
     /// Whether the last finished search listed the printer; `None` when no
@@ -105,7 +105,7 @@ pub(crate) fn printer_state(facts: PrinterFacts) -> PrinterState {
     if facts.simulator {
         return PrinterState::Ready;
     }
-    if facts.server {
+    if facts.cannot_ask {
         return PrinterState::NotChecked;
     }
     if facts.scanning {
@@ -125,7 +125,8 @@ pub(crate) enum AreaCheck {
     /// This many elements are inside the label (so they print) but past the safe margin
     /// of this size (`"3 mm"`, or `"safe"` when the sides differ).
     PastMargin(usize, String),
-    /// These elements reach past the label edge and would be cut off.
+    /// These elements would be cut off: they reach past the label edge, or some of
+    /// their text does not fit its box.
     Outside(Vec<String>),
 }
 
@@ -160,11 +161,11 @@ impl AreaCheck {
                 };
                 if names.len() == 1 {
                     format!(
-                        "{list} reaches past the label edge and would be cut off. Move it inside in Design."
+                        "{list} would be cut off. In Design, move it inside the label, or make its text fit its box: shorter, smaller or with more line spacing."
                     )
                 } else {
                     format!(
-                        "{} elements reach past the label edge and would be cut off: {list}. Move them inside in Design.",
+                        "{} elements would be cut off: {list}. In Design, move them inside the label, or make their text fit its box: shorter, smaller or with more line spacing.",
                         names.len()
                     )
                 }
@@ -173,9 +174,10 @@ impl AreaCheck {
     }
 }
 
-/// Check that every printed element's footprint lies inside the label. A
-/// continuous label has no length, so only its width is checked.
-pub(crate) fn area_check(doc: &LabelDocument) -> AreaCheck {
+/// Check that every printed element's footprint lies inside the label, and that no
+/// text is cut off (`cut_off`, from drawing the copies). A continuous label has no
+/// length, so only its width is checked for footprints.
+pub(crate) fn area_check(doc: &LabelDocument, cut_off: Vec<String>) -> AreaCheck {
     let width = doc.media.size.width.0;
     let length = doc.media.size.length.map(|l| l.0);
     let mut outside = Vec::new();
@@ -193,6 +195,11 @@ pub(crate) fn area_check(doc: &LabelDocument) -> AreaCheck {
             || length.is_some_and(|length| bottom > length + EDGE_TOLERANCE_UM);
         if past_width || past_length {
             outside.push(common.id.clone());
+        }
+    }
+    for id in cut_off {
+        if !outside.contains(&id) {
+            outside.push(id);
         }
     }
     if outside.is_empty() {
@@ -222,6 +229,27 @@ pub(crate) fn width_warning(label_width_um: i32, printer_width_um: Option<i32>) 
         "The label is {} mm wide but this printer prints up to {} mm. The right side may be cut off.",
         mm(label_width_um),
         mm(printer)
+    ))
+}
+
+/// What the screen says when text had to shrink a lot to fit. A notice: it prints.
+pub(crate) fn small_text_notice(small: &[(String, f32)]) -> Option<String> {
+    if small.is_empty() {
+        return None;
+    }
+    // One decimal, and none for a whole size.
+    let shown: Vec<String> = small
+        .iter()
+        .take(3)
+        .map(|(name, pt)| format!("{name} ({} pt)", (pt * 10.0).round() / 10.0))
+        .collect();
+    let mut list = shown.join(", ");
+    let more = small.len() - shown.len();
+    if more > 0 {
+        list.push_str(&format!(" and {more} more"));
+    }
+    Some(format!(
+        "Text shrinks to fit and may be too small to read: {list}. Check the preview."
     ))
 }
 
@@ -543,7 +571,7 @@ mod tests {
         let base = PrinterFacts {
             chosen: true,
             simulator: false,
-            server: false,
+            cannot_ask: false,
             scanning: false,
             seen: Some(true),
         };
@@ -572,7 +600,7 @@ mod tests {
         // A print server is never called ready: the app cannot see its printer.
         assert_eq!(
             printer_state(PrinterFacts {
-                server: true,
+                cannot_ask: true,
                 ..base
             }),
             PrinterState::NotChecked
@@ -588,12 +616,18 @@ mod tests {
         assert_eq!(PrinterState::Ready.word(), "Ready");
     }
 
+    /// The area check as the Print screen runs it for one copy.
+    fn checked(doc: &LabelDocument) -> AreaCheck {
+        let text = crate::preview::text_check(std::slice::from_ref(doc));
+        area_check(doc, text.cut_off)
+    }
+
     #[test]
     fn elements_inside_the_safe_margin_pass_the_area_check() {
         let doc = label(&rect("box", 3000, 3000, 44_000, 24_000));
-        assert_eq!(area_check(&doc), AreaCheck::Inside);
+        assert_eq!(checked(&doc), AreaCheck::Inside);
         assert_eq!(
-            area_check(&doc).sentence(),
+            checked(&doc).sentence(),
             "Everything is inside the printable area."
         );
     }
@@ -602,7 +636,7 @@ mod tests {
     fn content_past_the_safe_margin_is_said_plainly_never_called_inside() {
         // Touching the label edge exactly, or by less than a dot, still prints.
         let edge = label(&rect("box", 0, 0, 50_100, 30_000));
-        let check = area_check(&edge);
+        let check = checked(&edge);
         assert_eq!(check, AreaCheck::PastMargin(1, "3 mm".to_string()));
         assert!(
             check.ok() && !check.clean(),
@@ -618,7 +652,7 @@ mod tests {
             rect("b", 20_000, 1000, 10_000, 5000)
         ));
         assert_eq!(
-            area_check(&two).sentence(),
+            checked(&two).sentence(),
             "2 items reach past the 3 mm safe margin. They are inside the printable area, so they will print, but some printers may trim them."
         );
     }
@@ -630,20 +664,60 @@ mod tests {
             rect("inside", 3000, 3000, 10_000, 10_000),
             rect("wide", 45_000, 1000, 10_000, 10_000)
         ));
-        let check = area_check(&doc);
+        let check = checked(&doc);
         assert_eq!(check, AreaCheck::Outside(vec!["wide".to_string()]));
         assert!(!check.ok());
         assert!(check.sentence().contains("wide"), "{}", check.sentence());
         let above = label(&rect("up", 1000, -2000, 10_000, 10_000));
-        assert!(!area_check(&above).ok());
+        assert!(!checked(&above).ok());
         let below = label(&rect("low", 1000, 25_000, 10_000, 10_000));
-        assert!(!area_check(&below).ok());
+        assert!(!checked(&below).ok());
+    }
+
+    #[test]
+    fn text_drawn_past_the_label_edge_fails_the_area_check() {
+        let text = |body: &str, fit: &str| {
+            label(&format!(
+                r#"{{"type":"text","id":"line","frame":{{"x":3000,"y":3000,"w":44000,"h":6000}},"text":"{body}","sizePt":10.0,"fit":"{fit}"}}"#
+            ))
+        };
+        let long = "Prepped 04 Nov 10:00, use by 07 Nov 2026, keep cold";
+        assert_eq!(checked(&text("Short", "none")), AreaCheck::Inside);
+        // The frame is inside the label; the text it holds is not.
+        assert_eq!(
+            checked(&text(long, "none")),
+            AreaCheck::Outside(vec!["line".to_string()])
+        );
+        assert_eq!(checked(&text(long, "shrink")), AreaCheck::Inside);
+    }
+
+    #[test]
+    fn a_cut_off_element_is_told_how_to_fit() {
+        let text = AreaCheck::Outside(vec!["title".to_string()]).sentence();
+        assert_eq!(
+            text,
+            "title would be cut off. In Design, move it inside the label, or make its text fit its box: shorter, smaller or with more line spacing."
+        );
+    }
+
+    #[test]
+    fn text_that_shrank_a_lot_is_named_with_its_size() {
+        assert_eq!(small_text_notice(&[]), None);
+        assert_eq!(
+            small_text_notice(&[("note".to_string(), 4.096)]).as_deref(),
+            Some(
+                "Text shrinks to fit and may be too small to read: note (4.1 pt). Check the preview."
+            )
+        );
+        let many: Vec<(String, f32)> = (0..5).map(|n| (format!("e{n}"), 5.0)).collect();
+        let text = small_text_notice(&many).expect("a notice");
+        assert!(text.contains("e2 (5 pt) and 2 more"), "{text}");
     }
 
     #[test]
     fn a_hidden_element_is_not_checked() {
         let hidden = r#"{"type":"rect","id":"ghost","hidden":true,"frame":{"x":60000,"y":0,"w":5000,"h":5000},"strokeUm":200}"#;
-        assert_eq!(area_check(&label(hidden)), AreaCheck::Inside);
+        assert_eq!(checked(&label(hidden)), AreaCheck::Inside);
     }
 
     #[test]

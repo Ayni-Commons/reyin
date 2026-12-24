@@ -453,8 +453,9 @@ impl Session {
         self.settle_key(id, key, kept_at, result).map(Some)
     }
 
-    /// Make every kept key `by` older (tests: the expiry without waiting).
-    #[cfg(test)]
+    /// Make every kept key `by` older (tests: the expiry without waiting). The tests that use
+    /// it talk to a fake service over a Unix socket, so they are Unix only.
+    #[cfg(all(test, unix))]
     pub(super) fn age_kept(&self, by: Duration) {
         for (_, _, at) in self
             .kept
@@ -466,8 +467,8 @@ impl Session {
         }
     }
 
-    /// How many keys wait for a retry (tests).
-    #[cfg(test)]
+    /// How many keys wait for a retry (tests; Unix only, like [`Self::age_kept`]).
+    #[cfg(all(test, unix))]
     pub(super) fn kept_keys(&self) -> usize {
         self.kept
             .lock()

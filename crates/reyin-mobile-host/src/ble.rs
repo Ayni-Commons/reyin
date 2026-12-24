@@ -322,8 +322,36 @@ pub unsafe extern "C" fn reyin_host_notify(connection: u64, data: *const u8, len
     // SAFETY: the caller promises `len` readable bytes at `data` for this call, and `len` was
     // just bounded.
     let packet = unsafe { std::slice::from_raw_parts(data, len) }.to_vec();
+    deliver(connection, packet);
+}
+
+/// Queues `packet` for the live link `connection`; anything else is dropped. Never blocks.
+fn deliver(connection: u64, packet: Vec<u8>) {
     if let Some(link) = links().get(&connection).filter(|link| link.live) {
         let _ = link.notify.try_send(packet);
+    }
+}
+
+/// A notification of `connection` from the Kotlin host (`android.rs`): `length` is the Java
+/// array's length and `copy` reads that many bytes out of it.
+///
+/// The same rules as [`reyin_host_notify`], checked before a byte is copied: a length that is
+/// negative, zero or over [`MAX_PAYLOAD`], or a token that is not live, drops the packet unread.
+/// A copy that fails delivers nothing.
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn take_notification(
+    connection: u64,
+    length: i32,
+    copy: impl FnOnce(usize) -> Option<Vec<u8>>,
+) {
+    let Some(length) = crate::bridge::copy_length(length, MAX_PAYLOAD).filter(|&n| n > 0) else {
+        return;
+    };
+    if !is_live(connection) {
+        return;
+    }
+    if let Some(packet) = copy(length) {
+        deliver(connection, packet);
     }
 }
 

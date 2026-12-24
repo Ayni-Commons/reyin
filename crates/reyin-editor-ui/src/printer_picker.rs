@@ -355,6 +355,8 @@ pub fn PrinterPickerView(
     #[props(default)] initial_setup: Option<PrinterEntry>,
     // Told when a printer was typed in by hand (the Print screen counts it as seen).
     #[props(default)] on_added: Option<EventHandler<PrinterEntry>>,
+    // What the last finished search listed; `None` before one has finished.
+    #[props(default)] last_seen: Option<Vec<PrinterEntry>>,
 ) -> Element {
     let mut setup = use_signal(|| None::<SetupSession>);
     let mut seeded = use_signal(|| false);
@@ -395,6 +397,14 @@ pub fn PrinterPickerView(
                         && !chosen.is_empty()
                         && choice_for_row(&p, &chosen) == chosen;
                     let shown_profile = applied.clone().unwrap_or_else(|| p.profile_id.clone());
+                    let missed = !scanning()
+                        && last_seen.as_ref().is_some_and(|seen| {
+                            !seen.iter().any(|entry| entry.device == p.device)
+                        });
+                    let status = match row_status(&p, applied.is_some(), scanning()) {
+                        "Ready" if missed => crate::print::one::PrinterState::NotSeen.word(),
+                        word => word,
+                    };
                     let entry_for_change = p.clone();
                     let entry_for_enter = p.clone();
                     let entry_for_setup = p.clone();
@@ -431,7 +441,7 @@ pub fn PrinterPickerView(
                                 }
                                 span { class: "printer-copy",
                                     b { "{p.name}" }
-                                    small { "{transport_label(p.device.kind)} · {row_status(&p, applied.is_some(), scanning())}" }
+                                    small { "{transport_label(p.device.kind)} · {status}" }
                                     if setup_needed { small { "Choose a profile before printing." } }
                                     else { small { "Profile: {shown_profile}" } }
                                 }

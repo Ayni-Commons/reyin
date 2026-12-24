@@ -1,6 +1,14 @@
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -191,13 +191,6 @@
+@@ -56,7 +56,6 @@
+ default = [
+     "tokio_runtime",
+     "transparent",
+-    "devtools",
+ ]
+ devtools = [
+     "wry/devtools",
+@@ -191,13 +190,6 @@
  version = "2.6"
  features = ["const-generics"]
  
@@ -14,18 +22,17 @@
  [dependencies.thiserror]
  version = "2.0.12"
  
-@@ -265,7 +258,18 @@
- [target.'cfg(target_os = "android")'.dependencies.tungstenite]
+@@ -266,6 +258,17 @@
  version = "0.28.0"
  features = ["rustls"]
-+
+ 
 +[target.'cfg(not(target_os = "ios"))'.dependencies.tao]
 +version = "0.34.0"
 +features = [
 +    "rwh_05",
 +    "rwh_05",
 +]
- 
++
 +[target.'cfg(target_os = "ios")'.dependencies.tao]
 +version = "0.37.1"
 +features = ["rwh_05"]

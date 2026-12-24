@@ -200,7 +200,7 @@ fn write_atomic(
 
 /// Saves a label file in `dir`, never over an existing file (a `-2`, `-3`, ... is added);
 /// returns where it went.
-#[cfg(any(feature = "desktop", kind_mobile))]
+#[cfg(any(feature = "desktop", all(kind_mobile, not(target_os = "android"))))]
 fn save_label_in(dir: &std::path::Path, file_name: &str, text: &str) -> Result<String, String> {
     use std::io::Write as _;
     let ext = format!(".{}", reyin_editor_core::store::LABEL_EXTENSION);
@@ -419,7 +419,11 @@ fn backup_library_text(text: &str) -> String {
 
 /// Save a label file in the documents folder, never over an existing file (a `-2`, `-3`, ...
 /// is added); returns where it went.
-#[cfg(kind_mobile)]
+///
+/// Not built for Android: it has no documents folder the person can reach, so a label is saved
+/// only through the system save window, to the place the person picks (`mobile_native`). No
+/// label is ever written into the app's own folder, and the "last saved" setting stays empty.
+#[cfg(all(kind_mobile, not(target_os = "android")))]
 pub(crate) fn save_label_file(file_name: &str, text: &str) -> Result<String, String> {
     let documents = crate::mobile_native::roots()?.documents;
     save_label_in(&documents, file_name, text)
@@ -951,6 +955,9 @@ mod desktop_tests {
     /// A settings write that the app data folder refuses must not destroy the
     /// previous value, and the setup screen must say the choice was not kept. The
     /// write is a temp file plus rename, so the old setting stays whole.
+    // Unix only: the refusal is a read-only folder (mode 0555), which Windows has no way to
+    // make for a folder, so there the test would pass without proving anything.
+    #[cfg(unix)]
     #[test]
     fn a_refused_setting_write_keeps_the_previous_value_and_the_setup_says_so() {
         let _guard = TEST_SETTINGS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -967,46 +974,41 @@ mod desktop_tests {
         assert!(crate::print::prefs::save_last_printer(&old));
         assert!(crate::print::prefs::last_printer_kept(&old));
 
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let read_only = |mode: u32| {
-                let mut perms = std::fs::metadata(&dir).expect("settings dir").permissions();
-                perms.set_mode(mode);
-                std::fs::set_permissions(&dir, perms).expect("chmod");
-            };
-            read_only(0o555);
-            let refused = std::fs::File::create(dir.join("probe")).is_err();
-            if refused {
-                let mut app = String::new();
-                assert!(crate::print_tab::apply_setup_draft(&new, &mut app));
-                assert_eq!(app, new, "the choice applies for this session");
-                assert!(
-                    !crate::print::prefs::last_printer_kept(&new),
-                    "the refused write is not reported as kept"
-                );
-                // The previous printer is still the one the next run restores.
-                assert_eq!(
-                    crate::print::prefs::load_last_printer().as_deref(),
-                    Some(old.as_str())
-                );
-                assert_eq!(
-                    crate::print_tab::setup_keep_note(true, false, true),
-                    Some(crate::print_tab::NOT_KEPT_SENTENCE)
-                );
-                // Retrying in a writable folder keeps the new choice.
-                read_only(0o755);
-                assert!(crate::print::prefs::save_last_printer(&new));
-                assert!(crate::print::prefs::last_printer_kept(&new));
-                assert_eq!(crate::print_tab::setup_keep_note(true, true, true), None);
-            } else {
-                // Running as a user the filesystem ignores (root): nothing to test.
-                let _ = std::fs::remove_file(dir.join("probe"));
-                read_only(0o755);
-            }
+        use std::os::unix::fs::PermissionsExt;
+        let read_only = |mode: u32| {
+            let mut perms = std::fs::metadata(&dir).expect("settings dir").permissions();
+            perms.set_mode(mode);
+            std::fs::set_permissions(&dir, perms).expect("chmod");
+        };
+        read_only(0o555);
+        let refused = std::fs::File::create(dir.join("probe")).is_err();
+        if refused {
+            let mut app = String::new();
+            assert!(crate::print_tab::apply_setup_draft(&new, &mut app));
+            assert_eq!(app, new, "the choice applies for this session");
+            assert!(
+                !crate::print::prefs::last_printer_kept(&new),
+                "the refused write is not reported as kept"
+            );
+            // The previous printer is still the one the next run restores.
+            assert_eq!(
+                crate::print::prefs::load_last_printer().as_deref(),
+                Some(old.as_str())
+            );
+            assert_eq!(
+                crate::print_tab::setup_keep_note(true, false, true),
+                Some(crate::print_tab::NOT_KEPT_SENTENCE)
+            );
+            // Retrying in a writable folder keeps the new choice.
+            read_only(0o755);
+            assert!(crate::print::prefs::save_last_printer(&new));
+            assert!(crate::print::prefs::last_printer_kept(&new));
+            assert_eq!(crate::print_tab::setup_keep_note(true, true, true), None);
+        } else {
+            // Running as a user the filesystem ignores (root): nothing to test.
+            let _ = std::fs::remove_file(dir.join("probe"));
+            read_only(0o755);
         }
-        #[cfg(not(unix))]
-        eprintln!("skipped: a POSIX read-only folder is needed");
 
         set_test_root(None);
         std::fs::remove_dir_all(&root).ok();

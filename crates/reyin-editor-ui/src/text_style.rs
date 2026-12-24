@@ -340,7 +340,7 @@ mod tests {
         doc.elements.clear();
         doc.elements
             .push(serde_json::from_value(text).expect("a text element"));
-        doc.schema_version = reyin_model::label::LABEL_SCHEMA_VERSION;
+        doc.schema_version = reyin_model::label::TEXT_RUNS_SCHEMA_VERSION;
         Editor::new(doc)
     }
 

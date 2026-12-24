@@ -24,7 +24,9 @@ pub(crate) fn command() -> Command {
                 .long("data-dir")
                 .value_name("DIR")
                 .value_parser(value_parser!(PathBuf))
-                .help("Data directory for the journal, spool and profiles")
+                .help(
+                    "Data directory for the journal, spool and profiles (also read from REYIN_DATA_DIR; this flag wins)",
+                )
                 .global(true),
         )
         .arg(

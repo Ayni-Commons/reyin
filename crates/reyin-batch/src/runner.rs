@@ -100,8 +100,8 @@ use crate::limits::{
 use crate::runner_host::job_gone;
 use crate::{
     BatchConfig, BatchError, BatchId, BatchOp, BatchPauseReason, BatchPlan, BatchState,
-    BatchTransition, CancelOrigin, Chunk, ChunkKey, ChunkSubmission, ResumeFrom, RowCounts, RowOp,
-    RowState, RowUpdate, RunnerHost, RunnerStore, reconcile_chunk_rows,
+    BatchTransition, CancelOrigin, Chunk, ChunkKey, ChunkSubmission, JobSnapshot, ResumeFrom,
+    RowCounts, RowOp, RowState, RowUpdate, RunnerHost, RunnerStore, reconcile_chunk_rows,
 };
 use reyin_model::ErrorCode;
 
@@ -411,6 +411,14 @@ pub struct Runner<S, H> {
     lane_media: BTreeMap<u32, u32>,
     /// Lanes that wait for a person to confirm a roll: lane to the media wanted.
     holds: BTreeMap<u32, u32>,
+    /// Lanes with a chunk job core held at a restart that stayed held after the person's
+    /// resume, because an earlier chunk of the lane still waited. `drive` releases it once that
+    /// chunk no longer waits, and no later chunk of the lane is sent before.
+    held_back: BTreeSet<u32>,
+    /// Lanes with a live job that core no longer resumes ([`expired`]), as the last `sync` read
+    /// them. No later chunk of such a lane is sent: its labels would come out after a gap that
+    /// only a person can fill.
+    expired_lanes: BTreeSet<u32>,
 }
 
 impl<S, H> std::fmt::Debug for Runner<S, H> {
@@ -518,6 +526,12 @@ fn step(row: RowState, op: RowOp) -> Result<RowState, BatchError> {
     row.apply(op)
 }
 
+/// Core held the job because it waited for a person for 24 hours: it never resumes it, and its
+/// labels not yet sent are never sent.
+pub(crate) fn expired(job: &JobSnapshot) -> bool {
+    job.state == JobState::Held && matches!(job.pause_reason, Some(PauseReason::Expired))
+}
+
 fn map_active(
     rows: &[RowState],
     f: impl Fn(RowState) -> Result<RowState, BatchError>,
@@ -577,6 +591,8 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
             next_chunk,
             lane_media: BTreeMap::new(),
             holds: BTreeMap::new(),
+            held_back: BTreeSet::new(),
+            expired_lanes: BTreeSet::new(),
         })
     }
 
@@ -680,6 +696,8 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
             next_chunk,
             lane_media,
             holds: BTreeMap::new(),
+            held_back: BTreeSet::new(),
+            expired_lanes: BTreeSet::new(),
         };
         r.adopt_recorded().await?;
         let open = matches!(
@@ -688,6 +706,9 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
         );
         if r.setup.contains_secrets && open {
             r.sync().await?;
+            // Canceled before the batch can finish, so a crash in between cancels them again at
+            // the next start.
+            r.cancel_secret_jobs().await?;
             r.give_up_secret_rows().await?;
         } else {
             // Pause first, so no printer-pause logic can ever restart a batch by itself.
@@ -709,6 +730,11 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
             if stale_pause || r.state.after_restart(r.setup.auto_resume) != r.state {
                 r.transition(BatchOp::Pause, Some(BatchPauseReason::Restart))
                     .await?;
+            }
+            // Still running only under `auto_resume`: a person chose ahead of time that a
+            // restart continues, so the chunk jobs core held at the restart are released.
+            if r.state == BatchState::Running {
+                r.resume_printer_waits(false).await?;
             }
             r.sync().await?;
             if matches!(r.state, BatchState::Canceling | BatchState::Canceled) {
@@ -814,6 +840,13 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
     /// doubtful label is left to [`resolve_interrupted`](Self::resolve_interrupted), which asks
     /// the person what to do with it.
     ///
+    /// A chunk job that core held at a restart before it started (`Held` with reason
+    /// `HostRestarted`) is released: nothing of it was sent, and this resume is the person's
+    /// decision that core waits for. While an earlier chunk of the same printer still waits
+    /// (paused, or held for any reason, such as a chunk cut off mid-print that expired), the
+    /// held chunk stays held, so it never prints ahead of that chunk; [`drive`](Self::drive)
+    /// releases it once the earlier chunk no longer waits, without a second resume.
+    ///
     /// # Errors
     /// `InvalidState` outside `Running` and `Paused`; store errors; core's refusal to resume a
     /// held job (the printer is not ready yet). Then the batch state is unchanged; a job resumed
@@ -830,7 +863,7 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
                 state: self.state,
             });
         }
-        self.resume_printer_waits().await?;
+        self.resume_printer_waits(true).await?;
         if self.state == BatchState::Running {
             return Ok(());
         }
@@ -844,11 +877,21 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
         Ok(())
     }
 
-    /// Resume the live chunk jobs that core holds for a printer fault with nothing doubtful
-    /// (see [`resume`](Self::resume)). A job core no longer knows is skipped (`sync` settles
-    /// it), and so is a job the host cannot resume (`E_UNSUPPORTED_OPTION`: the default host
-    /// cannot resume any): it keeps waiting and pauses the batch again, as before.
-    async fn resume_printer_waits(&mut self) -> Result<(), BatchError> {
+    /// Resume the live chunk jobs that core holds for a printer fault with nothing doubtful,
+    /// and release those core held at a restart (see [`resume`](Self::resume)). A job core no
+    /// longer knows is skipped (`sync` settles it), and so is a job the host cannot resume or
+    /// release (`E_UNSUPPORTED_OPTION`: the default host can do neither): it keeps waiting and
+    /// pauses the batch again, as before. With `faults` false only the restart holds are
+    /// released.
+    ///
+    /// A restart hold is released only when no earlier chunk of its lane (its printer) still
+    /// waits after this pass: otherwise core would start it as soon as that chunk stops
+    /// occupying the printer (an expiry, say), ahead of the labels the person has not settled.
+    async fn resume_printer_waits(&mut self, faults: bool) -> Result<(), BatchError> {
+        // Lanes with a chunk that still waits, in chunk order, and those with a restart hold
+        // kept behind it. The latter replaces `held_back` only when the whole pass succeeded.
+        let mut waiting: BTreeSet<u32> = BTreeSet::new();
+        let mut held_back: BTreeSet<u32> = BTreeSet::new();
         for i in 0..self.chunks.len() {
             let Some(job) = self.chunks[i].job else {
                 continue;
@@ -856,11 +899,38 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
             if !self.chunks[i].live {
                 continue;
             }
+            let lane = self.chunks[i].lane.id;
             let snap = match self.host.job_snapshot(&job).await {
                 Ok(s) => s,
                 Err(e) if job_gone(&e) => continue,
                 Err(e) => return Err(e.into()),
             };
+            if snap.state == JobState::Held
+                && matches!(snap.pause_reason, Some(PauseReason::HostRestarted))
+            {
+                if waiting.contains(&lane) {
+                    held_back.insert(lane);
+                    continue;
+                }
+                match self.host.release_job(&job).await {
+                    Ok(()) => {
+                        self.noted.remove(&self.chunks[i].chunk.chunk_no);
+                    }
+                    Err(e) if job_gone(&e) => {}
+                    Err(e) if e.code == ErrorCode::EUnsupportedOption => {
+                        waiting.insert(lane);
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+                continue;
+            }
+            let still_waits = matches!(snap.state, JobState::Paused | JobState::Held);
+            if !faults {
+                if still_waits {
+                    waiting.insert(lane);
+                }
+                continue;
+            }
             let printer_fault = matches!(
                 snap.pause_reason,
                 Some(PauseReason::Printer { .. } | PauseReason::Offline)
@@ -869,6 +939,9 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
                 || !printer_fault
                 || snap.labels_sent > snap.labels_confirmed
             {
+                if still_waits {
+                    waiting.insert(lane);
+                }
                 continue;
             }
             match self
@@ -882,10 +955,13 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
                     self.noted.remove(&self.chunks[i].chunk.chunk_no);
                 }
                 Err(e) if job_gone(&e) => {}
-                Err(e) if e.code == ErrorCode::EUnsupportedOption => {}
+                Err(e) if e.code == ErrorCode::EUnsupportedOption => {
+                    waiting.insert(lane);
+                }
                 Err(e) => return Err(e.into()),
             }
         }
+        self.held_back = held_back;
         Ok(())
     }
 
@@ -940,6 +1016,9 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
         let mut submitted = 0;
         match self.state {
             BatchState::Running => {
+                if !self.held_back.is_empty() {
+                    self.resume_printer_waits(false).await?;
+                }
                 submitted = self.submit_window().await?;
                 self.settle().await?;
             }
@@ -1094,6 +1173,7 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
             CancelOrigin::Other
         };
         let mut paused_now = false;
+        let mut live: BTreeMap<usize, JobSnapshot> = BTreeMap::new();
         for i in 0..self.chunks.len() {
             let Some(job) = self.chunks[i].job else {
                 continue;
@@ -1140,11 +1220,48 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
             } else {
                 self.noted.remove(&no);
             }
+            if !snap.state.is_terminal() {
+                live.insert(i, snap);
+            }
         }
-        // The printer problem is gone: carry on.
+        self.expired_lanes = live
+            .iter()
+            .filter(|(_, s)| expired(s))
+            .map(|(i, _)| self.chunks[*i].lane.id)
+            .collect();
+        if !self.expired_lanes.is_empty() {
+            // Core no longer resumes an expired job, but that is no sign that the printer problem
+            // went away: nothing is sent by itself after it.
+            paused_now = true;
+            // A printer pause now says why it waits; and when nothing else can move, only a
+            // person can end the batch, so it must not show as printing or offer to continue.
+            let other_printer_pause = self.state == BatchState::Paused
+                && matches!(
+                    &self.reason,
+                    Some(BatchPauseReason::Printer { reason }) if *reason != PauseReason::Expired
+                );
+            // A restart pause (a printer pause becomes one at recovery) would offer Continue,
+            // which could move nothing.
+            let restart_pause = self.state == BatchState::Paused
+                && matches!(self.reason, Some(BatchPauseReason::Restart));
+            let stuck =
+                (self.state == BatchState::Running || restart_pause) && !self.can_go_on(&live);
+            if other_printer_pause || stuck {
+                let reason = BatchPauseReason::Printer {
+                    reason: PauseReason::Expired,
+                };
+                self.transition(BatchOp::Pause, Some(reason)).await?;
+            }
+        }
+        // The printer problem is gone: carry on. Not after an expiry: the expired job ending (a
+        // cancel from elsewhere, say) proves nothing about the printer, and its unsent labels
+        // leave a gap that only a person can fill, so only a person's resume lifts that pause.
         if !paused_now
             && self.state == BatchState::Paused
-            && matches!(self.reason, Some(BatchPauseReason::Printer { .. }))
+            && matches!(
+                &self.reason,
+                Some(BatchPauseReason::Printer { reason }) if *reason != PauseReason::Expired
+            )
         {
             self.transition(BatchOp::Resume, None).await?;
         }
@@ -1179,7 +1296,11 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
                 continue;
             }
             let lane = self.chunks[i].lane;
-            if blocked.contains(&lane.id) {
+            // A restart hold kept behind a waiting chunk goes first: nothing later overtakes it.
+            if blocked.contains(&lane.id)
+                || self.held_back.contains(&lane.id)
+                || self.expired_lanes.contains(&lane.id)
+            {
                 continue;
             }
             let live = self.live_in_lane(lane.id);
@@ -1205,6 +1326,51 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
             return Some(i);
         }
         None
+    }
+
+    /// Whether anything of the batch can still move once a person resumes it, given the snapshots
+    /// of its live jobs by chunk index: a job that is not held (core runs it, or a resume or a
+    /// person's choice continues it), a restart hold with nothing waiting ahead of it on its
+    /// printer (a resume releases it), or a chunk not sent yet that [`next_sendable`] would send.
+    /// A job core holds for another reason, an expired one among them, moves no more, and
+    /// nothing is sent after an expired job on its printer.
+    ///
+    /// [`next_sendable`]: Self::next_sendable
+    pub(crate) fn can_go_on(&self, live: &BTreeMap<usize, JobSnapshot>) -> bool {
+        let window = u32::from(self.setup.window);
+        // As in `resume_printer_waits`: lanes with a chunk that waits, and those with a restart
+        // hold kept behind it, which keeps every later chunk of the lane back; and as in `sync`,
+        // lanes with an expired job.
+        let mut waiting: BTreeSet<u32> = BTreeSet::new();
+        let mut held_back: BTreeSet<u32> = live
+            .iter()
+            .filter(|(_, s)| expired(s))
+            .map(|(i, _)| self.chunks[*i].lane.id)
+            .collect();
+        for (i, c) in self.chunks.iter().enumerate() {
+            let lane = c.lane.id;
+            match live.get(&i) {
+                Some(s) if s.state == JobState::Held => {
+                    let restart = matches!(s.pause_reason, Some(PauseReason::HostRestarted));
+                    if restart && !waiting.contains(&lane) {
+                        return true;
+                    }
+                    if restart {
+                        held_back.insert(lane);
+                    }
+                    waiting.insert(lane);
+                }
+                Some(_) => return true,
+                None if matches!(c.phase(), Phase::Unsent | Phase::Recorded)
+                    && !held_back.contains(&lane)
+                    && self.live_in_lane(lane) < window =>
+                {
+                    return true;
+                }
+                None => {}
+            }
+        }
+        false
     }
 
     /// Submit chunk `i` once. Returns whether a new job was created.
@@ -1355,10 +1521,31 @@ impl<S: RunnerStore, H: RunnerHost> Runner<S, H> {
             self.transition(BatchOp::Resume, None).await?;
         }
         // The batch finishes even when a core job is still listed: a job of a secret
-        // batch that outlived the process sits paused (`SecretsNotRetained`) and its rows
+        // batch that outlived the process sits held (`SecretsNotRetained`) and its rows
         // are already `Interrupted`; nothing here ever sends them again.
         if let Some(op) = self.state.settle(&self.counts()) {
             self.transition(op, None).await?;
+        }
+        Ok(())
+    }
+
+    /// Cancel the chunk jobs a secret batch still has in core after a restart. Their values
+    /// were never stored, so core holds them (`SecretsNotRetained`) and they can never print;
+    /// left alone they would outlive the finished batch where no item and no Stop reaches
+    /// them. Their rows are already `Interrupted` and stay so.
+    async fn cancel_secret_jobs(&mut self) -> Result<(), BatchError> {
+        for i in 0..self.chunks.len() {
+            let Some(job) = self.chunks[i].job else {
+                continue;
+            };
+            if !self.chunks[i].live {
+                continue;
+            }
+            match self.host.cancel_job(&job).await {
+                Ok(()) => {}
+                Err(e) if job_gone(&e) => {}
+                Err(e) => return Err(e.into()),
+            }
         }
         Ok(())
     }

@@ -1,5 +1,5 @@
-//! One-time removal of value-derived bytes that builds before CORE-S1 (finding
-//! CUR-03) left in the journal file.
+//! One-time removal of value-derived bytes that earlier builds left in
+//! the journal file.
 //!
 //! Those builds stored the SHA-256 of the resolved label document in
 //! `jobs.source_sha256` for jobs with secret values, and did not use

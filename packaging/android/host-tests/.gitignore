@@ -1,0 +1,7 @@
+# Copied in by test.sh from the installed Flutter SDK, then checked against a known SHA-256.
+/gradlew
+/gradlew.bat
+/gradle/wrapper/gradle-wrapper.jar
+/.gradle/
+/.kotlin/
+/build/

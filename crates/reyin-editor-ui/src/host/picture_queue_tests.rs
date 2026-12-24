@@ -257,6 +257,34 @@ fn after_a_restart_a_stored_picture_is_listed_a_secret_one_is_gone_and_nothing_p
 }
 
 #[test]
+fn the_first_count_after_a_restart_finds_the_stored_items_and_prints_nothing() {
+    let rig = rig();
+    add(&rig, 0, 1, false);
+    rig.engine.shutdown();
+    // The toolbar's count alone, before anything else opened the queue.
+    assert_eq!(run(rig.api.queue_len()).expect("len"), 1);
+    assert!(
+        rig.engine.pinned() >= 1,
+        "a queue with items keeps the engine"
+    );
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(printed(&rig), vec![0, 0], "counting is never a resume");
+}
+
+#[test]
+fn counting_an_empty_queue_after_a_start_lets_the_engine_go() {
+    let rig = rig();
+    rig.engine.shutdown();
+    assert!(rig.engine.has_journal());
+    let uses = rig.engine.uses();
+    assert_eq!(run(rig.api.queue_len()).expect("len"), 0);
+    assert!(!rig.engine.is_running(), "the data folder is free again");
+    // Looked at once: the timer's next counts do not build it again.
+    assert_eq!(run(rig.api.queue_len()).expect("len"), 0);
+    assert_eq!(rig.engine.uses(), uses + 1);
+}
+
+#[test]
 fn a_secret_label_is_not_on_disk_before_or_after_it_prints() {
     let mut rig = rig();
     let secret = png_of(41_000);

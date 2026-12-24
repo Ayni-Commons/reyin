@@ -48,6 +48,15 @@ pub enum LayoutWarning {
         /// Element id.
         element: String,
     },
+    /// Some text of the element is cut off, even when its frame is inside the
+    /// label: it is drawn past the label edge, or dots of it are never drawn
+    /// (outside the box of inverted text, before the start of a line that
+    /// overflows there, or outside a table cell that clips). A text element set
+    /// to clip is not reported for what its own box removes.
+    TextCutOff {
+        /// Element id.
+        element: String,
+    },
     /// The element extends past the print head.
     OutsideHead {
         /// Element id.
@@ -234,11 +243,18 @@ impl std::fmt::Debug for Layout {
 pub(crate) const MAX_PAGE_DOTS: u128 = 100_000_000;
 /// Display-list bitmap budget (masks are shared by `repeat` cells).
 pub(crate) const MAX_DISPLAY_BYTES: usize = 256 * 1024 * 1024;
-/// QR modules smaller than this (µm) draw a "may not scan" warning. Owner policy
-/// (2026-11-16): a module of at least the 0.4 mm floor scans on phones, so nothing at or
+/// QR modules smaller than this (µm) draw a "may not scan" warning. A module of at least the 0.4 mm floor scans on phones, so nothing at or
 /// above the floor warns (four dots at 203 dpi, 0.49 mm, is fine); the warning stays as a
 /// safety net for a document that somehow holds a smaller module.
 const QR_DENSE_BELOW_UM: i32 = reyin_model::label::QR_MIN_MODULE_UM;
+/// How far drawn text may pass a label edge before it counts as cut off: rounding
+/// to whole dots can move an edge by about one. The editor's printable-area check
+/// allows element frames the same.
+const EDGE_TOLERANCE_UM: i64 = 130;
+/// Whether ink `dots` beyond where it is kept is more than rounding.
+pub(crate) fn past_tolerance(dots: i64, per_inch: u16) -> bool {
+    dots.saturating_mul(25_400) > EDGE_TOLERANCE_UM * i64::from(per_inch)
+}
 /// Table cell padding (µm).
 const CELL_PAD_UM: i32 = 500;
 
@@ -328,6 +344,7 @@ pub(crate) fn layout_document(
     let mut cells: Vec<Vec<Item>> = Vec::new();
     let mut budget = Budget::default();
     let mut lowest_um = 0i64; // bottom of the lowest visible element (µm, cell coords)
+    let mut text_ink = Vec::new();
 
     let cell_docs: Vec<&ResolvedLabel> = if docs.len() == 1 {
         vec![doc]
@@ -356,6 +373,7 @@ pub(crate) fn layout_document(
                 right: cell_w_um.0.saturating_sub(margins.right.0),
             },
             lowest_um: &mut lowest_um,
+            text_ink: &mut text_ink,
         };
         let space = FrameSpace::default();
         walk(&mut ctx, &cell_doc.elements, &space)?;
@@ -483,6 +501,20 @@ pub(crate) fn layout_document(
         }
     }
 
+    let um = |dots: i64, per_inch: u16| {
+        i64::from(Dots(u32::try_from(dots).unwrap_or(0)).to_um(per_inch).0)
+    };
+    for (element, (left, top, right, bottom)) in text_ink {
+        let cut = um(-left, dpi.x) > EDGE_TOLERANCE_UM
+            || um(-top, dpi.y) > EDGE_TOLERANCE_UM
+            || um(right, dpi.x) > i64::from(cell_w_um.0) + EDGE_TOLERANCE_UM
+            || um(bottom, dpi.y) > i64::from(length_um.0) + EDGE_TOLERANCE_UM;
+        let warning = LayoutWarning::TextCutOff { element };
+        if cut && !warnings.contains(&warning) {
+            warnings.push(warning);
+        }
+    }
+
     // Backstop: the composed page bitmap must fit.
     let area = u128::from(grid_width) * u128::from(length_dots);
     if area > MAX_PAGE_DOTS {
@@ -582,7 +614,13 @@ pub(crate) struct CellCtx<'a> {
     /// rather than its length.
     head_across_x: bool,
     lowest_um: &'a mut i64,
+    /// (id, ink box) of text that may reach past the label, checked once the
+    /// length is known.
+    text_ink: &'a mut Vec<(String, InkBox)>,
 }
+
+/// Left, top, right and bottom of drawn dots, in cell coordinates.
+type InkBox = (i64, i64, i64, i64);
 
 /// The coordinate space of a group level: local point `p` maps to the parent as
 /// (`ox`, `oy`) + `p` rotated `rot` clockwise around the pivot (`cx`, `cy`) — the
@@ -846,6 +884,16 @@ fn warn_missing_glyphs(ctx: &mut CellCtx<'_>, id: &str, mask: &TextMask) {
     }
 }
 
+/// Record `TextCutOff` once per element.
+fn warn_cut_off(ctx: &mut CellCtx<'_>, id: &str) {
+    let warning = LayoutWarning::TextCutOff {
+        element: id.to_string(),
+    };
+    if !ctx.warnings.contains(&warning) {
+        ctx.warnings.push(warning);
+    }
+}
+
 /// Extend an element's recorded physical bottom with painted ink, in dots. The
 /// bottom-edge check compares these µm values with the safe bottom.
 fn extend_bottom(ctx: &mut CellCtx<'_>, id: &str, bottom_dots: i64) {
@@ -1020,6 +1068,16 @@ fn text_element(
         });
     }
     warn_missing_glyphs(ctx, &el.common.id, &mask);
+    // An inverted box is all there is to draw on. What `Clip` removes is what
+    // the person asked for.
+    let cut = if el.invert {
+        mask.cut_anywhere
+    } else {
+        mask.cut_at_start
+    };
+    if cut && el.fit != TextFit::Clip {
+        warn_cut_off(ctx, &el.common.id);
+    }
     // Clip/invert masks are frame-sized; vertical alignment must not move the
     // frame window (it would leave the element frame when content is shorter).
     let frame_sized = el.invert || el.fit == TextFit::Clip;
@@ -1032,7 +1090,33 @@ fn text_element(
     // A slanted first letter can lean left of the text origin; the mask then
     // starts that many dots before the frame, so the origin stays on its edge.
     let x = x - i64::from(mask.left);
-    blit_rotated(ctx, frame, rotation, x, y + off, mask.mask)
+    blit_rotated(ctx, frame, rotation, x, y + off, mask.mask)?;
+    record_text_ink(ctx, &el.common.id);
+    Ok(())
+}
+
+/// Note where the dots of the text just pushed lie. The mask itself may be larger
+/// than its ink, so the dots are measured.
+fn record_text_ink(ctx: &mut CellCtx<'_>, id: &str) {
+    let Some(Item::Blit { x, y, mask }) = ctx.items.last() else {
+        return;
+    };
+    let mut ink: Option<InkBox> = None;
+    for row in 0..mask.height() {
+        for column in (0..mask.width()).filter(|&column| mask.dot(column, row)) {
+            let (px, py) = (x + i64::from(column), y + i64::from(row));
+            let (left, top, right, bottom) = ink.unwrap_or((px, py, px + 1, py + 1));
+            ink = Some((
+                left.min(px),
+                top.min(py),
+                right.max(px + 1),
+                bottom.max(py + 1),
+            ));
+        }
+    }
+    if let Some(ink) = ink {
+        ctx.text_ink.push((id.to_string(), ink));
+    }
 }
 
 /// Blit a content-sized mask at (`bx`, `by`), rotated around the frame centre.
@@ -1078,6 +1162,9 @@ fn text_run(
         .fonts
         .shape_text(text, style, &[], (frame.2, frame.3), spec)?;
     warn_missing_glyphs(ctx, id, &mask);
+    if mask.cut_at_start {
+        warn_cut_off(ctx, id);
+    }
     let off = valign_offset(valign, frame.3, mask.content_h);
     extend_bottom(ctx, id, frame.1 + off + i64::from(mask.mask.height()));
     push_item(
@@ -1091,7 +1178,9 @@ fn text_run(
     .map_err(|e| match e {
         RenderError::TooLarge(m) => RenderError::TooLarge(format!("{id}: {m}")),
         other => other,
-    })
+    })?;
+    record_text_ink(ctx, id);
+    Ok(())
 }
 
 fn date_element(
@@ -1703,6 +1792,8 @@ fn table_element(
     let pad = i64::from(CELL_PAD_UM) * i64::from(dpi.x) / 25_400;
 
     let mut cy = y;
+    // The smallest size a cell of this table had to shrink to.
+    let mut shrunk_to: Option<f32> = None;
     let last_row = el.rows.len().saturating_sub(1);
     for (row_index, row) in el.rows.iter().enumerate() {
         let mut row_h = 1u32;
@@ -1714,8 +1805,21 @@ fn table_element(
             let cw = col_dots.get(i).copied().unwrap_or(0);
             let content_w = cw.saturating_sub((pad * 2) as u32);
             let mask = shape_cell(ctx, cell, content_w)?;
+            // A column narrower than its padding draws none of its text.
+            if content_w == 0 && !cell.text.trim().is_empty() {
+                warn_cut_off(ctx, &el.common.id);
+            }
             if let Some(m) = &mask {
                 warn_missing_glyphs(ctx, &el.common.id, m);
+                // What a cell's own edges remove is found when it is composed. A tall
+                // accent lost above the line is not reported: a cell has no line
+                // spacing, so the person could do nothing about it.
+                if (cell.invert && m.cut_at_side) || m.cut_at_start {
+                    warn_cut_off(ctx, &el.common.id);
+                }
+                if m.shrunk {
+                    shrunk_to = Some(shrunk_to.map_or(m.used_pt, |pt| pt.min(m.used_pt)));
+                }
                 row_h = row_h.max(m.content_h.saturating_add(2));
             }
             // An inverted cell is a black box even without text: give it one line
@@ -1735,25 +1839,37 @@ fn table_element(
                 // black box covers the whole cell (padding included); clipped
                 // text keeps only the glyphs inside the content area.
                 if cell.invert {
-                    let mask = cell_mask(
+                    let (mask, lost) = cell_mask(
                         entry.as_ref(),
                         cw.max(1),
                         row_h,
                         cell.valign,
                         true,
                         pad.clamp(0, i64::from(u32::MAX)) as u32,
+                        dpi,
                     )?;
+                    if lost {
+                        warn_cut_off(ctx, &el.common.id);
+                    }
                     push_item(ctx, Item::Blit { x: cx, y: cy, mask })?;
+                    // An empty black cell holds no text to report.
+                    if entry.is_some() {
+                        record_text_ink(ctx, &el.common.id);
+                    }
                 } else if let Some(measured) = entry {
                     if cell.fit == TextFit::Clip {
-                        let mask = cell_mask(
+                        let (mask, lost) = cell_mask(
                             Some(&measured),
                             content_w.max(1),
                             row_h,
                             cell.valign,
                             false,
                             0,
+                            dpi,
                         )?;
+                        if lost {
+                            warn_cut_off(ctx, &el.common.id);
+                        }
                         push_item(
                             ctx,
                             Item::Blit {
@@ -1773,6 +1889,7 @@ fn table_element(
                             },
                         )?;
                     }
+                    record_text_ink(ctx, &el.common.id);
                 }
             }
             if el.borders {
@@ -1801,6 +1918,12 @@ fn table_element(
             cx += i64::from(cw);
         }
         cy += i64::from(row_h);
+    }
+    if let Some(to_pt) = shrunk_to {
+        ctx.warnings.push(LayoutWarning::TextShrunk {
+            element: el.common.id.clone(),
+            to_pt,
+        });
     }
     // Tables lay out rows from the top and ignore the declared frame height, so
     // the painted bottom is the last row's bottom, not the frame's.
@@ -1853,7 +1976,8 @@ fn table_cell_line_height(style: &reyin_model::label::TextStyle, dpi_y: u16) -> 
 /// Compose a table cell's text into a mask bounded to the cell and the measured
 /// row height. A clipped cell keeps only the glyph dots inside the content area;
 /// an inverted cell fills the whole cell (padding included) black and clears the
-/// glyph dots. `x_off` places the glyphs inside the mask.
+/// glyph dots. `x_off` places the glyphs inside the mask. The flag says that
+/// glyph dots fell outside the mask by more than rounding.
 fn cell_mask(
     measured: Option<&TextMask>,
     w: u32,
@@ -1861,7 +1985,8 @@ fn cell_mask(
     valign: VAlign,
     invert: bool,
     x_off: u32,
-) -> Result<Bitmap, RenderError> {
+    dpi: Dpi,
+) -> Result<(Bitmap, bool), RenderError> {
     let w = w.max(1);
     let h = h.max(1);
     let mut mask = Bitmap::new(w, h, MAX_CELL_MASK_BYTES)
@@ -1869,29 +1994,30 @@ fn cell_mask(
     if invert {
         mask.fill_rect(0, 0, w, h);
     }
+    // How far the farthest glyph dot lies outside the mask, across and down.
+    let (mut across, mut down) = (0i64, 0i64);
     if let Some(measured) = measured {
         let off = valign_offset(valign, h, measured.content_h);
         for y in 0..measured.mask.height() {
             let dy = i64::from(y) + off;
-            if dy < 0 || dy >= i64::from(h) {
-                continue;
-            }
             for x in 0..measured.mask.width() {
-                let dx = match u32::checked_add(x, x_off) {
-                    Some(dx) if dx < w => dx,
-                    _ => continue,
-                };
-                if measured.mask.dot(x, y) {
-                    if invert {
-                        mask.clear_dot(dx, dy as u32);
-                    } else {
-                        mask.set_dot(dx, dy as u32);
-                    }
+                if !measured.mask.dot(x, y) {
+                    continue;
+                }
+                let dx = i64::from(x) + i64::from(x_off);
+                if dx >= i64::from(w) || dy < 0 || dy >= i64::from(h) {
+                    across = across.max(dx + 1 - i64::from(w));
+                    down = down.max(-dy).max(dy + 1 - i64::from(h));
+                } else if invert {
+                    mask.clear_dot(dx as u32, dy as u32);
+                } else {
+                    mask.set_dot(dx as u32, dy as u32);
                 }
             }
         }
     }
-    Ok(mask)
+    let lost = past_tolerance(across, dpi.x) || past_tolerance(down, dpi.y);
+    Ok((mask, lost))
 }
 
 /// Decoded image cache keyed by asset hash (spec: "decoded images are cached by

@@ -140,6 +140,40 @@ mod tests {
         assert!(automatic.contains("length automatic"), "{automatic}");
     }
 
+    /// On a phone the panel is anchored to the toolbar and stretched between its edges: anchored
+    /// to its button, a 340 px panel ran past the right edge of a 412 px screen.
+    #[test]
+    fn on_a_phone_the_label_panel_takes_the_toolbar_width_not_its_buttons_edge() {
+        let css = include_str!("styles/workspace.css");
+        let phone = r#":root:is([data-layout="narrow"],[data-layout="compact"])"#;
+        // The last phone rule for the selector wins, as it does in the style sheet.
+        let rule = |selector: &str| {
+            let at = css
+                .rfind(&format!("{phone} {selector} {{"))
+                .unwrap_or_else(|| panic!("no phone rule for {selector}"));
+            &css[at..at + css[at..].find('}').expect("closed rule")]
+        };
+        assert!(rule(".canvas-toolbar").contains("position:relative"));
+        assert!(rule(".label-menu").contains("position:static"));
+        let body = rule(".label-menu-body");
+        // Under its own button, and no taller than the screen at any Interface scale.
+        for needed in [
+            "left:",
+            "right:",
+            "width:auto",
+            "max-width:none",
+            "top:auto",
+            "max-height:calc(100dvh / var(--ui-scale)",
+        ] {
+            assert!(body.contains(needed), "{needed}: {body}");
+        }
+        assert!(!body.contains("right:auto"), "{body}");
+        // The paper panel shares both rules.
+        for shared in [".paper-menu,", ".paper-menu-body,"] {
+            assert!(css.contains(&format!("{phone} {shared}")), "{shared}");
+        }
+    }
+
     #[test]
     fn the_label_menu_mounts_with_the_size_and_dpi_fields() {
         fn app() -> Element {

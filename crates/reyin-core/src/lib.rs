@@ -139,6 +139,8 @@ mod bus;
 #[cfg(all(test, feature = "formats"))]
 mod crash_tests;
 pub mod error;
+#[cfg(all(test, feature = "formats"))]
+mod expiry_tests;
 mod identify;
 mod journal;
 #[cfg(feature = "render")]
@@ -166,6 +168,9 @@ pub use reyin_model::media::{MediaProfile, MediaSize};
 pub use reyin_model::options::{PrintOptions, ResolvedOptions};
 pub use reyin_model::status::{PrinterState, PrinterStatus};
 pub use reyin_model::units::Um;
+/// The one rule that names the data folder, shared by the command line, the service and the
+/// editor.
+pub use reyin_paths as paths;
 pub use reyin_profiles::Catalog;
 pub use submit::{
     DiscoveryResult, Job, JobFilter, JobInfo, JobOrigin, Printer, PrinterInfo, ResumeFrom,

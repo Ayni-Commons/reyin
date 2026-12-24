@@ -851,6 +851,9 @@ Connection: close
         }
     }
 
+    // Unix only: Windows refuses every private key file of a listener other hosts can reach
+    // until its access list can be checked, so no such listener starts there.
+    #[cfg(unix)]
     #[tokio::test]
     async fn dns_sd_registrations_follow_sharing() {
         // a listener other hosts can reach (wildcard, so TLS and Basic are required)
@@ -1118,6 +1121,9 @@ Connection: close
 
     /// IPP-1: a plaintext connection to a TLS listener that is not loopback
     /// is closed without a reply.
+    // Unix only: Windows refuses every private key file of a listener other hosts can reach
+    // until its access list can be checked, so no such listener starts there.
+    #[cfg(unix)]
     #[tokio::test]
     async fn plaintext_connection_dropped_on_tls_listener() {
         let dir = crate::tls::private_tempdir();
@@ -1173,14 +1179,18 @@ Connection: close
     /// on a loopback listener.
     #[tokio::test]
     async fn tls12_client_refused() {
-        let dir = crate::tls::private_tempdir();
-        let (server, wildcard) = wildcard_tls_server(dir.path()).await;
-        let old = tls_client(dir.path(), &[&rustls::version::TLS12]);
-        assert!(
-            tls_get(wildcard, &old).await.is_err(),
-            "TLS 1.2 on the wildcard"
-        );
-        server.stop().await.unwrap();
+        // The wildcard half is Unix only: Windows refuses every private key file of a listener
+        // other hosts can reach until its access list can be checked.
+        if cfg!(unix) {
+            let dir = crate::tls::private_tempdir();
+            let (server, wildcard) = wildcard_tls_server(dir.path()).await;
+            let old = tls_client(dir.path(), &[&rustls::version::TLS12]);
+            assert!(
+                tls_get(wildcard, &old).await.is_err(),
+                "TLS 1.2 on the wildcard"
+            );
+            server.stop().await.unwrap();
+        }
 
         let loopback_dir = crate::tls::private_tempdir();
         let config = IppConfig {
@@ -1396,7 +1406,14 @@ Connection: close
     /// and info links.
     #[tokio::test]
     async fn tls_only_listener_advertises_no_plaintext() {
-        for what in ["wildcard", "require_tls"] {
+        // The wildcard case is Unix only: Windows refuses every private key file of a listener
+        // other hosts can reach until its access list can be checked.
+        let cases: &[&str] = if cfg!(unix) {
+            &["wildcard", "require_tls"]
+        } else {
+            &["require_tls"]
+        };
+        for &what in cases {
             let dir = crate::tls::private_tempdir();
             let registrar = Arc::new(FakeRegistrar::default());
             let config = if what == "wildcard" {

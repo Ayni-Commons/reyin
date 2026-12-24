@@ -57,11 +57,11 @@
   .insp-gauge i { background:Highlight !important; }
   .chip.on, .theme-option.active, .insp-segmented button.on, .paper-tab.on { outline:2px solid Highlight; outline-offset:-2px; }
 }
-/* On a touch screen the page covers the whole screen, so the dimmed backdrop must too: it is fixed to the screen
-   (below the top bar, which is 52 px high in shell.css, and the top inset, so the menu stays reachable) and pads for the insets itself. */
+/* On a touch screen the page covers the whole screen, so the dimmed backdrop must too: it is fixed to the screen,
+   status bar and toolbar included (the dialog has its own Menu, Help and Settings buttons), and pads for the insets itself. */
 @media (pointer:coarse) {
   /* On a medium or wide touch screen the footer stays in view while the dialog scrolls; a narrow one wraps it into rows that would take too much of the screen. The dialog already stops above the bottom inset (the padding below), so the footer needs no inset of its own. */
   :root:is([data-layout="medium"],[data-layout="wide"]) .welcome-foot { position:sticky; bottom:calc(-1 * var(--space-4)); z-index:1; background:var(--surface-raised); padding-bottom:var(--space-4); }
-  .welcome { position:fixed; top:calc(env(safe-area-inset-top) + 52px); right:0; bottom:0; left:0; padding:var(--space-5) calc(var(--space-5) + env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) calc(var(--space-5) + env(safe-area-inset-left)); }
-  :root:is([data-layout="narrow"],[data-layout="compact"]) .welcome { padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .welcome { position:fixed; top:0; right:0; bottom:0; left:0; padding:calc(var(--space-5) + env(safe-area-inset-top)) calc(var(--space-5) + env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) calc(var(--space-5) + env(safe-area-inset-left)); }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .welcome { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 }

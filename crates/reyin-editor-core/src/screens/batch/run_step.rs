@@ -199,7 +199,7 @@ pub enum PauseKind {
     NeedsPerson,
     /// The batch holds a secret value that was not kept, so it cannot carry on.
     SecretsNotKept,
-    /// A label waited too long.
+    /// A label waited more than 24 hours: it is not sent again, and the batch cannot go on.
     Expired,
     /// Held by a person.
     Held,
@@ -280,7 +280,9 @@ impl PauseKind {
             Self::SecretsNotKept => {
                 "The batch has a secret value, so it is not kept after a restart. Run the batch again from the file and choose the rows you still need."
             }
-            Self::Expired => "Check the printer, then continue.",
+            Self::Expired => {
+                "Labels that waited more than 24 hours are not sent again. Check which labels came out, stop the batch, then print the missing ones again."
+            }
         }
     }
 }
@@ -1546,6 +1548,15 @@ mod tests {
             assert_eq!(next_poll_delay(run_state(&s)), None, "{phase:?}");
             assert!(phase.is_finished());
         }
+    }
+
+    /// Core no longer resumes a job that waited more than 24 hours, so the words never ask the
+    /// person to continue it.
+    #[test]
+    fn an_expired_pause_does_not_ask_to_continue() {
+        let help = PauseKind::Expired.help();
+        assert!(help.contains("24 hours"), "{help}");
+        assert!(!help.to_lowercase().contains("continue"), "{help}");
     }
 
     #[test]

@@ -84,7 +84,7 @@ use reyin_batch::queue::{
     ReleaseOutcome,
 };
 use reyin_batch::{
-    BatchConfig, BatchError, BatchId, BatchPauseReason, BatchState, CorePlanHost, CoreStore,
+    BatchConfig, BatchError, BatchId, BatchPauseReason, BatchState, CorePlanHost, CoreStore, Doubt,
     PlanOrigin, ResumeFrom, RetryOptions, RetryReport, RowCounts, RowState, StartOptions,
 };
 use reyin_data::Budget;
@@ -170,6 +170,11 @@ pub struct PackRunStatus {
     pub pause_reason: Option<BatchPauseReason>,
     /// Entries by state.
     pub counts: RowCounts,
+    /// What the doubtful labels of a paused run wait for, when it has some, or whether a part
+    /// that core no longer resumes leaves anything that can go on ([`Doubt::ExpiredUnsent`]).
+    /// Only [`Doubt::NeedsChoice`] can be answered with
+    /// [`resolve_interrupted`](PackService::resolve_interrupted).
+    pub doubt: Option<Doubt>,
     /// The run carries a secret: it lives in this process only and does not resume after a
     /// restart.
     pub contains_secrets: bool,
@@ -782,10 +787,16 @@ impl PackService {
     pub async fn status(&self, id: &BatchId) -> Result<PackRunStatus, BatchError> {
         self.check()?;
         let run = self.run_for(id).await?;
+        let state = run.state().await;
+        let doubt = match state {
+            BatchState::Paused => run.doubt().await?,
+            _ => None,
+        };
         Ok(PackRunStatus {
             id: run.id().clone(),
             title: run.title().to_owned(),
-            state: run.state().await,
+            state,
+            doubt,
             pause_reason: run.pause_reason().await,
             counts: run.counts().await,
             contains_secrets: run.contains_secrets(),
@@ -992,7 +1003,8 @@ impl PackService {
         self.queue.remove(item).await
     }
 
-    /// Remove every item that has not started.
+    /// Remove every item that has not started, except a waiting part of a run or batch that can
+    /// still print it (see [`QueueService::clear`](reyin_batch::queue::QueueService::clear)).
     ///
     /// # Errors
     /// As [`queue_remove`](Self::queue_remove).

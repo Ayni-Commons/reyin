@@ -2,7 +2,7 @@
 
 The binary is named reyin (crate reyin-cli). It is a scriptable tool for discovery,
 printing, jobs, settings, label rendering, QR codes, profiles and a foreground IPP
-server. The commands below are the ones in `reyin --help` for `0.1.0-alpha.3`. To
+server. The commands below are the ones in `reyin --help` for `0.1.0-alpha.4`. To
 install it, see [getting-started](getting-started.md#install-the-command-line-tool).
 
 ## Global options

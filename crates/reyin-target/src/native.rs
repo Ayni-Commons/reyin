@@ -11,7 +11,7 @@
 
 use std::fmt;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 /// The longest confirmation text, in bytes, a [`ConfirmRequest`] accepts (4 KiB).
@@ -22,6 +22,9 @@ pub const MAX_CONFIRM_WORD_BYTES: usize = 128;
 
 /// The longest address, in bytes, an [`ExternalUrl`] accepts (2 KiB).
 pub const MAX_EXTERNAL_URL_BYTES: usize = 2048;
+
+/// The longest file name, in bytes, a [`SaveName`] accepts.
+pub const MAX_SAVE_NAME_BYTES: usize = 128;
 
 /// A future returned by a [`NativeHost`] operation.
 pub type NativeFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -246,6 +249,58 @@ impl ExternalUrl {
     }
 }
 
+/// The name offered to the person in the save window: one file name, never a path.
+///
+/// It is non-empty, at most [`MAX_SAVE_NAME_BYTES`] bytes, not `.` or `..`, with no `/`, none of
+/// the control or bidirectional characters a [`ConfirmRequest`] refuses, and none of the
+/// directional marks or line and paragraph separators that also reorder or break text.
+/// The same rules judge the name the
+/// native side answers with, which is untrusted (the person or the provider may have changed
+/// it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveName(String);
+
+impl SaveName {
+    /// The name, or `None` when `text` breaks the rules above.
+    #[must_use]
+    pub fn new(text: &str) -> Option<Self> {
+        // The marks and separators are allowed in a confirmation but not in a name, which is
+        // shown back to the person and may come from outside.
+        let refused = |c: char| {
+            is_refused_char(c)
+                || matches!(
+                    c,
+                    '\u{200E}' | '\u{200F}' | '\u{61C}' | '\u{2028}' | '\u{2029}'
+                )
+        };
+        let ok = !text.is_empty()
+            && text.len() <= MAX_SAVE_NAME_BYTES
+            && !matches!(text, "." | "..")
+            && !text.contains('/')
+            && !text.chars().any(refused);
+        ok.then(|| Self(text.to_owned()))
+    }
+
+    /// The checked name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// How a [`NativeHost::save_file`] ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveAnswer {
+    /// The person closed the save window, or the copy failed: nothing was saved.
+    Closed,
+    /// The file was saved. `name` is the document's final display name, `None` when the native
+    /// side gave none or one that breaks the [`SaveName`] rules (the save still counts).
+    Saved {
+        /// The final display name, checked.
+        name: Option<String>,
+    },
+}
+
 /// The editor operations of the native host on the mobile surface. The page never reaches
 /// them: every call starts in Rust.
 ///
@@ -283,11 +338,33 @@ pub trait NativeHost: Send + Sync {
     /// receives [`ExternalUrl::as_str`] and refuses any other scheme as well. Has a host-side
     /// deadline.
     fn open_url(&self, url: &ExternalUrl) -> NativeFuture<'_, Result<(), NativeError>>;
+
+    /// Shows the system save window for the file at `source` (a regular file Rust wrote in
+    /// [`AppPaths::picks`]) under the suggested `name`; the native side copies it where the
+    /// person chose. The editor deletes `source` after every outcome. A save that fails, or
+    /// whose request was cancelled or dropped while the window was open, leaves no document
+    /// behind: the native side removes what it created. Has no deadline.
+    fn save_file(
+        &self,
+        source: &Path,
+        name: &SaveName,
+    ) -> Pending<'_, Result<SaveAnswer, NativeError>>;
+
+    /// Moves the app to the background; it never ends it. Sends nothing back.
+    fn leave(&self);
+
+    /// Tells the native side the colour of the page's background, `0xRRGGBB`, so the system
+    /// bars around the page can take it and show dark or light icons that read on it. Rust
+    /// sends it each time the theme changes; it sends nothing back. A host with no bars to
+    /// paint (the default) ignores it. The colour is one the editor computed from its own
+    /// style sheet, never from a file or the network.
+    fn system_bars(&self, _page_rgb: u32) {}
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use std::sync::Mutex;
     use std::task::{Context, Poll, Waker};
 
@@ -296,15 +373,20 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         cancelled: Mutex<Vec<RequestId>>,
+        left: Mutex<usize>,
+        bars: Mutex<Vec<u32>>,
     }
 
     impl NativeHost for Fake {
         fn paths(&self) -> NativeFuture<'_, Result<AppPaths, NativeError>> {
-            Box::pin(async {
+            // Below the temporary folder, which is absolute on every platform: `/app` has no
+            // drive, so on Windows it would be relative.
+            let app = std::env::temp_dir().join("app");
+            Box::pin(async move {
                 Ok(AppPaths {
-                    support: PathBuf::from("/app/Library/Application Support/Reyin"),
-                    documents: PathBuf::from("/app/Documents"),
-                    picks: PathBuf::from("/app/tmp/reyin-picks"),
+                    support: app.join("Library/Application Support/Reyin"),
+                    documents: app.join("Documents"),
+                    picks: app.join("tmp/reyin-picks"),
                 })
             })
         }
@@ -347,6 +429,26 @@ mod tests {
         fn open_url(&self, _url: &ExternalUrl) -> NativeFuture<'_, Result<(), NativeError>> {
             Box::pin(async { Err(NativeError::Permission) })
         }
+
+        fn save_file(
+            &self,
+            _source: &Path,
+            name: &SaveName,
+        ) -> Pending<'_, Result<SaveAnswer, NativeError>> {
+            let name = name.as_str().to_owned();
+            Pending {
+                id: RequestId::new(9),
+                answer: Box::pin(async move { Ok(SaveAnswer::Saved { name: Some(name) }) }),
+            }
+        }
+
+        fn leave(&self) {
+            *self.left.lock().expect("lock") += 1;
+        }
+
+        fn system_bars(&self, page_rgb: u32) {
+            self.bars.lock().expect("lock").push(page_rgb);
+        }
     }
 
     fn ready<T>(mut future: NativeFuture<'_, T>) -> T {
@@ -380,6 +482,53 @@ mod tests {
         );
         let url = ExternalUrl::parse("https://example.org/").expect("valid");
         assert_eq!(ready(host.open_url(&url)), Err(NativeError::Permission));
+        let name = SaveName::new("a.reyin.json").expect("valid");
+        let saved = host.save_file(Path::new("/app/tmp/reyin-picks/x"), &name);
+        assert_eq!(
+            ready(saved.answer),
+            Ok(SaveAnswer::Saved {
+                name: Some("a.reyin.json".to_owned())
+            })
+        );
+        host.leave();
+        assert_eq!(*fake.left.lock().expect("lock"), 1);
+        host.system_bars(0x20_24_1F);
+        assert_eq!(*fake.bars.lock().expect("lock"), vec![0x20_24_1F]);
+    }
+
+    #[test]
+    fn save_names_are_checked() {
+        for good in ["a.reyin.json", "Étiquette 2.reyin.json", "x"] {
+            let name = SaveName::new(good).expect("valid");
+            assert_eq!(name.as_str(), good);
+        }
+        assert!(SaveName::new(&"n".repeat(MAX_SAVE_NAME_BYTES)).is_some());
+        let over = "n".repeat(MAX_SAVE_NAME_BYTES + 1);
+        // The cap counts bytes, not characters.
+        let wide = "é".repeat(MAX_SAVE_NAME_BYTES / 2 + 1);
+        for bad in [
+            "",
+            "a/b.json",
+            "/etc/passwd",
+            "../x",
+            "a\0b",
+            "a\nb",
+            "a\tb",
+            "a\u{202E}b",
+            "a\u{2067}b",
+            "a\u{85}b",
+            "a\u{200F}b",
+            "a\u{200E}b",
+            "a\u{61C}b",
+            "a\u{2028}b",
+            "a\u{2029}b",
+            ".",
+            "..",
+            over.as_str(),
+            wide.as_str(),
+        ] {
+            assert!(SaveName::new(bad).is_none(), "{bad:?}");
+        }
     }
 
     #[test]

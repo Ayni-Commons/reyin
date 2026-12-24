@@ -2,14 +2,14 @@
 //! resume and recovery. No printer and no core: the doubles of the `test-util` feature.
 #![allow(clippy::unwrap_used)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use reyin_batch::testing::{Failpoints, MemStore, SimCore};
 use reyin_batch::{
-    BatchError, BatchId, BatchPauseReason, BatchState, Chunk, ChunkKey, Lane, PlannedRow,
+    BatchError, BatchId, BatchPauseReason, BatchState, Chunk, ChunkKey, Doubt, Lane, PlannedRow,
     RecoveredBatch, ResumeFrom, RowState, Runner, RunnerSetup, SkipReason, plan_chunks,
 };
 use reyin_model::ErrorCode;
@@ -670,6 +670,307 @@ fn a_restarted_job_with_labels_in_doubt_is_refused_until_the_range_is_known() {
     h.core.actor_polls(1);
     block_on(r.resolve_interrupted(ResumeFrom::FirstUnconfirmed)).unwrap();
     assert_eq!(h.core.resumes(), vec![(1, ResumeFrom::FirstUnconfirmed)]);
+}
+
+/// Chunk 1 cut off mid-print by a restart and chunk 2, not started, held by core at that
+/// restart; the batch recovered and the person pressed Continue once.
+fn cut_off_with_a_held_chunk_behind() -> (H, R) {
+    let h = harness(6, 1, 3, BatchState::Running);
+    let mut r = runner(&h, 2, BatchState::Running);
+    block_on(r.drive()).unwrap();
+    h.core.advance(1);
+    h.core.restart_mid_print(1);
+    h.core.hold_pending_at_restart();
+    drop(r);
+    let mut r = recover(&h, 2).unwrap();
+    block_on(r.resume()).unwrap();
+    block_on(r.drive()).unwrap();
+    assert_eq!(h.core.printed().len(), 1);
+    (h, r)
+}
+
+/// The held chunk behind a cut-off chunk stays held while that chunk waits for a person, also
+/// when the cut-off chunk expires and frees the printer: nothing prints by itself.
+#[test]
+fn a_held_chunk_behind_a_cut_off_chunk_stays_held_when_that_chunk_expires() {
+    let (h, mut r) = cut_off_with_a_held_chunk_behind();
+    assert!(
+        h.core.releases().is_empty(),
+        "not released behind a waiting chunk"
+    );
+    h.core.expire(1);
+    for _ in 0..5 {
+        block_on(r.drive()).unwrap();
+        h.core.advance(10);
+    }
+    assert_eq!(
+        h.core.printed().len(),
+        1,
+        "nothing printed after the expiry"
+    );
+    assert_eq!(h.core.job_state(2), Some(JobState::Held));
+    // Stop still reaches the held chunk: nothing is left behind in core.
+    block_on(r.cancel()).unwrap();
+    block_on(r.drive()).unwrap();
+    assert_eq!(h.core.job_state(2), Some(JobState::Canceled));
+    assert_eq!(h.core.printed().len(), 1);
+}
+
+/// A caller learns what the doubtful labels wait for, because `resolve_interrupted` fails alike
+/// and `resume` succeeds alike when the choice comes too late and when none is needed.
+#[test]
+fn doubt_tells_a_choice_in_time_from_one_that_comes_too_late() {
+    let (h, mut r) = cut_off_with_a_held_chunk_behind();
+    assert_eq!(block_on(r.doubt()).unwrap(), Some(Doubt::NeedsChoice));
+    h.core.actor_polls(1);
+    assert_eq!(block_on(r.doubt()).unwrap(), Some(Doubt::NeedsChoice));
+    h.core.expire(1);
+    assert_eq!(block_on(r.doubt()).unwrap(), Some(Doubt::Expired));
+    let e = block_on(r.resolve_interrupted(ResumeFrom::FirstUnconfirmed)).unwrap_err();
+    assert!(matches!(e, BatchError::InvalidState { .. }), "{e:?}");
+    block_on(r.resume()).unwrap();
+    block_on(r.drive()).unwrap();
+    assert_eq!(block_on(r.doubt()).unwrap(), Some(Doubt::Expired));
+    assert_eq!(h.core.printed().len(), 1);
+}
+
+/// A printer problem pauses the batch, and its job then waits past the 24 hours core keeps it.
+/// That is no sign that the problem is gone: the batch stays paused, says why, and sends nothing by
+/// itself. A resume cannot move it either, so the batch pauses again instead of showing that it
+/// prints.
+#[test]
+fn an_expired_job_does_not_lift_a_printer_pause() {
+    let h = harness(4, 1, 2, BatchState::Running);
+    let mut r = runner(&h, 1, BatchState::Running);
+    block_on(r.drive()).unwrap();
+    h.core.advance(1);
+    h.core.pause_job(1, PauseReason::Offline);
+    block_on(r.drive()).unwrap();
+    assert_eq!(r.state(), BatchState::Paused);
+    h.core.expire(1);
+    for _ in 0..3 {
+        block_on(r.drive()).unwrap();
+        h.core.advance(10);
+    }
+    let expired = BatchPauseReason::Printer {
+        reason: PauseReason::Expired,
+    };
+    assert_eq!(r.state(), BatchState::Paused);
+    assert_eq!(r.pause_reason(), Some(&expired));
+    assert_eq!(
+        block_on(r.doubt()).unwrap(),
+        Some(Doubt::ExpiredUnsent { others: false })
+    );
+    block_on(r.resume()).unwrap();
+    block_on(r.drive()).unwrap();
+    assert_eq!(r.state(), BatchState::Paused, "nothing can move");
+    assert_eq!(r.pause_reason(), Some(&expired));
+    assert_eq!(h.core.printed().len(), 1);
+    assert_eq!(h.core.submit_calls(2), 0);
+    assert!(h.core.resumes().is_empty() && h.core.releases().is_empty());
+}
+
+/// The expired job is then canceled from outside the batch (the command line, say). Its printer
+/// problem is still not known to be gone, so the batch stays paused and sends nothing by itself:
+/// only a person's resume lifts an expired pause.
+#[test]
+fn an_expired_job_canceled_elsewhere_does_not_lift_the_pause() {
+    let h = harness(4, 1, 2, BatchState::Running);
+    let mut r = runner(&h, 1, BatchState::Running);
+    block_on(r.drive()).unwrap();
+    h.core.advance(1);
+    h.core.pause_job(1, PauseReason::Offline);
+    block_on(r.drive()).unwrap();
+    h.core.expire(1);
+    block_on(r.drive()).unwrap();
+    let job = *r.chunk_job(1).unwrap();
+    block_on(reyin_batch::RunnerHost::cancel_job(&h.core, &job)).unwrap();
+    for _ in 0..3 {
+        block_on(r.drive()).unwrap();
+        h.core.advance(10);
+    }
+    let expired = BatchPauseReason::Printer {
+        reason: PauseReason::Expired,
+    };
+    assert_eq!(r.state(), BatchState::Paused);
+    assert_eq!(r.pause_reason(), Some(&expired));
+    assert_eq!(h.core.submit_calls(2), 0, "nothing is sent by itself");
+    let rows: Vec<u32> = h.core.printed().iter().map(|p| p.row_no).collect();
+    assert_eq!(rows, vec![1]);
+}
+
+/// A batch paused for a printer problem, closed for more than a day: its job expired. A restart
+/// pause would offer Continue, which could move nothing; the batch says at once why it waits.
+#[test]
+fn a_restart_after_an_expiry_says_the_batch_expired() {
+    let h = harness(4, 1, 2, BatchState::Running);
+    let mut r = runner(&h, 1, BatchState::Running);
+    block_on(r.drive()).unwrap();
+    h.core.advance(1);
+    h.core.pause_job(1, PauseReason::Offline);
+    block_on(r.drive()).unwrap();
+    assert_eq!(r.state(), BatchState::Paused);
+    drop(r);
+    h.core.hold_pending_at_restart();
+    h.core.expire(1);
+    let r = recover(&h, 1).unwrap();
+    assert_eq!(r.state(), BatchState::Paused);
+    assert_eq!(
+        r.pause_reason(),
+        Some(&BatchPauseReason::Printer {
+            reason: PauseReason::Expired,
+        })
+    );
+    assert!(h.core.resumes().is_empty() && h.core.releases().is_empty());
+}
+
+/// The same with a window of two: the next part was already in core, and core holds it with the
+/// expired one. The batch sends nothing after the expired part on that printer, not even when a
+/// person resumes it: those labels would come out after a gap that only a person can fill. Stop
+/// still ends the batch and cancels the held part, and no label is sent twice.
+#[test]
+fn nothing_is_sent_after_an_expired_part_on_its_printer() {
+    let h = harness(6, 1, 2, BatchState::Running);
+    let mut r = runner(&h, 2, BatchState::Running);
+    block_on(r.drive()).unwrap();
+    assert_eq!(h.core.jobs(), 2);
+    h.core.advance(1);
+    h.core.pause_job(1, PauseReason::Offline);
+    block_on(r.drive()).unwrap();
+    h.core.expire(1);
+    for _ in 0..3 {
+        block_on(r.drive()).unwrap();
+        h.core.advance(10);
+    }
+    let expired = BatchPauseReason::Printer {
+        reason: PauseReason::Expired,
+    };
+    assert_eq!(r.state(), BatchState::Paused);
+    assert_eq!(r.pause_reason(), Some(&expired));
+    block_on(r.resume()).unwrap();
+    for _ in 0..3 {
+        block_on(r.drive()).unwrap();
+        h.core.advance(10);
+    }
+    assert_eq!(r.state(), BatchState::Paused);
+    assert_eq!(r.pause_reason(), Some(&expired));
+    assert_eq!(h.core.submit_calls(3), 0, "nothing after the gap");
+    assert_eq!(
+        h.core.job_state(2),
+        Some(JobState::Held),
+        "core holds the next part"
+    );
+    assert!(h.core.resumes().is_empty() && h.core.releases().is_empty());
+    let rows: Vec<u32> = h.core.printed().iter().map(|p| p.row_no).collect();
+    assert_eq!(rows, vec![1]);
+    block_on(r.cancel()).unwrap();
+    block_on(r.drive()).unwrap();
+    assert_eq!(r.state(), BatchState::Canceled);
+    assert_eq!(h.core.job_state(2), Some(JobState::Canceled));
+    assert_eq!(h.core.submit_calls(2), 1, "each part sent once");
+    assert_eq!(h.core.printed().len(), 1);
+}
+
+/// Two printers. Printer one's part stopped on a printer problem with no label in doubt and then
+/// waited past the 24 hours core keeps it; printer two's part had not started at a restart and is
+/// held. Printer two can still print: `doubt` says so, a resume sends its labels once, and nothing
+/// of printer one's part is sent again. Then nothing is left that can move, and the batch pauses.
+#[test]
+fn an_expired_part_with_nothing_in_doubt_leaves_the_other_printer_free() {
+    let h = harness(4, 1, 2, BatchState::Running);
+    let lanes = BTreeMap::from([(1, Lane::new(0, 0)), (2, Lane::new(1, 0))]);
+    let mut r = runner(&h, 1, BatchState::Running).with_lanes(&lanes);
+    block_on(r.drive()).unwrap();
+    assert_eq!(h.core.jobs(), 2, "one part on each printer");
+    h.core.advance(1);
+    h.core.pause_job(1, PauseReason::Offline);
+    h.core.hold_pending_at_restart();
+    h.core.expire(1);
+    drop(r);
+    let mut rb = h.store.recovered(&h.chunks);
+    for c in &mut rb.chunks {
+        c.lane = lanes[&c.chunk.chunk_no];
+    }
+    let mut r = block_on(Runner::recover(
+        h.store.clone(),
+        h.core.clone(),
+        setup(&h, 1),
+        rb,
+    ))
+    .unwrap();
+    assert_eq!(r.state(), BatchState::Paused);
+    assert_eq!(
+        block_on(r.doubt()).unwrap(),
+        Some(Doubt::ExpiredUnsent { others: true })
+    );
+    block_on(r.resume()).unwrap();
+    assert_eq!(h.core.releases(), vec![2]);
+    run(&mut r, &h.core, 10).unwrap();
+    let rows: Vec<u32> = h.core.printed().iter().map(|p| p.row_no).collect();
+    assert_eq!(rows, vec![1, 3, 4], "printer two's labels, once");
+    assert_eq!(r.state(), BatchState::Paused);
+    assert_eq!(
+        block_on(r.doubt()).unwrap(),
+        Some(Doubt::ExpiredUnsent { others: false })
+    );
+    assert!(h.core.resumes().is_empty());
+    block_on(r.cancel()).unwrap();
+    block_on(r.drive()).unwrap();
+    assert_eq!(r.state(), BatchState::Canceled);
+}
+
+/// The doubtful label of a job that ended waits for nothing: the batch goes on without it.
+#[test]
+fn doubt_of_a_job_that_ended_needs_no_choice() {
+    let h = harness(6, 1, 3, BatchState::Running);
+    let mut r = runner(&h, 1, BatchState::Running);
+    assert_eq!(block_on(r.doubt()).unwrap(), None);
+    block_on(r.drive()).unwrap();
+    h.core.advance(1);
+    h.core.fail_job(1, ErrorCode::EPrinterOffline);
+    block_on(r.drive()).unwrap();
+    block_on(r.pause()).unwrap();
+    assert_eq!(block_on(r.doubt()).unwrap(), Some(Doubt::Ended));
+}
+
+/// With a wider window after the restart, no later chunk is sent ahead of the held one either,
+/// also once the cut-off chunk expires and the batch carries on.
+#[test]
+fn no_later_chunk_overtakes_a_held_chunk() {
+    let h = harness(9, 1, 3, BatchState::Running);
+    let mut r = runner(&h, 2, BatchState::Running);
+    block_on(r.drive()).unwrap();
+    h.core.advance(1);
+    h.core.restart_mid_print(1);
+    h.core.hold_pending_at_restart();
+    drop(r);
+    let mut r = recover(&h, 3).unwrap();
+    block_on(r.resume()).unwrap();
+    h.core.expire(1);
+    for _ in 0..5 {
+        block_on(r.drive()).unwrap();
+        h.core.advance(10);
+    }
+    assert_eq!(h.core.submit_calls(3), 0, "chunk 3 waits behind chunk 2");
+    assert_eq!(h.core.printed().len(), 1);
+}
+
+/// Once the person settles the cut-off chunk, the held chunk behind it is released without a
+/// second Continue, and every label prints once.
+#[test]
+fn a_held_chunk_is_released_once_the_cut_off_chunk_is_settled() {
+    let (h, mut r) = cut_off_with_a_held_chunk_behind();
+    h.core.actor_polls(1);
+    block_on(r.resolve_interrupted(ResumeFrom::Skip)).unwrap();
+    run(&mut r, &h.core, 10).unwrap();
+    assert_eq!(h.core.releases(), vec![2]);
+    let mut rows: Vec<u32> = h.core.printed().iter().map(|p| p.row_no).collect();
+    rows.sort_unstable();
+    assert_eq!(
+        rows,
+        vec![1, 3, 4, 5, 6],
+        "each once; the skipped label is not sent"
+    );
 }
 
 #[test]

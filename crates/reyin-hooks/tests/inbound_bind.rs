@@ -1,22 +1,30 @@
 //! The bind checks of the inbound listener: HK-I2, HK-I3, HK-I8, HK-I14, CH-11 (TLS 1.3, plaintext
 //! dropped, address forms, Unix sockets). Loopback only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-
 mod common;
 
 use std::sync::Arc;
 
 use reyin_flow::SystemClock;
 use reyin_hooks::inbound::{
-    DeliveryStore, ENV_LISTEN, Exposure, InboundConfig, InboundError, InboundListener, Listen,
-    MemoryStore, TlsPaths,
+    ENV_LISTEN, Exposure, InboundConfig, InboundError, InboundListener, Listen, MemoryStore,
+    TlsPaths,
 };
-use rustls::pki_types::{CertificateDer, ServerName};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 
 use common::*;
 
+// The tests that connect to a TLS listener or use a Unix socket are Unix only (see the notes on
+// them): the key file check refuses every key on Windows, so no TLS listener starts there. These
+// items are used by those tests alone, so they are Unix only too.
+#[cfg(unix)]
+use {
+    reyin_hooks::inbound::DeliveryStore,
+    rustls::pki_types::{CertificateDer, ServerName},
+    tokio::io::{AsyncReadExt, AsyncWriteExt},
+    tokio::net::TcpStream,
+};
+
+#[cfg(unix)]
 const CT: (&str, &str) = ("Content-Type", "application/json");
 
 async fn try_bind(cfg: InboundConfig) -> Result<InboundListener, InboundError> {
@@ -37,25 +45,34 @@ fn tcp(text: &str) -> InboundConfig {
 
 struct Pki {
     dir: tempfile::TempDir,
+    /// Only the Unix tests that connect read it.
+    #[cfg(unix)]
     cert_der: CertificateDer<'static>,
 }
 
 impl Pki {
+    /// The key file gets `key_mode` on Unix; Windows has no modes (and refuses the key anyway).
     fn new(key_mode: u32) -> Self {
-        use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
         let params = rcgen::CertificateParams::new(vec!["localhost".to_owned()]).unwrap();
         let key = rcgen::KeyPair::generate().unwrap();
         let cert = params.self_signed(&key).unwrap();
         std::fs::write(dir.path().join("cert.pem"), cert.pem()).unwrap();
         std::fs::write(dir.path().join("key.pem"), key.serialize_pem()).unwrap();
-        std::fs::set_permissions(
-            dir.path().join("key.pem"),
-            std::fs::Permissions::from_mode(key_mode),
-        )
-        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(
+                dir.path().join("key.pem"),
+                std::fs::Permissions::from_mode(key_mode),
+            )
+            .unwrap();
+        }
+        #[cfg(not(unix))]
+        let _ = key_mode;
         Self {
             dir,
+            #[cfg(unix)]
             cert_der: cert.der().clone(),
         }
     }
@@ -65,6 +82,7 @@ impl Pki {
             key: self.dir.path().join("key.pem"),
         }
     }
+    #[cfg(unix)]
     fn client(&self) -> tokio_rustls::TlsConnector {
         let cfg = reyin_channel::tls::client_config(reyin_channel::Trust::Roots(vec![
             self.cert_der.clone(),
@@ -162,6 +180,8 @@ async fn no_listener_left_after_refusal() {
     let probe = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
     let port = probe.local_addr().unwrap().port();
     drop(probe);
+    // On Windows every key file is refused, whatever its mode; the point here (no socket left
+    // bound after a refusal) holds either way.
     let bad_key = Pki::new(0o644);
     for cfg in [direct(None), direct(Some(&bad_key))] {
         let mut cfg = cfg;
@@ -241,6 +261,9 @@ async fn config_refusals() {
     assert!(matches!(try_bind(c).await, Err(InboundError::Config(_))));
 }
 
+// Unix only: Windows refuses every private key file until its access list can be checked,
+// so a listener with a TLS key cannot start there.
+#[cfg(unix)]
 #[tokio::test]
 async fn tls13_listener_serves_and_plaintext_is_dropped() {
     let pki = Pki::new(0o600);
@@ -283,6 +306,9 @@ async fn tls13_listener_serves_and_plaintext_is_dropped() {
     assert!(raw(addr, &[0x17, 3, 3, 0, 1, 0]).await.is_empty());
 }
 
+// Unix only: Windows refuses every private key file until its access list can be checked,
+// so a listener with a TLS key cannot start there.
+#[cfg(unix)]
 #[tokio::test]
 async fn tls12_client_refused() {
     let pki = Pki::new(0o600);
@@ -310,6 +336,9 @@ async fn tls12_client_refused() {
     assert!(res.is_err(), "a TLS 1.2 client must be refused");
 }
 
+// Unix only: Windows refuses every private key file until its access list can be checked,
+// so a listener with a TLS key cannot start there.
+#[cfg(unix)]
 #[tokio::test]
 async fn key_file_must_be_user_only() {
     for mode in [0o640, 0o644, 0o604] {
@@ -509,6 +538,7 @@ mod unix {
 /// second source address. `[::]` with `::1` as the attacker (macOS and most Linux hosts), or
 /// `0.0.0.0` with `127.0.0.2` as the attacker's bound source address (Linux); `None` when the
 /// host has neither (for example a container without IPv6).
+#[cfg(unix)]
 async fn two_sources() -> Option<(
     &'static str,
     Box<dyn Fn(u16) -> std::net::SocketAddr + Send + Sync>,
@@ -549,6 +579,8 @@ async fn two_sources() -> Option<(
 /// One source flooding connections must not starve the others (HK-I6, HK-I13): the
 /// per-source gate runs before the shared connection bucket is touched. Measured before the
 /// fix: 1 of 20 requests of another sender got through during the flood.
+// see the note on `tls13_listener_serves_and_plaintext_is_dropped`
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_source_flood_does_not_starve_another_source() {
     let Some((listen, attacker_target, attacker_source)) = two_sources().await else {
@@ -644,6 +676,8 @@ async fn one_source_flood_does_not_starve_another_source() {
 /// The first-byte peek and the handshake share one deadline (HK-I6: 10 s in all with the
 /// header, not one deadline per step). A client that sends the first TLS byte late and then
 /// stalls is closed at the one deadline, not at the sum of two.
+// see the note on `tls13_listener_serves_and_plaintext_is_dropped`
+#[cfg(unix)]
 #[tokio::test]
 async fn peek_and_handshake_share_one_deadline() {
     let pki = Pki::new(0o600);
@@ -675,6 +709,8 @@ async fn peek_and_handshake_share_one_deadline() {
 
 /// Connections that do not complete a handshake on a TLS listener are counted; a good one is
 /// not.
+// see the note on `tls13_listener_serves_and_plaintext_is_dropped`
+#[cfg(unix)]
 #[tokio::test]
 async fn failed_tls_handshakes_are_counted() {
     let pki = Pki::new(0o600);

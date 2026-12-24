@@ -163,7 +163,7 @@ public class ReyinPlugin: NSObject, FlutterPlugin, CBCentralManagerDelegate,
   ) {
     let id = peripheral.identifier.uuidString
     let advertised = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? [])
-      .map { $0.uuidString }
+      .map { fullBluetoothUuidText($0.uuidString) }
     peripherals[id] = peripheral
     scanFound[id] = [
       "id": id,
@@ -336,7 +336,7 @@ public class ReyinPlugin: NSObject, FlutterPlugin, CBCentralManagerDelegate,
     guard let text = arguments["characteristic"] as? String else { return nil }
     for service in connection.peripheral.services ?? [] {
       for characteristic in service.characteristics ?? []
-      where characteristic.uuid.uuidString.caseInsensitiveCompare(text) == .orderedSame {
+      where sameBluetoothUuid(characteristic.uuid.uuidString, text) {
         return characteristic
       }
     }
@@ -378,7 +378,7 @@ public class ReyinPlugin: NSObject, FlutterPlugin, CBCentralManagerDelegate,
     let services: [[String: Any]] = (peripheral.services ?? []).map { service in
       let characteristics: [[String: Any]] = (service.characteristics ?? []).map { characteristic in
         [
-          "uuid": characteristic.uuid.uuidString,
+          "uuid": fullBluetoothUuidText(characteristic.uuid.uuidString),
           "read": characteristic.properties.contains(.read),
           "write": characteristic.properties.contains(.write),
           "writeWithoutResponse": characteristic.properties.contains(.writeWithoutResponse),
@@ -386,7 +386,10 @@ public class ReyinPlugin: NSObject, FlutterPlugin, CBCentralManagerDelegate,
           "indicate": characteristic.properties.contains(.indicate),
         ]
       }
-      return ["uuid": service.uuid.uuidString, "characteristics": characteristics]
+      return [
+        "uuid": fullBluetoothUuidText(service.uuid.uuidString),
+        "characteristics": characteristics,
+      ]
     }
     let pending = connection.result
     connection.result = nil

@@ -53,16 +53,19 @@ const EVAL_BASELINE: &[(&str, usize)] = &[
     ("canvas.rs", 2),
     ("file_bar.rs", 1),
     ("layout.rs", 2),
-    // 6: the Inspector section reveal scrolls and focuses a fold body whose id
+    // 4: the Inspector section reveal scrolls and focuses a fold body whose id
     // comes from the static content-section table (no text from outside).
-    ("lib.rs", 6),
+    ("lib.rs", 4),
     ("library/browser.rs", 4),
     ("library_panel.rs", 1),
+    // 1: the "Saved" note timer (a fixed script that waits and sends one number).
+    ("note_expiry.rs", 1),
     ("menu_bar.rs", 3),
     ("mobile_menu.rs", 6),
     ("paper_picker.rs", 2),
     ("print/queue_drawer.rs", 2),
-    ("print/status.rs", 3),
+    // 4: the fourth reads the phone's time zone offset (a fixed script that sends one number).
+    ("print/status.rs", 4),
     ("print_tab.rs", 4),
     ("shell.rs", 2),
     ("title.rs", 1),
@@ -71,7 +74,8 @@ const EVAL_BASELINE: &[(&str, usize)] = &[
     ("ui/stepper.rs", 1),
     ("ui/tabs.rs", 1),
     ("ui/toast.rs", 2),
-    ("ui/tokens.rs", 1),
+    // 2: the second reports the page's background colour to the native bars (a fixed script).
+    ("ui/tokens.rs", 2),
     ("ui/toolbar.rs", 1),
     ("welcome.rs", 3),
 ];

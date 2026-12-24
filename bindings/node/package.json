@@ -1,6 +1,6 @@
 {
   "name": "reyin",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "private": true,
   "description": "Reyin Node.js binding: print labels on Linux, macOS and Windows through the bundled Reyin engine and CLI.",
   "main": "index.js",

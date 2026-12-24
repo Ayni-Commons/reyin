@@ -13,6 +13,7 @@
 .cq-pill.failed { border-color:var(--status-danger); }
 .cq-pill.printing { border-color:var(--action-primary); }
 .cq-tools { display:flex; flex-wrap:wrap; gap:var(--space-2); }
+.cq-tools button { padding-inline:var(--space-3); }
 .cq-group { display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-2) var(--space-3); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); }
 .cq-group-list { margin:0; padding-left:var(--space-4); overflow-wrap:anywhere; }
 .cq-hold { margin:0; padding:var(--space-2) var(--space-3); border:1px solid var(--status-warning); border-radius:var(--radius-control); background:var(--surface-panel); color:var(--text-primary); }
@@ -21,6 +22,8 @@
 .cq-foot { display:flex; flex-wrap:wrap; gap:var(--space-2); justify-content:flex-end; }
 :root:is([data-layout="narrow"],[data-layout="compact"]) .cq-item, .cq.narrow .cq-item { flex-direction:column; align-items:stretch; }
 .cq.narrow .cq-foot { justify-content:stretch; }
+/* In a column row the 12rem basis would set a height, not a width. */
+:root:is([data-layout="narrow"],[data-layout="compact"]) .cq-main, .cq.narrow .cq-main { flex:none; }
 
 /* P3b: the one list, grouped by printer. */
 .cq-group-head { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); margin-top:var(--space-2); padding:var(--space-1) 0; border-bottom:1px solid var(--border-subtle); list-style:none; }

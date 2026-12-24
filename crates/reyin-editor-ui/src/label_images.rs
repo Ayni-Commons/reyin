@@ -313,7 +313,7 @@ fn PickerDialog(
     let page_count = matching.len().div_ceil(PAGE_SIZE);
     let current_page = page().min(page_count.saturating_sub(1));
     let start = current_page * PAGE_SIZE;
-    #[cfg(not(feature = "desktop"))]
+    #[cfg(not(any(feature = "desktop", kind_mobile)))]
     let mut revision = use_signal(|| 0u64);
     let add = move |title: &str, png: &[u8]| {
         let mut editor = editor;
@@ -362,7 +362,36 @@ fn PickerDialog(
                 }
             }
         }
-        #[cfg(not(feature = "desktop"))]
+        // The phone's web view never answers a file input, so the native picker is used.
+        #[cfg(all(not(feature = "desktop"), kind_mobile))]
+        {
+            rsx! {
+                button {
+                    r#type: "button",
+                    onclick: move |_| {
+                        let document = editor.peek().document().id;
+                        spawn(async move {
+                            let result = match crate::mobile_native::pick_image().await {
+                                Ok(crate::mobile_native::PickOutcome::Closed) => return,
+                                Ok(crate::mobile_native::PickOutcome::File(file)) => {
+                                    normalize_image(&file.bytes)
+                                }
+                                Err(message) => Err(message),
+                            };
+                            if editor.peek().document().id != document {
+                                return;
+                            }
+                            match result {
+                                Ok(png) => add("Image", &png),
+                                Err(error) => note.set(error),
+                            }
+                        });
+                    },
+                    "Choose a PNG or JPEG"
+                }
+            }
+        }
+        #[cfg(not(any(feature = "desktop", kind_mobile)))]
         {
             rsx! {
                 label { "Choose a PNG or JPEG",
@@ -481,6 +510,28 @@ fn PickerDialog(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The phone's web view answers a file input with no file, so none may be drawn there; the
+    /// browser needs one.
+    #[test]
+    fn the_image_picker_draws_a_file_input_only_where_it_works() {
+        fn app() -> Element {
+            let editor = use_signal(|| Editor::new(crate::test_label_document(40_000, 30_000)));
+            let selected = use_signal(|| None::<usize>);
+            rsx! { PickerDialog { editor, selected, picker: Picker::Image } }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("Choose a PNG or JPEG"), "{html}");
+        let input = html.contains("type=\"file\"");
+        assert_eq!(
+            input,
+            cfg!(not(any(feature = "desktop", kind_mobile))),
+            "{html}"
+        );
+    }
+
     use reyin_editor_core::{
         DataRecord,
         store::{label_from_json, label_to_json},

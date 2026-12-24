@@ -2911,10 +2911,6 @@ version = "6.2.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.tao]]
-version = "0.34.8"
-criteria = "safe-to-deploy"
-
-[[exemptions.tao]]
 version = "0.37.3"
 criteria = "safe-to-deploy"
 notes = "kept exempt: not audited: size (37k lines, 861 unsafe, all platform FFI)."

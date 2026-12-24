@@ -20,7 +20,7 @@ pub(crate) mod workspace;
 mod tests;
 
 #[cfg(feature = "native-api")]
-use crate::screens::pack::stop_label;
+use crate::screens::pack::{RUN_STILL_WAITS_SENTENCE, continue_label, stop_label};
 use dioxus::prelude::*;
 use reyin_editor_core::queue::{MAX_COPIES, MIN_COPIES, copies_text};
 #[cfg(feature = "native-api")]
@@ -142,6 +142,12 @@ fn pill(state: ItemStateView) -> String {
 
 fn group_pill(state: &GroupStateView) -> String {
     format!("cq-group-pill {}", state.slug())
+}
+
+fn prints_text<N: std::fmt::Display>(prints: N) -> String {
+    let count = prints.to_string();
+    let s = if count == "1" { "" } else { "s" };
+    format!("{count} print{s}")
 }
 
 fn copies_line(entry: &GroupEntry) -> String {
@@ -334,7 +340,7 @@ fn GroupBlock(
     rsx! {
         li { class: "cq-group-head", role: "presentation",
             span { class: "cq-group-name", "{group.name}" }
-            span { class: "cq-group-line", "{pending} prints waiting" }
+            span { class: "cq-group-line", "{prints_text(pending)} waiting" }
             span { class: group_pill(&group.state), "{group.state.word()}" }
         }
         if let Some(sentence) = sentence {
@@ -414,7 +420,7 @@ fn ItemRow(
         li { id: "{row}", class: if current { "cq-item current" } else { "cq-item" },
             div { class: "cq-main",
                 b { class: "cq-title", "{number}. {entry.title}" }
-                span { class: "cq-line", "{line} {entry.prints} prints" }
+                span { class: "cq-line", "{line} {prints_text(entry.prints)}" }
                 if let Some(reason) = failure.as_ref() {
                     span { class: "cq-line cq-reason", "Failed: {reason}" }
                 }
@@ -531,7 +537,7 @@ fn OpenRunPanel(open: OpenRun, number: u32, on_event: EventHandler<QueueEvent>) 
                         onclick: move |_| on_event.call(QueueEvent::Run(item, step)),
                         match step {
                             PackRunAction::Pause => "Pause",
-                            PackRunAction::Resume => "Continue",
+                            PackRunAction::Resume => continue_label(run.phase),
                             PackRunAction::Cancel => stop_label(run.phase),
                             PackRunAction::RetryFailed => "Retry the failed labels",
                         }
@@ -559,6 +565,7 @@ pub(crate) fn failure_sentence(error: &ApiError) -> &'static str {
             "More copies were already sent than that. Choose at least the number already sent."
         }
         (_, Some("not_open")) => "This item has no run to open.",
+        (_, Some("run_still_waits")) => RUN_STILL_WAITS_SENTENCE,
         (_, Some("item_printing")) => "An item that is printing cannot be removed.",
         _ => "Reyin could not do that. Nothing was sent.",
     }

@@ -463,6 +463,16 @@ impl SimDevice {
         Self::print_buffer(&mut s, self.dpi);
     }
 
+    /// Open the cover now; it stays open until [`Self::close_cover`]. Unlike
+    /// [`Fault::CoverOpenAt`] no timer closes it, so a test on a paused clock decides when.
+    pub fn open_cover(&self) {
+        let mut state = self.lock();
+        if !state.cover_open {
+            state.cover_open = true;
+            state.log(SimEvent::CoverOpened);
+        }
+    }
+
     /// Close the cover and resume labels that are ready to print.
     pub fn close_cover(&self) {
         let mut state = self.lock();

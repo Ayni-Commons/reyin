@@ -95,7 +95,7 @@
       "align": "center",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     },
     {
@@ -119,7 +119,7 @@
       "align": "center",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     },
     {

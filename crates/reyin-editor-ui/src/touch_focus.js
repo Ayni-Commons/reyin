@@ -1,4 +1,4 @@
-// Tells the style sheet when the last input was a touch (the mobile app, iOS and Android builds; MO-5L).
+// Tells the style sheet when the last input was a touch (the mobile app, iOS and Android builds).
 //
 // The web view of a phone shows the focus ring on a heading or button that the app focuses by
 // itself (a new screen's heading, Print) or that was just tapped, so a ring stays on screen after
@@ -15,14 +15,15 @@
     // Any pointerType but "mouse" (touch, pen, or an unknown one) counts as touch.
     root.setAttribute("data-input", e.pointerType === "mouse" ? "mouse" : "touch");
   }, true);
-  // The Panels and More menus close on any tap outside them (RL4C-N1). The narrow layouts hide the
-  // click-catching backdrop so the next tap reaches its control, so this closes an open menu by
-  // pressing its own trigger, which keeps one owner of the open state. A tap on the other menu's
-  // button still opens that menu, and a tap on the menu's own button or rows is left alone.
+  // The Panels, More and Fit menus close on any tap outside them. The narrow layouts hide
+  // the click-catching backdrop so the next tap reaches its control, so this closes an open menu by
+  // pressing its own trigger (the summary of the Fit menu), which keeps one owner of the open
+  // state. A tap on the other menu's button still opens that menu, and a tap on the menu's own
+  // button or rows is left alone.
   doc.addEventListener("pointerdown", function (e) {
-    var menus = doc.querySelectorAll(".design-panels-menu, .toolbar-more");
+    var menus = doc.querySelectorAll(".design-panels-menu, .toolbar-more, .zoom-menu");
     for (var i = 0; i < menus.length; i++) {
-      var trigger = menus[i].querySelector(':scope > button[aria-expanded="true"]');
+      var trigger = menus[i].querySelector(':scope > button[aria-expanded="true"], :scope[open] > summary');
       if (trigger && !menus[i].contains(e.target)) { trigger.click(); }
     }
   }, true);

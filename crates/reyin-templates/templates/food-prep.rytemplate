@@ -63,46 +63,62 @@
         "x": 2540,
         "y": 2540,
         "w": 45000,
-        "h": 8000
+        "h": 6500
       },
       "text": "{{item}}",
       "sizePt": 11,
       "weight": 700,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
-      "id": "dates-line",
+      "id": "prepped-line",
       "frame": {
         "x": 2540,
-        "y": 11000,
+        "y": 10000,
         "w": 45000,
-        "h": 6000
+        "h": 4000
       },
-      "text": "Prepped {{date prepped \"dd MMM HH:mm\"}} — use by {{date use_by \"dd MMM yyyy\"}}",
+      "text": "Prepped {{date prepped \"dd MMM HH:mm\"}}",
       "sizePt": 8,
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
+    },
+    {
+      "type": "text",
+      "id": "use-by-line",
+      "frame": {
+        "x": 2540,
+        "y": 14000,
+        "w": 45000,
+        "h": 4500
+      },
+      "text": "Use by {{date use_by \"dd MMM yyyy\"}}",
+      "sizePt": 9,
+      "weight": 700,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink"
     },
     {
       "type": "text",
       "id": "batch-line",
       "frame": {
         "x": 2540,
-        "y": 17500,
+        "y": 19000,
         "w": 45000,
-        "h": 5000
+        "h": 4000
       },
       "text": "Batch {{batch}}",
       "sizePt": 8,
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     }
   ],
   "meta": {

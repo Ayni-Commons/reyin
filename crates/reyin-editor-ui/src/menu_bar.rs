@@ -91,12 +91,12 @@ const fn desktop_hint(hint: &'static str) -> &'static str {
 /// Element Cut, Copy and Paste: Alt as well on the desktop (the plain keys belong to text fields).
 const fn clipboard_hint(key: &'static str) -> &'static str {
     match (cfg!(feature = "desktop"), key.as_bytes()[0]) {
-        (true, b'X') => "Alt+Cmd/Ctrl+X",
-        (true, b'C') => "Alt+Cmd/Ctrl+C",
-        (true, _) => "Alt+Cmd/Ctrl+V",
-        (false, b'X') => "Cmd/Ctrl+X",
-        (false, b'C') => "Cmd/Ctrl+C",
-        (false, _) => "Cmd/Ctrl+V",
+        (true, b'X') => cmd_hint!("Alt+", "+X"),
+        (true, b'C') => cmd_hint!("Alt+", "+C"),
+        (true, _) => cmd_hint!("Alt+", "+V"),
+        (false, b'X') => cmd_hint!("", "+X"),
+        (false, b'C') => cmd_hint!("", "+C"),
+        (false, _) => cmd_hint!("", "+V"),
     }
 }
 
@@ -237,12 +237,16 @@ fn base_menus() -> Vec<Menu> {
         Menu {
             title: "File",
             items: vec![
-                e("New label", desktop_hint("Cmd/Ctrl+N"), Cmd::New),
+                e("New label", desktop_hint(cmd_hint!("", "+N")), Cmd::New),
                 Item::Sep,
-                e("Home", desktop_hint("Shift+Cmd/Ctrl+H"), Cmd::Welcome),
+                e(
+                    "Home",
+                    desktop_hint(cmd_hint!("Shift+", "+H")),
+                    Cmd::Welcome,
+                ),
                 Item::Sep,
-                e("Save label", desktop_hint("Cmd/Ctrl+S"), Cmd::Save),
-                e("Open label…", desktop_hint("Cmd/Ctrl+O"), Cmd::Open),
+                e("Save label", desktop_hint(cmd_hint!("", "+S")), Cmd::Save),
+                e("Open label…", desktop_hint(cmd_hint!("", "+O")), Cmd::Open),
                 Item::Sep,
                 e("Save as template…", "", Cmd::SaveTemplate),
                 e("Browse templates", "", Cmd::BrowsePresets),
@@ -256,13 +260,13 @@ fn base_menus() -> Vec<Menu> {
         Menu {
             title: "Edit",
             items: vec![
-                e("Undo", "Cmd/Ctrl+Z", Cmd::Do(Undo)),
-                e("Redo", "Shift+Cmd/Ctrl+Z", Cmd::Do(Redo)),
+                e("Undo", cmd_hint!("", "+Z"), Cmd::Do(Undo)),
+                e("Redo", cmd_hint!("Shift+", "+Z"), Cmd::Do(Redo)),
                 Item::Sep,
                 e("Cut element", clipboard_hint("X"), Cmd::Do(Cut)),
                 e("Copy element", clipboard_hint("C"), Cmd::Do(Copy)),
                 e("Paste element", clipboard_hint("V"), Cmd::Do(Paste)),
-                e("Duplicate element", "Cmd/Ctrl+D", Cmd::Do(Duplicate)),
+                e("Duplicate element", cmd_hint!("", "+D"), Cmd::Do(Duplicate)),
                 e("Delete element", "Del", Cmd::Do(Delete)),
                 Item::Sep,
                 e("Select nothing", "Esc", Cmd::Do(ClearSelection)),
@@ -389,6 +393,10 @@ pub(crate) fn enabled(cmd: Cmd, c: Ctx) -> bool {
     }
 }
 
+/// What a command that edits says when the Print or Presets screen is showing. The phone's menu
+/// words it for a phone, which has no Design tab (`mobile_menu`).
+pub(crate) const NEEDS_DESIGN: &str = "Open the Design tab to use this.";
+
 /// Why `cmd` cannot run now, in words that say how to enable it; empty when it
 /// can run. Shown as a tooltip on hover and on keyboard focus (UI-32).
 pub(crate) fn disabled_reason(cmd: Cmd, c: Ctx) -> &'static str {
@@ -409,7 +417,7 @@ pub(crate) fn disabled_reason(cmd: Cmd, c: Ctx) -> &'static str {
         {
             "This element is already at the back."
         }
-        _ if !c.design => "Open the Design tab to use this.",
+        _ if !c.design => NEEDS_DESIGN,
         _ if !c.has_selection => "Select an element on the label first.",
         _ => "The element is locked. Unlock it first (Arrange, Lock or unlock).",
     }

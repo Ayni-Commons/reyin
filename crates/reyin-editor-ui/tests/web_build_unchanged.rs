@@ -34,7 +34,16 @@ fn listing(features: &str) -> String {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
     let out = Command::new(cargo)
-        .args(["tree", "--offline", "--locked", "--prefix", "none"])
+        // No colour whatever CARGO_TERM_COLOR says: a coloured ` (*)` mark would not be trimmed.
+        .args([
+            "tree",
+            "--offline",
+            "--locked",
+            "--color",
+            "never",
+            "--prefix",
+            "none",
+        ])
         .args(["-e", "normal", "-f", "{p} [{f}]"])
         .args(["-p", "reyin-editor-ui", "--no-default-features"])
         .args(["--features", features])

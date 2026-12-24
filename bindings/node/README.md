@@ -4,7 +4,7 @@ Print labels from Node.js (and Electron) on Linux, macOS and Windows through the
 Reyin engine, with the `reyin` CLI bundled in the same package.
 
 This package is built from the [reyin](https://github.com/Ayni-Commons/reyin) repository.
-A build from this repository is a pre-release (`0.1.0-alpha.3`); the registry publication is a
+A build from this repository is a pre-release (`0.1.0-alpha.4`); the registry publication is a
 maintainer step, so until the package appears on npm, build and pack it locally as shown below.
 
 ## Install (local build)

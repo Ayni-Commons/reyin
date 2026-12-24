@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The app's own manifest: `build.sh` puts it in the generated project in place of `dx`'s template.
+  Kept from the template, by name: android.app.lib_name, android.app.func_name,
+  hasCode, supportsRtl, allowNativeHeapPointerTagging="false", extractNativeLibs, the icon and label.
+  Changed: backup off; the activity handles every configuration change itself, because the
+  framework ends the whole process when Android destroys the activity; it opens once, in a task of
+  its own; the network policy lives in the file named below; one library receiver is removed; the
+  theme is the app's own day/night one (res/values/reyin_theme.xml), so the page can follow the phone's dark mode.
+  `packaging/android/check-apk.sh` checks the MERGED manifest of the built APK against these rules.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Bluetooth printers. Asked only when the person first looks for one (or prints to one).
+         The scan is never used to find where the phone is, so no location permission is needed. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <application
+        android:hasCode="true"
+        android:icon="@mipmap/ic_launcher"
+        android:extractNativeLibs="true"
+        android:allowNativeHeapPointerTagging="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/ReyinTheme"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:networkSecurityConfig="@xml/network_security_config">
+        <activity
+            android:name="dev.dioxus.main.MainActivity"
+            android:label="@string/app_name"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboardHidden|uiMode|fontScale|density|locale|layoutDirection|keyboard|navigation|touchscreen|mcc|mnc|colorMode|grammaticalGender|fontWeightAdjustment">
+            <meta-data android:name="android.app.lib_name" android:value="main" />
+            <meta-data android:name="android.app.func_name" android:value="ANativeActivity_onCreate" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- AndroidX profile installer: an exported receiver other apps (holding DUMP) could call. -->
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            tools:node="remove" />
+    </application>
+</manifest>

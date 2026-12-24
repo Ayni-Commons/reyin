@@ -200,6 +200,18 @@ fn escape() {
     }
 }
 
+/// The phone's Back button: it goes up one step. An open question is answered "no" first; where
+/// the one-column layout shows a single section it returns to the list of sections (what "Back to
+/// sections" does); only from the list, or where the list always shows, does it close the dialog.
+pub(crate) fn back() {
+    let asking = *RESET_ASKING.peek() || *CLEAR_ASKING.peek();
+    if !asking && *SECTION_SHOWN.peek() && crate::layout::current().narrow_screens() {
+        show_section_list();
+    } else {
+        escape();
+    }
+}
+
 /// "Clear recent templates and files" was pressed: ask first, change nothing.
 fn ask_clear() {
     *CLEAR_DONE.write() = false;
@@ -1708,6 +1720,35 @@ mod tests {
             );
             escape();
             assert!(!SETTINGS_OPEN(), "then the dialog");
+        });
+    }
+
+    /// Back inside a section of Settings on a phone goes to the list of sections, as the dialog's
+    /// own "Back to sections" does, and only a second press closes the dialog. Where both panes
+    /// show at once (a wide window) there is no list to go back to, so one press closes it.
+    #[test]
+    fn back_goes_up_one_step_inside_settings_on_a_phone_only() {
+        let _ = rendered(|| {
+            crate::layout::set_viewport_for_test(390.0);
+            open_settings_at(Section::Printers);
+            back();
+            assert!(SETTINGS_OPEN() && !SECTION_SHOWN(), "the list of sections");
+            back();
+            assert!(!SETTINGS_OPEN(), "then the dialog");
+
+            // An open question is answered first, whatever else is showing.
+            open_settings_at(Section::General);
+            ask_reset();
+            back();
+            assert!(SETTINGS_OPEN() && SECTION_SHOWN() && !RESET_ASKING());
+            back();
+            assert!(SETTINGS_OPEN() && !SECTION_SHOWN());
+            close_settings();
+
+            crate::layout::set_viewport_for_test(1440.0);
+            open_settings_at(Section::Printers);
+            back();
+            assert!(!SETTINGS_OPEN(), "both panes show: Back closes");
         });
     }
 

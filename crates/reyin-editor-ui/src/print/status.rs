@@ -197,6 +197,12 @@ impl PrintStatus {
         )
     }
 
+    /// Whether the Print screen wipes this result while the person is on another screen.
+    /// `left_while_sending`: they left while a send was still going out.
+    pub(crate) fn wiped_while_away(&self, left_while_sending: bool) -> bool {
+        self.is_terminal() && !matches!(self, Self::Failed { .. }) && !left_while_sending
+    }
+
     pub(crate) fn test(&self) -> bool {
         match self {
             Self::Sending { test, .. }
@@ -286,33 +292,86 @@ impl PrintStatus {
     }
 }
 
-/// The job time in UTC, from whole seconds since the epoch. Kept pure for tests.
-pub(crate) fn clock_utc(seconds: u64) -> String {
-    let hours = (seconds / 3_600) % 24;
-    let minutes = (seconds / 60) % 60;
-    format!("{hours:02}:{minutes:02} UTC")
+/// The wall clock time, `HH:MM`.
+fn clock_text(hours: u8, minutes: u8) -> String {
+    format!("{hours:02}:{minutes:02}")
 }
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn clock_now() -> String {
+    // The browser's own local time.
     let now = js_sys::Date::new_0();
-    clock_utc((now.get_time() / 1000.0) as u64)
+    clock_text(now.get_hours() as u8, now.get_minutes() as u8)
+}
+
+/// The time of `now` in `timezone`. A UTC zone is named, so a computer whose own zone could
+/// not be read does not pass UTC off as its local time. Kept pure for tests.
+#[cfg(not(target_arch = "wasm32"))]
+fn clock_in(now: time::OffsetDateTime, timezone: &time_tz::Tz) -> String {
+    use time_tz::{OffsetDateTimeExt as _, TimeZone as _};
+    let local = now.to_timezone(timezone);
+    let text = clock_text(local.hour(), local.minute());
+    if matches!(timezone.name(), "UTC" | "Etc/UTC") {
+        format!("{text} UTC")
+    } else {
+        text
+    }
+}
+
+/// The time of `now` at a fixed offset from UTC, in minutes east. Kept pure for tests.
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(not(kind_mobile), allow(dead_code))]
+fn clock_at_offset(now: time::OffsetDateTime, minutes_east: i32) -> Option<String> {
+    let offset = time::UtcOffset::from_whole_seconds(minutes_east.checked_mul(60)?).ok()?;
+    let local = now.to_offset(offset);
+    Some(clock_text(local.hour(), local.minute()))
+}
+
+/// The phone's offset from UTC in minutes east, as its web view reports it; `NOT_LEARNED` until
+/// [`watch_local_offset`] has reported. Native code on a phone cannot read the zone itself (Android has
+/// no `/etc/localtime`), so the time of a result read "UTC" there.
+#[cfg(kind_mobile)]
+static PAGE_OFFSET_MINUTES: std::sync::atomic::AtomicI32 =
+    std::sync::atomic::AtomicI32::new(NOT_LEARNED);
+#[cfg(kind_mobile)]
+const NOT_LEARNED: i32 = i32::MIN;
+
+/// The page's script for [`watch_local_offset`]: a fixed text. It reports the offset at once and
+/// again each time the app is shown after being away, since the phone may have crossed a
+/// daylight-saving change or a time zone meanwhile (the process stays alive in the background).
+#[cfg(kind_mobile)]
+const OFFSET_WATCH_JS: &str = "const send = () => dioxus.send(-new Date().getTimezoneOffset());
+send();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) send(); });";
+
+/// Keeps [`PAGE_OFFSET_MINUTES`] current for the whole run of the app.
+#[cfg(kind_mobile)]
+pub(crate) async fn watch_local_offset() {
+    let mut page = document::eval(OFFSET_WATCH_JS);
+    while let Ok(minutes) = page.recv::<i32>().await {
+        PAGE_OFFSET_MINUTES.store(minutes, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn clock_now() -> String {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| clock_utc(elapsed.as_secs()))
-        .unwrap_or_else(|_| "now".to_string())
+    let now = time::OffsetDateTime::now_utc();
+    #[cfg(kind_mobile)]
+    {
+        let learned = PAGE_OFFSET_MINUTES.load(std::sync::atomic::Ordering::Relaxed);
+        if learned != NOT_LEARNED
+            && let Some(text) = clock_at_offset(now, learned)
+        {
+            return text;
+        }
+    }
+    clock_in(now, reyin_templates::local_timezone())
 }
 
-/// Move focus to the result heading after a result arrives (F-04 keyboard).
-/// Uses a timeout so the block is mounted before the focus call.
+/// Move focus to the result heading after a result arrives (F-04 keyboard), and scroll the
+/// result into view: a focused heading behind the pinned Print bar is not scrolled by the browser.
 pub(crate) fn focus_result_heading() {
-    let _ = document::eval(
-        "setTimeout(() => document.getElementById('print-result-title')?.focus(), 0)",
-    );
+    let _ = document::eval(include_str!("result_focus.js"));
 }
 
 /// Move the display focus to the primary Print action, for "Print another".
@@ -511,6 +570,41 @@ mod tests {
         )
     }
 
+    /// Leaving Print while a label is going out does not lose how it ended: the send goes on
+    /// (the screen is only hidden) and its result is waiting when the person comes back. A
+    /// result they had already seen when they left is old by then and is wiped, as before.
+    #[test]
+    fn the_result_of_a_send_that_was_going_out_when_the_person_left_is_kept() {
+        let reported = PrintStatus::from_send(
+            SendResult {
+                origin: SendOrigin::Printer,
+                outcome: SendOutcome::Reported {
+                    detail: "Done.".into(),
+                },
+            },
+            false,
+        );
+        let failed = PrintStatus::failed("cover open", false, SendOrigin::Printer);
+        let cannot_draw = PrintStatus::cannot_draw("no", false);
+        for kept in [sent(SendOrigin::Printer), reported.clone()] {
+            assert!(
+                kept.wiped_while_away(false),
+                "seen before leaving: {kept:?}"
+            );
+            assert!(!kept.wiped_while_away(true), "left while sending: {kept:?}");
+        }
+        // A failure stays either way; so does a result with nothing to wipe.
+        assert!(!failed.wiped_while_away(false) && !failed.wiped_while_away(true));
+        assert!(cannot_draw.wiped_while_away(false));
+        assert!(!cannot_draw.wiped_while_away(true));
+        let sending = PrintStatus::Sending {
+            test: false,
+            origin: SendOrigin::Printer,
+        };
+        assert!(!sending.wiped_while_away(false) && !sending.wiped_while_away(true));
+        assert!(!PrintStatus::idle().wiped_while_away(false));
+    }
+
     #[test]
     fn a_simulator_sent_result_does_not_say_printer() {
         let status = sent(SendOrigin::Simulator);
@@ -677,10 +771,23 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_label_is_utc_hh_mm() {
-        assert_eq!(clock_utc(0), "00:00 UTC");
-        assert_eq!(clock_utc(3_661), "01:01 UTC");
-        assert_eq!(clock_utc(86_399), "23:59 UTC");
+    fn the_job_time_is_the_local_time() {
+        let noon = time::OffsetDateTime::UNIX_EPOCH + time::Duration::hours(12);
+        let zone = |name| time_tz::timezones::get_by_name(name).expect("zone");
+        assert_eq!(clock_in(noon, zone("America/Sao_Paulo")), "09:00");
+        assert_eq!(clock_in(noon, zone("UTC")), "12:00 UTC");
+    }
+
+    /// A phone cannot name its zone to native code, so its page's offset gives the local time:
+    /// "22:20 UTC" was shown while the phone's clock read 19:20.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_page_offset_gives_the_local_time_without_a_utc_label() {
+        let evening = time::OffsetDateTime::UNIX_EPOCH + time::Duration::minutes(22 * 60 + 20);
+        assert_eq!(clock_at_offset(evening, -180).as_deref(), Some("19:20"));
+        assert_eq!(clock_at_offset(evening, 330).as_deref(), Some("03:50"));
+        assert_eq!(clock_at_offset(evening, 0).as_deref(), Some("22:20"));
+        assert_eq!(clock_at_offset(evening, i32::MAX), None);
     }
 
     #[cfg(feature = "desktop")]

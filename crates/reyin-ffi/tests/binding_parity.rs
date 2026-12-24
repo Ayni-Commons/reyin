@@ -83,8 +83,10 @@ fn node_and_dart_error_codes_match_the_page() {
     let expected: BTreeSet<(String, String)> = table
         .iter()
         .map(|row| {
+            // The code is the first word: a binding-level row adds a note after it.
+            let code = row[0].split_whitespace().next().unwrap_or_default();
             (
-                row[0].trim_matches('`').into(),
+                code.trim_matches('`').into(),
                 row[2].trim_matches('`').into(),
             )
         })
@@ -92,22 +94,28 @@ fn node_and_dart_error_codes_match_the_page() {
     let codes: BTreeSet<String> = expected.iter().map(|(code, _)| code.clone()).collect();
 
     let node = read(&["bindings/node/index.d.ts"]);
-    let union = node
-        .split("export type ErrorCode =")
-        .nth(1)
-        .and_then(|rest| rest.split(';').next())
-        .expect("Node.js ErrorCode type");
-    // The string literals of the union that look like `'E_[A-Z_]+'`.
-    let node_codes: BTreeSet<String> = union
-        .split('\'')
-        .skip(1)
-        .step_by(2)
-        .filter(|text| {
-            text.strip_prefix("E_").is_some_and(|rest| {
-                !rest.is_empty() && rest.chars().all(|c| c.is_ascii_uppercase() || c == '_')
-            })
+    // Node.js reports the registry's `ErrorCode` and its own `NodeErrorCode` additions.
+    let node_codes: BTreeSet<String> = ["export type ErrorCode =", "export type NodeErrorCode ="]
+        .iter()
+        .flat_map(|start| {
+            let union = node
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(';').next())
+                .unwrap_or_else(|| panic!("Node.js `{start}` type"));
+            // The string literals of the union that look like `'E_[A-Z_]+'`.
+            union
+                .split('\'')
+                .skip(1)
+                .step_by(2)
+                .filter(|text| {
+                    text.strip_prefix("E_").is_some_and(|rest| {
+                        !rest.is_empty() && rest.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+                    })
+                })
+                .map(String::from)
+                .collect::<Vec<_>>()
         })
-        .map(Into::into)
         .collect();
     assert_eq!(node_codes, codes, "Node.js ErrorCode differs from the page");
 

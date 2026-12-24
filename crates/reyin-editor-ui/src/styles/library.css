@@ -134,20 +134,29 @@
 
   :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
 
-  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-detail { border-left: 0; border-top: 1px solid var(--border-subtle); max-height: min(26dvh, 280px); }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-detail { border-left: 0; border-top: 1px solid var(--border-subtle); max-height: min(30dvh, 280px); }
+
+  /* A short detail, so the list gets most of the dialog: a small picture beside the name,
+     then the action. The description and the facts are left out. */
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-detail { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-content: start; gap: 4px 12px; padding-block: 8px; }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-detail > * { grid-column: 1 / -1; }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-detail > :is(h3, .hint:has(~ .detail-thumb), .fit-badge) { grid-column: 2; justify-self: start; margin: 0; }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-detail > .detail-thumb { grid-column: 1; grid-row: 1 / span 3; }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-detail > :is(p:not(.hint, .status), .detail-facts) { display: none; }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-find .printer-filter { flex-basis: 140px; }
 
   /* One scrolling row of topic chips, so the list keeps the room the second row took. */
   :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-main .chips { flex-wrap: nowrap; overflow-x: auto; flex: none; }
   :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-main .chip { flex: none; }
 
-  :root:is([data-layout="narrow"],[data-layout="compact"]) .dialog.library-browser { width: 100vw; height: 100dvh; border-radius: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .dialog.library-browser { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 
   :root:is([data-layout="narrow"],[data-layout="compact"]) .chip { min-height: var(--touch-min); }
 
   :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-result { min-height: 44px; }
 
   :root:is([data-layout="narrow"],[data-layout="compact"]) .preset-thumb { height: 44px; }
-  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-detail .preset-thumb.detail-thumb { height: 88px; }
+  :root:is([data-layout="narrow"],[data-layout="compact"]) .browse-detail .preset-thumb.detail-thumb { height: 72px; }
   :root:is([data-layout="narrow"],[data-layout="compact"]) .presets-surface .preset-actions .btn { min-height: var(--touch-min); padding: 0 4px; white-space: nowrap; }
   :root:is([data-layout="narrow"],[data-layout="compact"]) .presets-surface .tile-open { min-height: var(--touch-min); }
   :root:is([data-layout="narrow"],[data-layout="compact"]) .fit-badge { white-space: normal; }

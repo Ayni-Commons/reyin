@@ -128,4 +128,39 @@ void main() {
       dir.deleteSync(recursive: true);
     }
   });
+
+  test('list replies to scan and discover reach Rust as arrays', () async {
+    final dir = Directory.systemTemp.createTempSync('reyin-host-');
+    final channel = createManager(
+      jsonEncode({'dataDir': dir.path, 'mode': 'simulator'}),
+    );
+    final backend = PlatformHostBackend(channel);
+    final peripherals = [
+      {'id': 'AA:BB', 'name': 'Label', 'rssi': -40, 'services': <String>[]},
+    ];
+    final services = [
+      {'uuid': '0000ff00-0000-1000-8000-00805f9b34fb', 'characteristics': []},
+    ];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(hostChannel, (call) async {
+      return switch (call.method) {
+        'ble.scan' => peripherals,
+        'ble.discover' => services,
+        _ => <String, dynamic>{},
+      };
+    });
+    try {
+      final found = await backend.handle({'op': 'scan', 'timeoutMs': 10});
+      expect(jsonDecode(jsonEncode(found)), peripherals);
+      final gatt = await backend.handle({'op': 'discover', 'connection': 1});
+      expect(jsonDecode(jsonEncode(gatt)), services);
+      // A map reply (connect, write) still passes through unchanged.
+      expect(await backend.handle({'op': 'connect', 'deviceId': 'x'}), isEmpty);
+    } finally {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(hostChannel, null);
+      channel.free();
+      dir.deleteSync(recursive: true);
+    }
+  });
 }

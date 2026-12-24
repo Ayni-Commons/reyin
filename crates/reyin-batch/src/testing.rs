@@ -147,6 +147,7 @@ struct Core {
     copies_seen: BTreeMap<u32, u32>,
     records_available: bool,
     resumes: Vec<(u32, ResumeFrom)>,
+    releases: Vec<u32>,
     reject_resume: Option<ErrorCode>,
     lookup_fails: u32,
     ack_lost: u32,
@@ -174,6 +175,7 @@ impl SimCore {
                 copies_seen: BTreeMap::new(),
                 records_available: true,
                 resumes: Vec::new(),
+                releases: Vec::new(),
                 reject_resume: None,
                 lookup_fails: 0,
                 ack_lost: 0,
@@ -184,13 +186,18 @@ impl SimCore {
     }
 
     /// Print up to `labels` labels of the first job that has not ended. A job paused for
-    /// any reason blocks the queue. Returns the labels printed.
+    /// any reason blocks the queue; a held job does not (it waits aside, as in core).
+    /// Returns the labels printed.
     pub fn advance(&self, labels: u32) -> u32 {
         let mut c = lock(&self.core);
         let c = &mut *c;
         let mut done = 0;
         while done < labels {
-            let Some(j) = c.jobs.iter_mut().find(|j| !j.state.is_terminal()) else {
+            let Some(j) = c
+                .jobs
+                .iter_mut()
+                .find(|j| !j.state.is_terminal() && j.state != JobState::Held)
+            else {
                 break;
             };
             if j.state == JobState::Paused {
@@ -312,6 +319,47 @@ impl SimCore {
                 doubtful_to: j.sent,
             });
         }
+    }
+
+    /// Core restarted: every job still waiting to start is held `HostRestarted` until it is
+    /// released, as core's start-up recovery does.
+    pub fn hold_pending_at_restart(&self) {
+        let mut c = lock(&self.core);
+        for j in c.jobs.iter_mut().filter(|j| j.state == JobState::Pending) {
+            j.state = JobState::Held;
+            j.pause = Some(PauseReason::HostRestarted);
+        }
+    }
+
+    /// The paused job of a chunk ran past its expiry: it is held `Expired`, and so is every
+    /// chunk job still pending, as core does for the jobs of the same batch at the same
+    /// printer. The printer is then free for other jobs.
+    ///
+    /// This double is one printer (see [`Self::advance`]: a paused job blocks every job), so
+    /// it holds the pending chunks of every lane. Core holds only those at the expired job's
+    /// printer and goes on printing the others: a test whose other lane still has a pending
+    /// chunk at the expiry needs printers modelled here first, or it checks behaviour core
+    /// never has.
+    pub fn expire(&self, chunk_no: u32) {
+        let mut c = lock(&self.core);
+        let found = c
+            .jobs
+            .iter()
+            .any(|j| j.chunk_no == chunk_no && j.state == JobState::Paused);
+        if !found {
+            return;
+        }
+        for j in c.jobs.iter_mut().filter(|j| {
+            (j.chunk_no == chunk_no && j.state == JobState::Paused) || j.state == JobState::Pending
+        }) {
+            j.state = JobState::Held;
+            j.pause = Some(PauseReason::Expired);
+        }
+    }
+
+    /// The chunks whose held job was released, in call order.
+    pub fn releases(&self) -> Vec<u32> {
+        lock(&self.core).releases.clone()
     }
 
     /// Make every submission of chunk `chunk_no` fail with `code` until
@@ -564,6 +612,32 @@ impl RunnerHost for SimCore {
             j.state = JobState::Processing;
             j.pause = None;
             c.resumes.push((j.chunk_no, from));
+        }
+        if gate == Gate::CrashAfter {
+            return Err(crash_error());
+        }
+        Ok(())
+    }
+
+    async fn release_job(&self, job: &JobId) -> Result<(), Error> {
+        let gate = self.fp.gate();
+        if matches!(gate, Gate::CrashBefore | Gate::Dead) {
+            return Err(crash_error());
+        }
+        {
+            let mut c = lock(&self.core);
+            let c = &mut *c;
+            let j = c
+                .jobs
+                .iter_mut()
+                .find(|j| j.id == *job)
+                .ok_or_else(|| Error::new(ErrorCode::EJobNotFound, "no such job"))?;
+            if j.state != JobState::Held {
+                return Err(Error::new(ErrorCode::EJobNotFound, "the job is not held"));
+            }
+            j.state = JobState::Pending;
+            j.pause = None;
+            c.releases.push(j.chunk_no);
         }
         if gate == Gate::CrashAfter {
             return Err(crash_error());

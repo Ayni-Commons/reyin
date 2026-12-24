@@ -58,7 +58,7 @@ def common(eid, x, y, w, h, print_if=None):
 
 
 def text(eid, x, y, w, h, body, size=10, weight=400, align="left", valign="top",
-         fit="none", print_if=None, font=None, italic=False):
+         fit="shrink", print_if=None, font=None, italic=False):
     el = {
         "type": "text",
         **common(eid, x, y, w, h, print_if),
@@ -174,8 +174,8 @@ add(
              weight=700, align="center", print_if="fragile"),
         barcode("order-barcode", 2.54, 76, 96.5, 12, "{{order_no}}", module=0.254),
         qr("tracking-qr", 2.54, 92, 22, {"format": "url", "url": "{{tracking_url}}"}),
-        text("note-line", 28, 96, 71, 8, "Note: {{default note \"-\"}}", size=9,
-             print_if="note"),
+        text("note-line", 28, 96, 71, 16, "Note: {{default note \"-\"}}", size=9,
+             print_if="note", fit="wrap"),
         date_el("printed-on", 2.54, 140, 45, 5, "dd MMM yyyy", size=8),
     ],
     {
@@ -212,8 +212,8 @@ add(
              weight=700, align="center", print_if="fragile"),
         barcode("order-barcode", 2.54, 76, 94.9, 12, "{{order_no}}", module=0.254),
         qr("tracking-qr", 2.54, 92, 22, {"format": "url", "url": "{{tracking_url}}"}),
-        text("note-line", 28, 96, 69.4, 8, "Note: {{default note \"-\"}}", size=9,
-             print_if="note"),
+        text("note-line", 28, 96, 69.4, 16, "Note: {{default note \"-\"}}", size=9,
+             print_if="note", fit="wrap"),
         date_el("printed-on", 2.54, 138, 45, 5, "dd MMM yyyy", size=8),
     ],
     {
@@ -275,9 +275,10 @@ add(
         {"key": "wifi_key", "kind": {"type": "secret"}, "label": "Password", "required": False},
     ],
     [
-        text("ssid-line", 2.54, 2.54, 19, 11, "{{network}}", size=8, weight=700),
-        text("hint-line", 2.54, 15, 19, 5, "Scan to join", size=8),
-        text("hint2-line", 2.54, 21, 19, 4,
+        # 32 characters, the longest network name, wrap inside this box beside the code.
+        text("ssid-line", 2.54, 2.54, 19, 17.5, "{{network}}", size=7, weight=700, fit="wrap"),
+        text("hint-line", 2.54, 20.5, 19, 4, "Scan to join", size=8),
+        text("hint2-line", 2.54, 24.5, 19, 3.5,
              "{{#unless wifi_key}}no password{{/unless}}", size=6.5),
         qr("wifi-qr", 22, 2, 26, {
             "format": "wifi",
@@ -304,8 +305,8 @@ add(
     [
         # The QR leaves a 3.5 mm band above the bottom margin for the caption line.
         qr("main-qr", 4.5, 2.54, 31, {"format": "url", "url": "{{link}}"}),
-        text("caption-line", 2.54, 34, 35, 3.5, "{{default caption \"\"}}", size=6,
-             align="center", print_if="caption"),
+        text("caption-line", 2.54, 33.6, 35, 4.4, "{{default caption \"\"}}", size=5,
+             align="center", print_if="caption", fit="wrap"),
     ],
     {
         "link": "https://reyin.example.com/b/9f2c",
@@ -325,11 +326,12 @@ add(
         {"key": "use_by", "kind": {"type": "date"}, "label": "Use by", "required": True},
     ],
     [
-        text("item-line", 2.54, 2.54, 45, 8, "{{item}}", size=11, weight=700),
-        text("dates-line", 2.54, 11, 45, 6,
-             "Prepped {{date prepped \"dd MMM HH:mm\"}} — use by {{date use_by \"dd MMM yyyy\"}}",
-             size=8),
-        text("batch-line", 2.54, 17.5, 45, 5, "Batch {{batch}}", size=8),
+        # The two dates take a line each: together they are wider than the label.
+        text("item-line", 2.54, 2.54, 45, 6.5, "{{item}}", size=11, weight=700),
+        text("prepped-line", 2.54, 10, 45, 4, "Prepped {{date prepped \"dd MMM HH:mm\"}}", size=8),
+        text("use-by-line", 2.54, 14, 45, 4.5, "Use by {{date use_by \"dd MMM yyyy\"}}", size=9,
+             weight=700),
+        text("batch-line", 2.54, 19, 45, 4, "Batch {{batch}}", size=8),
     ],
     {
         "item": "Chicken stock",
@@ -351,7 +353,8 @@ add(
     [
         text("product-line", 2.54, 2.54, 95, 8, "{{product}}", size=12, weight=700),
         text("weight-line", 2.54, 11, 95, 6, "Net Wt {{net_weight}}", size=9),
-        text("ingredients-block", 2.54, 18, 95, 20, "Ingredients: {{ingredients}}", size=7),
+        text("ingredients-block", 2.54, 18, 95, 20, "Ingredients: {{ingredients}}", size=7,
+             fit="wrap"),
         text("allergen-line", 2.54, 38.5, 95, 5, "Contains: {{allergens}}", size=8,
              weight=700, print_if="allergens"),
         text("lot-line", 2.54, 44, 60, 4, "Lot {{lot}} — best by {{date best_by \"MM/dd/yyyy\"}}",
@@ -382,10 +385,11 @@ add(
     [
         text("product-line", 2.54, 2.54, 95, 8, "{{product}}", size=12, weight=700),
         text("weight-line", 2.54, 11, 95, 6, "{{net_weight}}", size=9),
-        text("ingredients-block", 2.54, 18, 95, 20, "Ingredients: {{ingredients}}", size=7),
-        text("allergen-line", 2.54, 38.5, 95, 5,
-             "For allergens see ingredients in {{upper allergens}}", size=8, weight=700,
-             print_if="allergens"),
+        text("ingredients-block", 2.54, 18, 95, 16.5, "Ingredients: {{ingredients}}", size=7,
+             fit="wrap"),
+        text("allergen-line", 2.54, 35, 95, 9,
+             "For allergens see ingredients in {{upper allergens}}", size=7, weight=700,
+             print_if="allergens", fit="wrap"),
         text("lot-line", 2.54, 44, 70, 4,
              "Lot {{lot}} — best before {{date best_before \"dd/MM/yyyy\"}}", size=7),
     ],
@@ -413,7 +417,8 @@ add(
     [
         text("product-line", 2.54, 2.54, 95, 8, "{{product}}", size=12, weight=700),
         text("weight-line", 2.54, 11, 95, 6, "Cont. líq. {{net_weight}}", size=9),
-        text("ingredients-block", 2.54, 18, 95, 20, "Ingredientes: {{ingredients}}", size=7),
+        text("ingredients-block", 2.54, 18, 95, 20, "Ingredientes: {{ingredients}}", size=7,
+             fit="wrap"),
         text("allergen-line", 2.54, 38.5, 95, 5, "Alérgenos: {{allergens}}", size=8,
              print_if="allergens"),
         text("lot-line", 2.54, 44, 70, 4,
@@ -484,7 +489,7 @@ add(
         {"key": "year", "kind": {"type": "number"}, "label": "Year", "required": False},
     ],
     [
-        text("title-line", 2.54, 2.54, 25, 30, "{{title}}", size=12, weight=700, fit="wrap"),
+        text("title-line", 2.54, 2.54, 25, 30, "{{title}}", size=10, weight=700, fit="wrap"),
         text("category-line", 2.54, 34, 25, 8, "{{default category \"—\"}}", size=9,
              print_if="category"),
         text("year-line", 2.54, 43, 25, 8, "{{#if year}}{{number year \"0\"}}{{/if}}",
@@ -597,13 +602,13 @@ add(
     ],
     [
         text("kind-line", 2.5, 2.5, 45, 3.6, "Wi-Fi network", size=7, italic=True),
-        text("ssid-line", 2.5, 6.3, 45, 7, "{{network}}", size=14, weight=700, fit="shrink"),
-        rule("title-rule", 2.5, 14.6, 45),
-        text("password-label", 2.5, 16.6, 45, 3.6, "Password", size=7, italic=True),
-        text("password-line", 2.5, 20.2, 45, 6,
+        text("ssid-line", 2.5, 6.1, 45, 12.8, "{{network}}", size=10, weight=700, fit="wrap"),
+        rule("title-rule", 2.5, 19.3, 45),
+        text("password-label", 2.5, 19.5, 45, 3.5, "Password", size=7, italic=True),
+        text("password-line", 2.5, 23, 45, 10.3,
              "{{wifi_key}}{{#unless wifi_key}}Open network{{/unless}}",
-             size=11, weight=700, font=MONO, fit="shrink"),
-        qr("wifi-qr", 6, 29, 38, {
+             size=8, weight=700, font=MONO, fit="wrap"),
+        qr("wifi-qr", 8.25, 33.5, 33.5, {
             "format": "wifi",
             "ssid": "{{network}}",
             "security": "{{security}}",
@@ -631,11 +636,11 @@ add(
     [
         text("device-line", 2.5, 2.4, 45, 4.8, "{{device}}", size=9, weight=700, fit="shrink"),
         rule("title-rule", 2.5, 7.9, 45),
-        text("address-line", 2.5, 9.2, 45, 3.8, "Address: {{address}}", size=7.5, fit="shrink"),
-        text("user-line", 2.5, 13.2, 45, 3.8, "User: {{username}}", size=7.5, fit="shrink"),
-        text("password-line", 2.5, 17.4, 45, 4.6, "Password: {{admin_key}}", size=8.5, weight=700,
+        text("address-line", 2.5, 9, 45, 5.6, "Address: {{address}}", size=6.5, fit="wrap"),
+        text("user-line", 2.5, 14.8, 45, 3.6, "User: {{username}}", size=7.5, fit="shrink"),
+        text("password-line", 2.5, 18.8, 45, 4.6, "Password: {{admin_key}}", size=8.5, weight=700,
              font=MONO, fit="shrink"),
-        text("notes-line", 2.5, 22.6, 45, 3.6, "{{default notes \"\"}}", size=6.5, italic=True,
+        text("notes-line", 2.5, 24, 45, 3.6, "{{default notes \"\"}}", size=6.5, italic=True,
              print_if="notes", fit="shrink"),
     ],
     {
@@ -686,8 +691,8 @@ add(
         rule("title-rule", 2.5, 10.9, 35),
         text("type-line", 2.5, 11.9, 35, 3.4, "Type: {{key_type}}", size=7, fit="shrink"),
         text("stored-line", 2.5, 15.5, 35, 3.4, "Kept in: {{stored_in}}", size=7, fit="shrink"),
-        # Two lines of 6.5 pt mono hold a 50-character fingerprint (a test renders one).
-        text("fingerprint-line", 2.5, 19.3, 35, 6.9, "{{fingerprint}}", size=6.5, font=MONO,
+        # Two or three lines of 6.5 pt mono hold a 50-character fingerprint (a test renders one).
+        text("fingerprint-line", 2.5, 19.3, 35, 8.5, "{{fingerprint}}", size=6.5, font=MONO,
              fit="wrap"),
     ],
     {

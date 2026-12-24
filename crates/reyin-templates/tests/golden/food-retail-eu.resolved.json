@@ -101,7 +101,7 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     },
     {
@@ -125,7 +125,7 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     },
     {
@@ -135,7 +135,7 @@
         "x": 2540,
         "y": 18000,
         "w": 95000,
-        "h": 20000
+        "h": 16500
       },
       "rotation": 0,
       "locked": false,
@@ -149,7 +149,7 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "wrap",
       "invert": false
     },
     {
@@ -157,9 +157,9 @@
       "id": "allergen-line",
       "frame": {
         "x": 2540,
-        "y": 38500,
+        "y": 35000,
         "w": 95000,
-        "h": 5000
+        "h": 9000
       },
       "rotation": 0,
       "locked": false,
@@ -167,13 +167,13 @@
       "printIf": null,
       "text": "For allergens see ingredients in GLUTEN, SESAME",
       "font": null,
-      "sizePt": 8.0,
+      "sizePt": 7.0,
       "weight": 700,
       "italic": false,
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "wrap",
       "invert": false
     },
     {
@@ -197,7 +197,7 @@
       "align": "left",
       "valign": "top",
       "lineSpacing": 1.0,
-      "fit": "none",
+      "fit": "shrink",
       "invert": false
     }
   ],

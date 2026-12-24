@@ -18,6 +18,17 @@ pub(crate) enum ErrorKind {
     Busy,
     /// The print server could not be reached or refused the job.
     ServerUnreachable,
+    /// The request to the print server provably never left this device.
+    ServerNotSent,
+    /// The print server turned the request away and gave no reason about the address (a sign-in,
+    /// a proxy, a firewall), so the address is not the thing to check.
+    ServerRefused,
+    /// The label provably never left this device, and no print server is involved: the
+    /// printer's address could not be used or the printer could not be reached.
+    PrinterNotSent,
+    /// The phone refused this app access to the local network, so nothing was dialled: the fix is
+    /// a permission in the Settings app, not the printer or its address.
+    LocalAccessRefused,
     /// The simulator failed (development builds only).
     Simulator,
     /// Anything else the printer or the app reported.
@@ -33,12 +44,16 @@ pub(crate) enum ErrorKind {
 impl ErrorKind {
     /// Every kind, so a test can check each has a full list.
     #[cfg(test)]
-    pub(crate) const ALL: [ErrorKind; 10] = [
+    pub(crate) const ALL: [ErrorKind; 14] = [
         Self::PaperOrCover,
         Self::NoAnswer,
         Self::ConnectionLost,
         Self::Busy,
         Self::ServerUnreachable,
+        Self::ServerNotSent,
+        Self::ServerRefused,
+        Self::PrinterNotSent,
+        Self::LocalAccessRefused,
         Self::Simulator,
         Self::Other,
         Self::CannotDraw,
@@ -67,6 +82,26 @@ pub(crate) fn classify_failure(origin: SendOrigin, reason: &str) -> ErrorKind {
     let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
     if origin == SendOrigin::Simulator {
         return ErrorKind::Simulator;
+    }
+    // Only the app's own reasons count: the text of a server's reply proves nothing.
+    if origin == SendOrigin::Server && !text.starts_with("server replied") {
+        // The refusal that names no cause (`mobile_net::REFUSED`) is checked first: it also says
+        // "this copy was not sent", but its advice is not about the address.
+        if has(&["refused this request"]) {
+            return ErrorKind::ServerRefused;
+        }
+        if has(&["this copy was not sent"]) {
+            return ErrorKind::ServerNotSent;
+        }
+    }
+    // The phone's network printer says so when the label never left (before the words about
+    // answers and networks below, which these sentences also hold).
+    if origin == SendOrigin::Printer && has(&["this label was not sent"]) {
+        // The refused permission also says "not sent", but the printer is not the thing to check.
+        if has(&["not allowed to reach devices"]) {
+            return ErrorKind::LocalAccessRefused;
+        }
+        return ErrorKind::PrinterNotSent;
     }
     if has(&["no answer", "timed out", "timeout", "did not answer"]) {
         return ErrorKind::NoAnswer;
@@ -120,8 +155,40 @@ pub(crate) fn kind_of(status: &PrintStatus) -> Option<ErrorKind> {
     }
 }
 
-/// The recovery list for a kind of result.
+/// The recovery list for a kind of result, in the words of this build.
 pub(crate) fn recovery_for(kind: ErrorKind) -> Recovery {
+    recovery_on(kind, cfg!(kind_mobile))
+}
+
+/// What to check and try when the print server is the problem. A phone or tablet has no
+/// browser tabs and no USB printers, so it gets its own words.
+fn server_steps(phone: bool) -> (Vec<&'static str>, Vec<&'static str>) {
+    if phone {
+        (
+            vec![
+                "The print server is running and the address is right.",
+                "This device and the print server are on the same network.",
+            ],
+            vec![
+                "Choose the printer again and check the server address: it names the computer that runs the print server.",
+            ],
+        )
+    } else {
+        (
+            vec![
+                "The print server is running and the address is right.",
+                "The server allows this page's address, and the network is up.",
+            ],
+            vec![
+                "Open the server address in a new tab to see whether it answers.",
+                "Or choose a USB printer on the first step instead.",
+            ],
+        )
+    }
+}
+
+/// [`recovery_for`] for a phone or tablet (`phone`) or anything else.
+fn recovery_on(kind: ErrorKind, phone: bool) -> Recovery {
     match kind {
         ErrorKind::PaperOrCover => Recovery {
             check: vec![
@@ -162,16 +229,47 @@ pub(crate) fn recovery_for(kind: ErrorKind) -> Recovery {
             ],
             send: "The job was not accepted, so nothing should have printed. Check the printer before you send again.",
         },
-        ErrorKind::ServerUnreachable => Recovery {
+        ErrorKind::ServerUnreachable => {
+            let (check, try_next) = server_steps(phone);
+            Recovery {
+                check,
+                try_next,
+                send: "The server did not confirm the job. Check the printer output before you send again.",
+            }
+        }
+        ErrorKind::ServerNotSent => {
+            let (check, try_next) = server_steps(phone);
+            Recovery {
+                check,
+                try_next,
+                send: "This copy was not sent, so it did not print.",
+            }
+        }
+        // The server answered, so the address reached something. What turned the request away is
+        // on the server's side, and only whoever runs it can say.
+        ErrorKind::ServerRefused => Recovery {
             check: vec![
-                "The print server is running and the address is right.",
-                "The server allows this page's address, and the network is up.",
+                "Whether the print server asks for a sign-in, or something between this device and it (a firewall or a proxy) turns requests away.",
             ],
             try_next: vec![
-                "Open the server address in a new tab to see whether it answers.",
-                "Or choose a USB printer on the first step instead.",
+                "Ask whoever runs the print server why it refuses requests from this device, then try again.",
             ],
-            send: "The server did not confirm the job. Check the printer output before you send again.",
+            send: "This copy was not sent, so it did not print.",
+        },
+        ErrorKind::PrinterNotSent => Recovery {
+            check: vec![
+                "The printer is on and on the same network as this device.",
+                "The address and port saved for the printer are the ones on its display or settings page.",
+            ],
+            try_next: vec!["Choose the printer again, typing its address as the printer shows it."],
+            send: "This label was not sent, so it did not print.",
+        },
+        ErrorKind::LocalAccessRefused => Recovery {
+            check: vec!["That Reyin is allowed to use the local network."],
+            try_next: vec![
+                "Open the Settings app, allow Reyin to use the local network, then try again.",
+            ],
+            send: "This label was not sent, so it did not print.",
         },
         ErrorKind::Simulator => Recovery {
             check: vec!["The app log for the simulator's error."],
@@ -284,6 +382,150 @@ mod tests {
         ];
         for (origin, reason, want) in cases {
             assert_eq!(classify_failure(origin, reason), want, "{reason}");
+        }
+    }
+
+    /// A server's reply and a lost connection prove nothing about what was sent.
+    #[test]
+    fn a_reply_or_a_lost_connection_is_never_called_not_sent() {
+        for reason in [
+            "The connection to the print server was lost before it answered.",
+            "server replied 500: this copy was not sent",
+            "reply interrupted",
+        ] {
+            let kind = classify_failure(SendOrigin::Server, reason);
+            assert_eq!(kind, ErrorKind::ServerUnreachable, "{reason}");
+        }
+    }
+
+    /// A later copy can fail after others were sent, so "not sent" is said of that copy only.
+    #[cfg(kind_mobile)]
+    #[test]
+    fn a_failure_after_sent_copies_claims_only_the_failed_copy() {
+        use crate::mobile_net::{
+            NOT_CONNECTED, NOT_LOCAL, PLAIN_ONLY, PORT_NOT_ALLOWED, REFUSED, REFUSED_ADDRESS,
+        };
+        let refused = recovery_for(ErrorKind::ServerRefused).send;
+        assert!(refused.starts_with("This copy "), "{refused}");
+        let mut run = crate::print::one::CopyRun::new(5, 0);
+        run.copy_sent();
+        run.copy_sent();
+        run.copy_failed();
+        assert!(
+            run.summary().contains("2 already sent"),
+            "{}",
+            run.summary()
+        );
+        let send = recovery_for(ErrorKind::ServerNotSent).send;
+        assert!(send.starts_with("This copy "), "{send}");
+        for reason in [
+            NOT_CONNECTED,
+            NOT_LOCAL,
+            PLAIN_ONLY,
+            PORT_NOT_ALLOWED,
+            REFUSED,
+            REFUSED_ADDRESS,
+        ] {
+            let status = PrintStatus::failed(reason, false, SendOrigin::Server);
+            let wanted = if reason == REFUSED {
+                ErrorKind::ServerRefused
+            } else {
+                ErrorKind::ServerNotSent
+            };
+            assert_eq!(kind_of(&status), Some(wanted), "{reason}");
+            assert!(reason.contains("this copy was not sent"), "{reason}");
+            assert!(!reason.contains("nothing"), "{reason}");
+        }
+    }
+
+    /// A network printer that was never reached is "not sent", with advice about the printer and
+    /// its address; a link lost part way is not, because part of the label may be there.
+    #[cfg(kind_mobile)]
+    #[test]
+    fn a_network_printer_that_was_not_reached_is_not_sent_and_one_lost_midway_is_not_called_that() {
+        use crate::mobile_tcp::{
+            LOST, NO_ANSWER, NO_CONNECTION, NOT_ALLOWED, NOT_LOCAL, PORT_NOT_ALLOWED, STALLED,
+        };
+        for reason in [NOT_LOCAL, PORT_NOT_ALLOWED, NO_CONNECTION, NO_ANSWER] {
+            let status = PrintStatus::failed(reason, false, SendOrigin::Printer);
+            assert_eq!(
+                kind_of(&status),
+                Some(ErrorKind::PrinterNotSent),
+                "{reason}"
+            );
+        }
+        let advice = recovery_for(ErrorKind::PrinterNotSent);
+        assert!(advice.send.contains("did not print"), "{advice:?}");
+        // A refused permission is fixed in the Settings app: the advice is about that, and says
+        // nothing of the printer or its address.
+        let refused = PrintStatus::failed(NOT_ALLOWED, false, SendOrigin::Printer);
+        assert_eq!(kind_of(&refused), Some(ErrorKind::LocalAccessRefused));
+        let advice = recovery_for(ErrorKind::LocalAccessRefused);
+        let all = format!("{:?} {:?}", advice.check, advice.try_next).to_lowercase();
+        assert!(all.contains("settings app"), "{all}");
+        assert!(
+            !all.contains("address") && !all.contains("printer"),
+            "{all}"
+        );
+        assert!(advice.send.contains("did not print"), "{advice:?}");
+        for reason in [LOST, STALLED] {
+            let kind = classify_failure(SendOrigin::Printer, reason);
+            assert_ne!(kind, ErrorKind::PrinterNotSent, "{reason}");
+            assert!(
+                recovery_for(kind)
+                    .send
+                    .contains("Look at the printer first"),
+                "{reason}"
+            );
+        }
+    }
+
+    /// A refusal that names no cause is not about the address, so its advice does not send the
+    /// person to check the address; the refusal that does name the address keeps that advice.
+    #[cfg(kind_mobile)]
+    #[test]
+    fn a_general_refusal_does_not_point_at_the_address() {
+        use crate::mobile_net::{REFUSED, REFUSED_ADDRESS};
+        let general = PrintStatus::failed(REFUSED, false, SendOrigin::Server);
+        assert_eq!(kind_of(&general), Some(ErrorKind::ServerRefused));
+        for phone in [true, false] {
+            let advice = recovery_on(ErrorKind::ServerRefused, phone);
+            let all = format!("{:?} {:?}", advice.check, advice.try_next).to_lowercase();
+            assert!(!all.contains("address"), "{all}");
+        }
+        let named = PrintStatus::failed(REFUSED_ADDRESS, false, SendOrigin::Server);
+        assert_eq!(kind_of(&named), Some(ErrorKind::ServerNotSent));
+        let advice = recovery_on(ErrorKind::ServerNotSent, true);
+        assert!(advice.try_next.join(" ").contains("address"), "{advice:?}");
+        // The server's own words never pick the advice: a reply that only looks like the
+        // refusal is the server's reply.
+        let echoed = PrintStatus::failed(
+            "server replied 403: The print server refused this request",
+            false,
+            SendOrigin::Server,
+        );
+        assert_eq!(kind_of(&echoed), Some(ErrorKind::ServerUnreachable));
+    }
+
+    /// The same advice follows a request that never left and one the server refused, so it
+    /// must not claim the copy failed to reach the server.
+    #[test]
+    fn the_not_sent_advice_fits_a_refusal_too() {
+        let send = recovery_for(ErrorKind::ServerNotSent).send;
+        for word in ["reach", "accepted"] {
+            assert!(!send.contains(word), "{send}");
+        }
+        assert!(send.contains("did not print"), "{send}");
+    }
+
+    #[test]
+    fn a_phone_is_not_told_about_tabs_pages_or_usb() {
+        for kind in [ErrorKind::ServerUnreachable, ErrorKind::ServerNotSent] {
+            let r = recovery_on(kind, true);
+            let all = format!("{:?} {:?} {}", r.check, r.try_next, r.send);
+            for word in ["tab to", "page's", "USB", "first step"] {
+                assert!(!all.contains(word), "{kind:?}: {word}");
+            }
         }
     }
 

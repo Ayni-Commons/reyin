@@ -24,6 +24,12 @@ pub(crate) enum FsError {
     /// The store path is not a plain directory.
     NotDir,
     /// The directory is accessible by group or others (mode must be 0700).
+    // Only the Unix mode check builds it. Windows has no such check yet: a store folder there
+    // has whatever access list it inherits.
+    #[cfg_attr(
+        not(unix),
+        allow(dead_code, reason = "built by the Unix mode check only")
+    )]
     DirWritable,
     /// The file is larger than the limit.
     TooLarge,
@@ -45,6 +51,8 @@ fn nofollow(opts: &mut OpenOptions) {
     opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
 }
 
+// Windows has no `O_NOFOLLOW`: a link is not refused at open there yet (the file's type is
+// checked on the handle, which follows a link).
 #[cfg(not(unix))]
 fn nofollow(_opts: &mut OpenOptions) {}
 
@@ -128,6 +136,7 @@ impl SafeDir {
         {
             fs::create_dir_all(parent).map_err(|e| io(&e))?;
         }
+        #[cfg_attr(not(unix), allow(unused_mut, reason = "the mode is set on Unix only"))]
         let mut b = fs::DirBuilder::new();
         #[cfg(unix)]
         {

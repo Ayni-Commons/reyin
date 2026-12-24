@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.4 (prepared, not published)
+
+- Version raised to `0.1.0-alpha.4`, the workspace release version.
+- `LabelDocument` gains the optional field `editorValues` (values typed in the editor, saved with label revision 5). Other fields are unchanged.
+
 ## 0.1.0-alpha.3 (prepared, not published)
 
 - Version raised to `0.1.0-alpha.3`, the workspace release version.

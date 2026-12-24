@@ -1015,7 +1015,7 @@ fn hostile_file_through_the_real_adapter_is_inert() {
         next.set(next.get() + 1);
         if original.contains('\0') {
             // A NUL byte is not text: the reader refuses the file with its own code.
-            let nul_path = dir.path().join("nul.csv");
+            let nul_path = dir.path().join("nul-byte.csv");
             std::fs::write(&nul_path, format!("a,b\n{},2\n", field(original))).expect("write");
             let api = host::batch::LocalBatchApi::with(
                 Rc::new(TestPicker::choosing(&nul_path)),

@@ -42,8 +42,19 @@ struct Rig {
 }
 
 async fn open(dir: &Path, emulator: Emulator, profile: &str, driver: Arc<dyn Driver>) -> Rig {
+    open_faulty(dir, emulator, profile, driver, Vec::new()).await
+}
+
+/// A rig whose printer has scripted faults (for example paper out after a label).
+async fn open_faulty(
+    dir: &Path,
+    emulator: Emulator,
+    profile: &str,
+    driver: Arc<dyn Driver>,
+    faults: Vec<reyin_sim::Fault>,
+) -> Rig {
     let provider = SimProvider::new();
-    let device = SimDevice::new(emulator, profile, "wiring");
+    let device = SimDevice::new(emulator, profile, "wiring").with_faults(faults);
     let address = reyin_model::transport::DeviceAddress {
         kind: reyin_model::transport::TransportKind::Sim,
         address: device.address(),
@@ -1001,6 +1012,120 @@ async fn secret_batch_is_not_stored_and_recovers_interrupted() {
     assert_eq!(states[0], RowState::Printed);
     assert_eq!(&states[1..], [RowState::Interrupted, RowState::Interrupted]);
     assert_eq!(rig.device.printed().len(), 0);
+}
+
+/// A secret batch with chunk jobs still in core at a restart: core holds them (their values
+/// were never stored), and recovery cancels them, since nothing can ever send them again. No
+/// job of the batch is left behind where no item and no Stop reaches it.
+#[tokio::test(start_paused = true)]
+async fn a_secret_batch_cancels_its_held_chunk_jobs_at_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let rig = open_faulty(
+            dir.path(),
+            Emulator::Zpl,
+            PROFILE_ZPL,
+            zpl(),
+            vec![reyin_sim::Fault::PaperOutAfterLabels(1)],
+        )
+        .await;
+        let mut recs = records(&benign(3));
+        recs.contains_secrets = true;
+        let p = plan(&rig, spec_of(recs, &rig.printer, 1, 1)).await;
+        let (bid, store, host) = start(&rig, &p).await;
+        let mut r = runner(&bid, &p, store, host);
+        // Window 2: chunks 1 and 2 reach core, and the paper runs out after the first label.
+        r.drive().await.unwrap();
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(rig.device.printed().len(), 1);
+        assert_eq!(batch_jobs(&rig.manager).await.len(), 2);
+        drop(r);
+        rig.manager.clone().shutdown().await.ok();
+    }
+    let rig = open(dir.path(), Emulator::Zpl, PROFILE_ZPL, zpl()).await;
+    assert_eq!(rig.manager.held_jobs().await.unwrap().len(), 2);
+    let store = CoreStore::new(&rig.manager);
+    let host = CoreRunnerHost::new(&rig.manager);
+    let b = store
+        .load_unfinished(&BatchConfig::default())
+        .await
+        .unwrap()
+        .remove(0);
+    let mut r = Runner::recover(store, host, b.setup, b.recovered)
+        .await
+        .unwrap();
+    r.drive().await.unwrap();
+    assert!(r.is_finished(), "{:?}", r.state());
+    let open_jobs: Vec<_> = rig
+        .manager
+        .jobs(JobFilter {
+            limit: 50,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|j| !j.state.is_terminal())
+        .map(|j| (j.state, j.pause_reason))
+        .collect();
+    assert!(
+        open_jobs.is_empty(),
+        "no chunk job left in core: {open_jobs:?}"
+    );
+    assert_eq!(rig.device.printed().len(), 0);
+}
+
+/// A chunk job that had not started at a restart is held by core: nothing prints until a
+/// person resumes the batch, and that resume releases it.
+#[tokio::test(start_paused = true)]
+async fn a_chunk_held_at_a_restart_prints_only_after_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    let id;
+    {
+        let rig = open_faulty(
+            dir.path(),
+            Emulator::Zpl,
+            PROFILE_ZPL,
+            zpl(),
+            vec![reyin_sim::Fault::PaperOutAfterLabels(1)],
+        )
+        .await;
+        let p = plan(&rig, spec_of(records(&benign(3)), &rig.printer, 1, 1)).await;
+        let (bid, store, host) = start(&rig, &p).await;
+        id = bid.clone();
+        let mut r = runner(&bid, &p, store, host);
+        // Window 2: chunks 1 and 2 reach core, and the paper runs out after the first label.
+        r.drive().await.unwrap();
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(rig.device.printed().len(), 1);
+        let jobs = batch_jobs(&rig.manager).await;
+        assert_eq!(jobs.len(), 2, "two chunks in core: {jobs:?}");
+        drop(r);
+        rig.manager.clone().shutdown().await.ok();
+    }
+    // Restart with the paper loaded.
+    let rig = open(dir.path(), Emulator::Zpl, PROFILE_ZPL, zpl()).await;
+    let store = CoreStore::new(&rig.manager);
+    let host = CoreRunnerHost::new(&rig.manager);
+    let b = store
+        .load_unfinished(&BatchConfig::default())
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(b.id, id);
+    let mut r = Runner::recover(store, host, b.setup, b.recovered)
+        .await
+        .unwrap();
+    assert_eq!(r.state(), BatchState::Paused);
+    for _ in 0..5 {
+        r.drive().await.unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    assert_eq!(rig.device.printed().len(), 0, "nothing prints by itself");
+    r.resume().await.unwrap();
+    run_to_end(&mut r).await;
+    assert_eq!(r.state(), BatchState::Completed);
+    assert_eq!(rig.device.printed().len(), 2, "rows 2 and 3, once each");
 }
 
 // ---- crashes and restart (BAT-51, BAT-53) --------------------------------------------------

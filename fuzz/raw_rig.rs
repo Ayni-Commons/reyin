@@ -224,7 +224,7 @@ fn cpcl_scan(payload: &[u8]) {
                 in_qr = true;
             } else {
                 // Only the 1D symbologies: MAXICODE, PDF-417 and AZTEC open blocks that
-                // end at a keyword (security review H1).
+                // end at a keyword.
                 assert!(
                     CPCL_BARCODE_TYPES.contains(&kind.as_str()),
                     "accepted barcode type {kind}"

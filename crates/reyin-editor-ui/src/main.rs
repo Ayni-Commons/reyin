@@ -1,4 +1,4 @@
-//! Entry point (web, desktop and the iOS app).
+//! Entry point (web, desktop and the iOS and Android apps).
 
 #[cfg(any(feature = "desktop", not(target_arch = "wasm32")))]
 use reyin_editor_ui::App;
@@ -48,10 +48,10 @@ fn main() {
     dioxus::launch(App);
 }
 
-/// The iOS app: the native host is installed before the window, the page runs under the same
-/// content security policy as the desktop (plus the typing echo guard of the mobile builds, iOS
-/// and Android, `page::mobile_head`), and
-/// any navigation the framework does not handle itself is refused.
+/// The phone app (iOS and Android): the native host is installed before the window, the page runs
+/// under the same content security policy as the desktop (plus the typing echo guard of the
+/// mobile builds, `page::mobile_head`), and any navigation the framework does not handle itself
+/// is refused.
 #[cfg(kind_mobile)]
 fn launch_mobile() {
     #[cfg(target_os = "ios")]
@@ -66,6 +66,26 @@ fn launch_mobile() {
         if let Err(problem) = reyin_editor_ui::mobile_native::start(std::sync::Arc::new(host)) {
             // Without its folders the app cannot keep anything; say so on stderr and go on, so
             // the person can still design a label (saving then reports the problem).
+            eprintln!("Reyin: {problem}");
+        }
+    }
+    // Android: the Kotlin host, installed the same way, Bluetooth included.
+    #[cfg(target_os = "android")]
+    {
+        // Back presses reach the editor through a small queue (`mobile_native::back_listener`);
+        // with no listener the Kotlin host moves the app to the background by itself.
+        reyin_mobile_host::on_back(reyin_editor_ui::mobile_native::back_listener());
+        let started = reyin_mobile_host::android_vtable().and_then(|vtable| {
+            let host = reyin_mobile_host::BridgeHost::new(vtable)
+                .ok_or("the Kotlin host speaks another bridge version")?;
+            // As on iOS, installing it does not touch Bluetooth: the permission question waits
+            // until the person taps the search.
+            reyin_editor_ui::mobile_native::install_ble(std::sync::Arc::new(
+                reyin_mobile_host::BridgeBle::new(&host),
+            ));
+            reyin_editor_ui::mobile_native::start(std::sync::Arc::new(host))
+        });
+        if let Err(problem) = started {
             eprintln!("Reyin: {problem}");
         }
     }

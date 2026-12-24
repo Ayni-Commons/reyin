@@ -782,47 +782,62 @@ struct PausedJob {
 /// What a person must do for a paused chunk job: the job id and the reason are named, because
 /// `batch resume` alone only pauses the batch again while the job still waits.
 fn describe_pause(batch: &BatchId, job: &str, reason: Option<&reyin::PauseReason>) -> PausedJob {
-    use reyin::{PauseReason, StateReason};
+    use reyin::PauseReason;
     let resume = format!("then run `reyin job resume {job}` and `reyin batch resume {batch}`");
     let again = "the last label sent may print again";
-    let (why, next) = match reason {
+    let next = match reason {
         Some(PauseReason::Printer { reasons }) => {
-            let out = reasons
-                .iter()
-                .any(|r| matches!(r, StateReason::MediaEmpty | StateReason::MediaNeeded));
-            let why = if out {
-                "the printer is out of labels or paper".to_owned()
+            let fix = if media_is_out(reasons) {
+                "load labels"
             } else {
-                let names: Vec<&str> = reasons.iter().map(StateReason::as_str).collect();
-                format!("the printer reports: {}", names.join(", "))
+                "fix that"
             };
-            let fix = if out { "load labels" } else { "fix that" };
-            (why, format!("{fix}, {resume} ({again})"))
+            format!("{fix}, {resume} ({again})")
         }
-        Some(PauseReason::Offline) => (
-            "the printer could not be reached".to_owned(),
-            format!("check the printer and its link, {resume} ({again})"),
-        ),
-        Some(PauseReason::HostRestarted) => {
-            ("the program restarted during the job".to_owned(), resume)
+        Some(PauseReason::Offline) => {
+            format!("check the printer and its link, {resume} ({again})")
         }
-        Some(PauseReason::NeedsUser {
-            doubtful_from,
-            doubtful_to,
-        }) => (
-            format!("labels {doubtful_from} to {doubtful_to} may or may not have printed"),
-            format!(
-                "look at the printer, then run `reyin batch resolve {batch} --from first-unconfirmed` (reprints them), `--from label=N` or `--from skip`"
-            ),
+        Some(PauseReason::NeedsUser { .. }) => format!(
+            "look at the printer, then run `reyin batch resolve {batch} --from first-unconfirmed` (reprints them), `--from label=N` or `--from skip`"
         ),
-        Some(PauseReason::UserHold) => ("the job is on hold".to_owned(), resume),
-        _ => ("the job is paused".to_owned(), resume),
+        _ => resume,
     };
     PausedJob {
         job: job.to_owned(),
-        why,
+        why: pause_why(reason),
         next,
     }
+}
+
+/// Why a job is paused, in a sentence. `print --wait` and `status` say it too.
+pub(crate) fn pause_why(reason: Option<&reyin::PauseReason>) -> String {
+    use reyin::PauseReason;
+    match reason {
+        Some(PauseReason::Printer { reasons }) if media_is_out(reasons) => {
+            "the printer is out of labels or paper".to_owned()
+        }
+        Some(PauseReason::Printer { reasons }) => {
+            let names: Vec<&str> = reasons.iter().map(reyin::StateReason::as_str).collect();
+            format!("the printer reports: {}", names.join(", "))
+        }
+        Some(PauseReason::Offline) => "the printer could not be reached".to_owned(),
+        Some(PauseReason::HostRestarted) => "the program restarted during the job".to_owned(),
+        Some(PauseReason::NeedsUser {
+            doubtful_from,
+            doubtful_to,
+        }) => format!("labels {doubtful_from} to {doubtful_to} may or may not have printed"),
+        Some(PauseReason::UserHold) => "the job is on hold".to_owned(),
+        _ => "the job is paused".to_owned(),
+    }
+}
+
+fn media_is_out(reasons: &[reyin::StateReason]) -> bool {
+    reasons.iter().any(|r| {
+        matches!(
+            r,
+            reyin::StateReason::MediaEmpty | reyin::StateReason::MediaNeeded
+        )
+    })
 }
 
 /// The paused chunk jobs of a batch, read from the journal.

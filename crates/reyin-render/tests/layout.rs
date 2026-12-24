@@ -1223,7 +1223,7 @@ fn version_one_logo_cannot_cover_function_patterns() {
 
 #[test]
 fn unusable_text_styles_are_refused_not_panicked() {
-    // Review 2026-11-09: `size_pt: 0` panicked inside cosmic-text and poisoned
+    // `size_pt: 0` once panicked inside cosmic-text and poisoned
     // the renderer for every later label; a negative size never finished.
     let m = label_media(50, 30);
     let device = device(media(50, 30, 203), 203);
@@ -1354,7 +1354,7 @@ fn svg_cannot_read_local_files_but_data_urls_still_work() {
 
 #[test]
 fn rotated_label_is_checked_against_the_head_on_its_length() {
-    // Review 2026-11-09: a 150 x 100 mm label at 90 degrees on an 812-dot head
+    // Regression: a 150 x 100 mm label at 90 degrees on an 812-dot head
     // came out 799 x 812 (a third of the label cut off) because the head limit
     // was applied to the unrotated width.
     let m = label_media(150, 100);
@@ -1391,7 +1391,7 @@ fn rotated_label_is_checked_against_the_head_on_its_length() {
 
 #[test]
 fn a_stroked_rectangle_prints_exactly_its_frame() {
-    // Review 2026-11-09: strokes were centred on the frame edge, so a
+    // Regression: strokes were centred on the frame edge, so a
     // full-label border lost its right and bottom edges and every outline
     // printed one stroke wider than its frame.
     let m = label_media(50, 30);
@@ -1600,7 +1600,7 @@ fn a_payload_that_only_fits_at_l_is_rendered_with_a_warning_not_refused() {
 
 #[test]
 fn a_qr_module_never_goes_below_the_0_4_mm_floor() {
-    // Owner policy (2026-11-16, after hardware prints): phones do not read modules
+    // Printed labels showed that phones do not read modules
     // smaller than 0.4 mm. At 203 dpi that is 4 dots, so even the smallest symbol
     // (version 1: 29 modules with the quiet zone) needs 116 dots, about 14.5 mm.
     let err = qr_warnings((50, 40), qr_text("q", (14_000, 14_000), 5, Ecc::M)).unwrap_err();
@@ -1625,7 +1625,7 @@ fn a_dense_rsa_sized_qr_does_not_warn_at_m_and_gets_larger_modules_at_l() {
     // 203 dpi: at M the modules are 4 dots (0.49 mm), at L 5 dots.
     let frame = (95_000, 145_000);
     let at_m = qr_warnings((100, 150), qr_text("q", frame, 1675, Ecc::M)).unwrap();
-    // 4-dot modules are 0.49 mm, above the 0.4 mm floor that phones read (owner policy), so
+    // 4-dot modules are 0.49 mm, above the 0.4 mm floor that phones read, so
     // there is no density warning.
     assert!(
         !at_m
@@ -1699,4 +1699,27 @@ fn a_panicking_image_does_not_poison_the_shared_renderer() {
     renderer
         .layout_merge(std::slice::from_ref(&valid_image), &assets, &device, NOW)
         .unwrap();
+}
+
+/// A box level with the right edge can round to one dot past it. That is within the
+/// tolerance the footprint check allows, so it is not reported as cut off.
+#[test]
+fn an_edge_box_that_rounds_past_the_edge_is_not_cut_off() {
+    let mut element = text_el("t", 3100, 2000, 36_900, 8000, "Edge");
+    if let Element::Text(text) = &mut element {
+        text.invert = true;
+    }
+    let label = doc("edge", &label_media(40, 30), vec![element]);
+    let target = device(media(40, 30, 300), 300);
+    let layout = Renderer::new(FontSet::bundled())
+        .layout(&label, &NoAssets, &target, NOW)
+        .unwrap();
+    assert!(
+        !layout
+            .warnings
+            .iter()
+            .any(|warning| matches!(warning, LayoutWarning::TextCutOff { .. })),
+        "{:?}",
+        layout.warnings
+    );
 }

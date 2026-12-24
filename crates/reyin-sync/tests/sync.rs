@@ -1,4 +1,4 @@
-//! Channel-policy tests for the sync client (finding CH-01).
+//! Channel-policy tests for the sync client.
 //!
 //! The client may reach a hub in plaintext only at a literal loopback address;
 //! everything else is refused before any socket call, and a pairing fingerprint
@@ -41,7 +41,7 @@ async fn plaintext_hub() -> std::net::SocketAddr {
     address
 }
 
-/// CH-01 reproduction: a plaintext URL that is not a literal loopback address
+/// Reproduction: a plaintext URL that is not a literal loopback address
 /// is refused with the channel error before any connection attempt. The hub
 /// really listens on loopback, so the name `localhost` and a userinfo trick
 /// reach it today and must not.

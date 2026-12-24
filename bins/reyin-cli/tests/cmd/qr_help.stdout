@@ -1,6 +1,6 @@
 Build a QR code, check that it fits and verify it
 
-Usage: reyin qr [OPTIONS] <FORMAT> [KEY=VALUE]...
+Usage: reyin[EXE] qr [OPTIONS] <FORMAT> [KEY=VALUE]...
 
 Arguments:
   <FORMAT>        Payload format: url, text, wifi, vcard, mecard, email, phone, sms, whatsapp, geo, event, pix, epc, crypto, app-store, gs1-digital-link, raw
@@ -9,7 +9,7 @@ Arguments:
 Options:
       --json                Machine output: one JSON document per command
       --size <SIZE>         Square label area, e.g. 25mm (default: 25mm)
-      --data-dir <DIR>      Data directory for the journal, spool and profiles
+      --data-dir <DIR>      Data directory for the journal, spool and profiles (also read from REYIN_DATA_DIR; this flag wins)
       --dpi <DPI>           Resolution (default: 203)
       --control-dir <DIR>   Service-user mode (Linux): the control directory of a daemon that runs as the account `reyin`, usually /run/reyin. Also read from REYIN_CONTROL_DIR; this flag wins. Never detected and never a fall back. The commands that talk to the daemon use it, and so does `inbox put`, which only uses it to check the service account and group and sends no request
       --ecc <LEVEL>         Error correction: L, M, Q or H (default: M; L gives the smallest symbol but may not scan reliably)

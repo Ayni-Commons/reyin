@@ -108,7 +108,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none",
+      "fit": "shrink",
       "italic": true
     },
     {
@@ -222,7 +222,7 @@
       "weight": 400,
       "align": "center",
       "valign": "top",
-      "fit": "none",
+      "fit": "shrink",
       "italic": true
     },
     {
@@ -239,7 +239,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     }
   ],
   "meta": {

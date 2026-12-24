@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn renderer_exception_maps_security_to_eauth() {
-        // Regression guard for the independent review: a SecurityException
+        // Regression guard: a SecurityException
         // from the PdfRenderer constructor (password-protected PDF) must
         // surface as EAuth per the crate spec, not EInternal. The JNI path
         // itself runs on device; this pins the mapping policy on the host

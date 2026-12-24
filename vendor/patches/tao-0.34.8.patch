@@ -1,0 +1,39 @@
+--- a/src/platform_impl/android/mod.rs
++++ b/src/platform_impl/android/mod.rs
+@@ -290,19 +290,25 @@
+                 input_queue.finish_event(event, handled);
+               }
+             }
+-          }
+-        }
+-        Some(EventSource::User) => {
+-          while let Ok(event) = self.receiver.try_recv() {
+-            call_event_handler!(
+-              event_handler,
+-              self.window_target(),
+-              control_flow,
+-              event::Event::UserEvent(event)
+-            );
+           }
+         }
+-        None => {}
++        _ => {}
++      }
++
++      // We need to treat every event as if they were from [`EventLoopProxy::send_event`]
++      //
++      // > All return values may also imply ALOOPER_POLL_WAKE. If you call this in a loop,
++      // > you must treat all return values as if they also indicated ALOOPER_POLL_WAKE.
++      // > https://developer.android.com/ndk/reference/group/looper#alooper_pollonce
++      //
++      // Backport of tauri-apps/tao#1304 (in tao 0.37.0) to 0.34.8 for this workspace.
++      while let Ok(event) = self.receiver.try_recv() {
++        call_event_handler!(
++          event_handler,
++          self.window_target(),
++          control_flow,
++          event::Event::UserEvent(event)
++        );
+       }
+ 
+       call_event_handler!(

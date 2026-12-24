@@ -86,7 +86,7 @@
       "weight": 700,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
@@ -102,7 +102,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     },
     {
       "type": "text",
@@ -111,31 +111,31 @@
         "x": 2540,
         "y": 18000,
         "w": 95000,
-        "h": 20000
+        "h": 16500
       },
       "text": "Ingredients: {{ingredients}}",
       "sizePt": 7,
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "wrap"
     },
     {
       "type": "text",
       "id": "allergen-line",
       "frame": {
         "x": 2540,
-        "y": 38500,
+        "y": 35000,
         "w": 95000,
-        "h": 5000
+        "h": 9000
       },
       "printIf": "allergens",
       "text": "For allergens see ingredients in {{upper allergens}}",
-      "sizePt": 8,
+      "sizePt": 7,
       "weight": 700,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "wrap"
     },
     {
       "type": "text",
@@ -151,7 +151,7 @@
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "none"
+      "fit": "shrink"
     }
   ],
   "meta": {

@@ -134,6 +134,7 @@ impl FsPresetStore {
         {
             fs::create_dir_all(parent).map_err(|e| io(&e))?;
         }
+        #[cfg_attr(not(unix), allow(unused_mut, reason = "the mode is set on Unix only"))]
         let mut b = fs::DirBuilder::new();
         #[cfg(unix)]
         {

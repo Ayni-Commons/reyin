@@ -674,8 +674,8 @@ mod imp {
         //! temporary directory of the test user, in the test user's group, mode 2770. Changes by
         //! other members are scripted at seams in the same thread. Because the directory's group is
         //! the user's own, they do not prove that a new file takes a group different from the
-        //! user's primary one from the setgid bit; that, and the full service setup, are the
-        //! owner's lab check.
+        //! user's primary one from the setgid bit; that, and the full service setup, need a
+        //! check on a real host.
         #![allow(clippy::unwrap_used)]
 
         use std::cell::{Cell, RefCell};

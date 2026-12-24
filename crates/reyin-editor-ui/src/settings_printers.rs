@@ -136,6 +136,16 @@ pub(crate) fn connection_words(printer: &KnownPrinter) -> Option<String> {
     }
     #[cfg(not(feature = "desktop"))]
     {
+        // A network printer shows the address it would print to, as the desktop's does.
+        if crate::raster_job::profile_of_choice(choice).is_some()
+            && let Some(address) = crate::raster_job::tcp_address_of_choice(choice)
+        {
+            return Some(format!(
+                "{} · {}",
+                printer_picker::transport_label(TransportKind::Tcp),
+                prefs::clean_name(address, MAX_ADDRESS)
+            ));
+        }
         if crate::raster_job::profile_of_choice(choice).is_some() {
             let kind = if crate::raster_job::ble_id_of_choice(choice).is_some() {
                 TransportKind::Ble
@@ -161,6 +171,7 @@ fn browser_usb(printer: &KnownPrinter) -> bool {
     {
         crate::raster_job::profile_of_choice(&printer.choice).is_some()
             && crate::raster_job::ble_id_of_choice(&printer.choice).is_none()
+            && crate::raster_job::tcp_address_of_choice(&printer.choice).is_none()
     }
     #[cfg(feature = "desktop")]
     {
@@ -1482,6 +1493,28 @@ mod tests {
             html.contains("The next time Reyin opens, it starts with “Packing table”.</p>"),
             "{html}"
         );
+    }
+
+    /// A phone's network printer says where it prints to, and is not a USB printer whose browser
+    /// permission could be forgotten.
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn a_phone_network_printer_shows_its_address_and_is_not_a_usb_printer() {
+        let tcp = stored(serde_json::json!({
+            "key": "tcp|generic-tspl-203-usb-0416-5011|192.168.1.50:9100",
+            "choice": "tcp|generic-tspl-203-usb-0416-5011|192.168.1.50:9100",
+        }));
+        assert_eq!(
+            connection_words(&tcp).as_deref(),
+            Some("Network · 192.168.1.50:9100")
+        );
+        assert!(!browser_usb(&tcp));
+        assert!(profile_words(&tcp).is_some_and(|words| words.starts_with("Profile: ")));
+        let usb = stored(serde_json::json!({
+            "key": "usb|generic-tspl-203-usb-0416-5011",
+            "choice": "usb|generic-tspl-203-usb-0416-5011",
+        }));
+        assert!(browser_usb(&usb));
     }
 
     #[test]

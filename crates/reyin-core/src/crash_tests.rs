@@ -268,12 +268,12 @@ impl Drop for KillOnDrop {
     }
 }
 
-/// Whether `info` is a valid state for a job found after a host restart: still
-/// pending, paused for the restart, or paused with a non-empty doubt range
-/// that is exactly the unconfirmed labels.
+/// Whether `info` is a valid state for a job found after a host restart: held
+/// for the restart (it had not started), paused for the restart, or paused
+/// with a non-empty doubt range that is exactly the unconfirmed labels.
 fn valid_restart_state(info: &crate::JobInfo) -> bool {
     match (&info.state, &info.pause_reason) {
-        (JobState::Pending, _) => true,
+        (JobState::Held, Some(PauseReason::HostRestarted)) => true,
         (JobState::Paused, Some(PauseReason::HostRestarted)) => true,
         (
             JobState::Paused,
@@ -290,7 +290,7 @@ fn valid_restart_state(info: &crate::JobInfo) -> bool {
     }
 }
 
-/// Poll until the restarted job is quiescent: pending, or paused for the
+/// Poll until the restarted job is quiescent: held, or paused for the
 /// restart with nothing doubtful, or asking about a non-empty doubt range.
 async fn settle_after_restart(manager: &Manager, id: &reyin_model::ids::JobId) -> crate::JobInfo {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -533,7 +533,7 @@ async fn seeded_crash_checkpoints_100() {
                 expected_progress,
                 "durable progress changed: iteration={iteration} point={point} occurrence={occurrence}"
             );
-            assert!(matches!(info.state, JobState::Pending | JobState::Paused));
+            assert!(matches!(info.state, JobState::Held | JobState::Paused));
             assert!(
                 device.printed().is_empty(),
                 "restart must require a decision"
@@ -545,7 +545,9 @@ async fn seeded_crash_checkpoints_100() {
                 // confirmation that the old printer printed nothing.
                 job.resume(ResumeFrom::FirstUnconfirmed).await.unwrap();
             } else {
-                let _ = manager.printer(&info.printer).await.unwrap();
+                // A job that had not started is held after the restart: the
+                // person's release is what prints it.
+                job.release().await.unwrap();
             }
             let events = job.events();
             futures_util::pin_mut!(events);

@@ -97,25 +97,25 @@
       "id": "address-line",
       "frame": {
         "x": 2500,
-        "y": 9200,
+        "y": 9000,
         "w": 45000,
-        "h": 3800
+        "h": 5600
       },
       "text": "Address: {{address}}",
-      "sizePt": 7.5,
+      "sizePt": 6.5,
       "weight": 400,
       "align": "left",
       "valign": "top",
-      "fit": "shrink"
+      "fit": "wrap"
     },
     {
       "type": "text",
       "id": "user-line",
       "frame": {
         "x": 2500,
-        "y": 13200,
+        "y": 14800,
         "w": 45000,
-        "h": 3800
+        "h": 3600
       },
       "text": "User: {{username}}",
       "sizePt": 7.5,
@@ -129,7 +129,7 @@
       "id": "password-line",
       "frame": {
         "x": 2500,
-        "y": 17400,
+        "y": 18800,
         "w": 45000,
         "h": 4600
       },
@@ -146,7 +146,7 @@
       "id": "notes-line",
       "frame": {
         "x": 2500,
-        "y": 22600,
+        "y": 24000,
         "w": 45000,
         "h": 3600
       },

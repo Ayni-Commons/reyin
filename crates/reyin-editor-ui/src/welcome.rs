@@ -138,7 +138,7 @@ pub(crate) const CARDS: [CardInfo; 6] = [
         card: Card::Open,
         title: "Open",
         blurb: OPEN_BLURB,
-        hint: keyboard_only("Cmd/Ctrl+O"),
+        hint: keyboard_only(cmd_hint!("", "+O")),
     },
     CardInfo {
         card: Card::Templates,
@@ -169,7 +169,7 @@ pub(crate) const CARDS: [CardInfo; 6] = [
         card: Card::Print,
         title: "Print",
         blurb: "Pick a printer and print the label you have open.",
-        hint: desktop_only("Cmd/Ctrl+P"),
+        hint: desktop_only(cmd_hint!("", "+P")),
     },
 ];
 

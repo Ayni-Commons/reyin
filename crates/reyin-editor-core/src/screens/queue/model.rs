@@ -201,6 +201,8 @@ pub struct QueueItemView {
     pub secret_present: bool,
     /// Why it failed, when it did: a short reason with no value.
     pub failure: Option<DisplayText>,
+    /// The item is a part of a run or a batch that can still print it: Clear leaves it.
+    pub kept_by_clear: bool,
 }
 
 /// "Counter values are assigned when printing", under an item with a counter.
@@ -212,6 +214,12 @@ pub const MEMORY_ONLY_SENTENCE: &str = "Kept in memory only, cannot be resumed a
 /// The note of an item that cannot be resumed.
 pub const REMOVE_ONLY_SENTENCE: &str =
     "This item cannot be resumed after a restart. You can only remove it.";
+
+/// The note of an item whose run could not be read at this start.
+pub const MAY_RECOVER_SENTENCE: &str = "Reyin could not read this item now. It tries again the next time it starts, so Clear queue leaves the item here. Remove cancels its labels.";
+
+/// The note of a waiting part of a batch that can still go on from its own screen.
+pub const BATCH_PART_SENTENCE: &str = "Part of a batch that has not finished. Continuing the batch prints it too, so Clear queue leaves the item here. Remove cancels its labels.";
 
 /// Why copies cannot be changed here.
 pub const COPIES_FIXED_SENTENCE: &str =
@@ -234,9 +242,17 @@ const fn copies_editable_for(
 }
 
 /// The note under an item, if it has one.
-fn note_for(state: ItemStateView, secret_present: bool) -> Option<&'static str> {
-    if state == ItemStateView::NotResumable {
+fn note_for(
+    state: ItemStateView,
+    secret_present: bool,
+    kept_by_clear: bool,
+) -> Option<&'static str> {
+    if state == ItemStateView::NotResumable && kept_by_clear {
+        Some(MAY_RECOVER_SENTENCE)
+    } else if state == ItemStateView::NotResumable {
         Some(REMOVE_ONLY_SENTENCE)
+    } else if kept_by_clear && state == ItemStateView::Waiting {
+        Some(BATCH_PART_SENTENCE)
     } else if secret_present {
         Some(MEMORY_ONLY_SENTENCE)
     } else {
@@ -273,7 +289,7 @@ impl QueueItemView {
     /// The note under the title, if the item has one.
     #[must_use]
     pub fn note(&self) -> Option<&'static str> {
-        note_for(self.state, self.secret_present)
+        note_for(self.state, self.secret_present, self.kept_by_clear)
     }
 
     /// The label of the "Open" button: the run of a pack, or the key it waits for.
@@ -304,6 +320,12 @@ pub enum GroupStateView {
         /// The item that waits, as its place in the queue.
         item_number: u32,
     },
+    /// An item that cannot be resumed stopped in the middle of its labels: the printer prints
+    /// nothing else until the person removes it.
+    HeldByItem {
+        /// The item to remove, as its place in the queue.
+        item_number: u32,
+    },
     /// A state this version does not know: nothing is released.
     Other,
 }
@@ -325,6 +347,9 @@ impl GroupStateView {
             )),
             Self::NeedsKey { item_number } => Some(format!(
                 "Item {item_number} is waiting for a key. This printer waits for it."
+            )),
+            Self::HeldByItem { item_number } => Some(format!(
+                "Item {item_number} stopped in the middle and cannot go on, so this printer waits. Labels you send to it now print as soon as it is free. Remove item {item_number} to free the printer."
             )),
             Self::Other => Some("This printer is held. Nothing is sent to it.".to_owned()),
         }
@@ -354,7 +379,7 @@ impl GroupStateView {
             Self::AfterFailure => "Stopped",
             Self::MediaChange { .. } => "Change the roll",
             Self::NeedsKey { .. } => "Waiting for a key",
-            Self::Other => "Held",
+            Self::HeldByItem { .. } | Self::Other => "Held",
         }
     }
 
@@ -367,7 +392,7 @@ impl GroupStateView {
             Self::AfterFailure => "stopped",
             Self::MediaChange { .. } => "roll",
             Self::NeedsKey { .. } => "needs-key",
-            Self::Other => "held",
+            Self::HeldByItem { .. } | Self::Other => "held",
         }
     }
 }
@@ -398,12 +423,22 @@ pub struct GroupEntry {
     pub secret_present: bool,
     /// Why it failed, when it did: a short reason with no value.
     pub failure: Option<DisplayText>,
+    /// The item is a part of a run or a batch that can still print it: Clear leaves it.
+    pub kept_by_clear: bool,
 }
 
 impl GroupEntry {
-    /// Prints covered by a release of this printer, including retries of failed pictures.
+    /// Prints covered by a release of this printer, including retries of failed pictures. A run
+    /// that stopped goes on only from its own panel, and an item that cannot be resumed never
+    /// prints: a release covers neither.
     #[must_use]
     pub fn release_prints(&self, retry_failed: bool) -> u64 {
+        if matches!(
+            self.state,
+            ItemStateView::Paused | ItemStateView::NotResumable
+        ) {
+            return 0;
+        }
         if self.state.ended()
             && !(retry_failed
                 && self.state == ItemStateView::Failed
@@ -453,7 +488,7 @@ impl GroupEntry {
     /// The note under the title, if the item has one.
     #[must_use]
     pub fn note(&self) -> Option<&'static str> {
-        note_for(self.state, self.secret_present)
+        note_for(self.state, self.secret_present, self.kept_by_clear)
     }
 
     /// Whether the item can be opened as a run.
@@ -477,7 +512,7 @@ pub struct GroupView {
 }
 
 impl GroupView {
-    /// Prints this printer still has to make.
+    /// Prints this printer still has to make, without those a release does not cover.
     #[must_use]
     pub fn pending_prints(&self) -> u64 {
         self.entries
@@ -669,7 +704,7 @@ impl DrawerState {
                 "A printer waits for a roll of another size. Load it, then press Continue."
             }
             Self::AfterRestart => {
-                "Printing stopped when Reyin closed. Nothing prints by itself: press Print all, or open a pack to continue it."
+                "Printing stopped when Reyin closed. Nothing prints by itself. Print all sends only the items that wait; to continue a started pack, open it and press Continue."
             }
             Self::Paused => "Paused. Print all or Continue goes on.",
             Self::AllDone => "Every item has ended.",

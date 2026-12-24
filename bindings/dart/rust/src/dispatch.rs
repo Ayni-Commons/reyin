@@ -1214,6 +1214,9 @@ fn warning_json(warning: &reyin::render::LayoutWarning) -> Value {
         reyin::render::LayoutWarning::OutsideSafeArea { element } => {
             json!({"type": "outside-safe-area", "element": element})
         }
+        reyin::render::LayoutWarning::TextCutOff { element } => {
+            json!({"type": "text-cut-off", "element": element})
+        }
         reyin::render::LayoutWarning::OutsideHead { element } => {
             json!({"type": "outside-head", "element": element})
         }

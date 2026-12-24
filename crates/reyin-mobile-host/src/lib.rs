@@ -25,7 +25,8 @@ pub use ble::{
     BridgeBle, MAX_ITEMS, MAX_LINKS, MAX_PAYLOAD, reyin_host_disconnected, reyin_host_notify,
 };
 pub use bridge::{
-    BRIDGE_VERSION, DEADLINE, HostVtable, MAX_REPLY_BYTES, RequestKind, reyin_host_complete,
+    BRIDGE_VERSION, DEADLINE, HostVtable, MAX_REPLY_BYTES, RequestKind, back, on_back,
+    reyin_host_complete,
 };
 pub use host::BridgeHost;
 
@@ -34,3 +35,8 @@ pub use host::BridgeHost;
 mod ios;
 #[cfg(target_os = "ios")]
 pub use ios::swift_vtable;
+
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+pub use android::android_vtable;

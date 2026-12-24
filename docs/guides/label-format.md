@@ -88,8 +88,8 @@ needed.
 
     reyin render shelf-tag.rylabel --sim --out shelf-tag.png
 
-`reyin render` refuses a file that is not a valid label and says why: for `"schemaVersion": 5`
-it says `unsupported schemaVersion 5 (this build reads up to 4)`. To draw it with another
+`reyin render` refuses a file that is not a valid label and says why: for `"schemaVersion": 6`
+it says `unsupported schemaVersion 6 (this build reads up to 5)`. To draw it with another
 value, give a spreadsheet whose header is `item` (one picture per row):
 
     reyin render shelf-tag.rylabel --sim --data items.csv --out shelf-tag.png
@@ -118,9 +118,10 @@ These are reader behaviour, not format changes:
 | 2 | embedded images: `meta.images`, PNG bytes in base64, keyed by `sha256:<hex>`; an `image` element names one in `source` | an editor that does not know 2 refuses the file |
 | 3 | `underline` or `strikethrough` on a text element | refused |
 | 4 | styled `runs` inside a text element (bold or italic on some of the words) | refused |
+| 5 | `editorValues` at the root: the values typed in the editor, by variable key, so the label opens with them; other readers ignore them and print the same | refused |
 
 A reader (not the JSON Schema) refuses a revision it does not know instead of opening the file and dropping what it
-cannot read. This build reads revisions 1 to 4. The record is
+cannot read. This build reads revisions 1 to 5. The record is
 [`schemas/label-format.json`](../../schemas/label-format.json).
 
 ## Files

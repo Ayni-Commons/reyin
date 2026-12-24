@@ -1019,3 +1019,10 @@ fn the_direction_buttons_follow_the_group_the_person_is_in() {
     let ups = disabled_before("aria-label=\"Move item 1 earlier\"");
     assert_eq!(ups, vec![true, true]);
 }
+
+#[test]
+fn a_single_print_is_not_called_prints() {
+    assert_eq!(super::prints_text(0u32), "0 prints");
+    assert_eq!(super::prints_text(1u32), "1 print");
+    assert_eq!(super::prints_text(5u32), "5 prints");
+}

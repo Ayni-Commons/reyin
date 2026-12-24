@@ -14,13 +14,14 @@ use reyin_batch::{
     BatchConfig, BatchError, BatchId, BatchPlan, BatchSpec, BatchState, CorePlanHost,
     CoreRunnerHost, CoreStore, PlanOrigin, RowState, Runner, RunnerSetup, TemplateRef, plan_batch,
 };
-use reyin_core::Manager;
+use reyin_core::{JobFilter, Manager};
 use reyin_data::{
     Budget, ColumnBinding, ColumnMapping, ColumnRef, Format, Limits, MappedRecords, SourceInfo,
     TableBuilder, ValidateOptions, map,
 };
 use reyin_model::ErrorCode;
 use reyin_model::driver::Driver;
+use reyin_model::event::JobState;
 use reyin_model::ids::PrinterId;
 use reyin_model::label::LabelDocument;
 use reyin_sim::{Emulator, SimDevice, SimProvider};
@@ -617,7 +618,9 @@ fn the_scanner_finds_every_encoding() {
         std::fs::write(dir.path().join("sub/f.bin"), body).unwrap();
         let hits = scan_dir(dir.path(), &all);
         assert!(
-            hits.iter().any(|(f, n)| f == "sub/f.bin" && n == name),
+            // Compared as a path: Windows writes the separator as a backslash.
+            hits.iter()
+                .any(|(f, n)| Path::new(f) == Path::new("sub/f.bin") && n == name),
             "{name}: {hits:?}"
         );
     }
@@ -717,12 +720,24 @@ async fn secret_batch_data_directory_never_holds_the_value() {
         )
         .unwrap();
         r.drive().await.unwrap();
+        // Wait for the engine's own record, not only for the page: the printer has the label a moment
+        // before the journal says so, and a stop in between leaves the row Interrupted.
+        let completed = JobFilter {
+            states: vec![JobState::Completed],
+            limit: 10,
+            ..JobFilter::default()
+        };
         for _ in 0..2000 {
-            if rig.device.printed().len() == 1 {
+            if rig.manager.jobs(completed.clone()).await.unwrap().len() == 1 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(15)).await;
         }
+        assert_eq!(
+            rig.manager.jobs(completed).await.unwrap().len(),
+            1,
+            "the journal never recorded the first job"
+        );
         // The value did reach the engine: a label was printed from it (a control that the
         // value was in play), yet the directory has no copy while the process is alive.
         assert_eq!(rig.device.printed().len(), 1);

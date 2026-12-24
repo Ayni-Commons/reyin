@@ -106,11 +106,43 @@ canvas:
   style of the first run that touches it, and the template check reports that
   element as a warning.
 
+## Values saved by the editor
+
+A label the editor saves keeps the values typed in its Variables panel, so the file opens as
+it was left. They sit in the optional root key `editorValues`, written last: an object from a
+declared variable's key to a string, number or `true`/`false`.
+
+```json
+{ "schemaVersion": 5, "id": "...", "name": "Shelf label", "...": "...",
+  "editorValues": { "price": 4.5, "product": "Green tea" } }
+```
+
+- **Only the editor reads it.** The command line, the daemon, batches, the SDK and the
+  bindings ignore the key and still take their values from their own data, so a file prints
+  the same with or without it.
+- **Some values are never written:** Secret values (whatever was typed), Counter values (the
+  counter keeps its own state), QR code and Image values, a value that does not fit its
+  variable (a text longer than its limit, an option not offered, a date that does not read),
+  a text over 16 KiB, and values beyond 1 MiB in all. Save names each value it leaves out,
+  except secrets and counters.
+- **Privacy.** A shared file holds what was typed, printed or not. The Variables panel says
+  so: "Values you type here are saved with the label. Secret values never are."
+- **Revision.** A file with values says `schemaVersion` 5; a file without values is written
+  as before, at the document's own number. Opening a revision 5 file sets the document to
+  the lowest number it needs, so a label saved with values, opened, cleared and saved
+  again comes back at that number: a label that said it (every revision 1 label does)
+  gives back its original bytes, while one that said a higher number than its content
+  needs comes back at the lower one, which more readers open. On opening, the editor reads the
+  values back through the same rule, so a file cannot plant a secret or a value its variable
+  refuses; a value for an undeclared or retyped variable is dropped.
+- **Older readers.** Reyin alpha 1 to 3, and tools that validate against their JSON Schema,
+  refuse revision 5. A label saved without values opens there as before.
+
 ## Compatibility promise: label format 1
 
 The label document (`.rylabel`, `.rytemplate`, `label.json`, `.reyin.json`) is **label format 1**. It
 is frozen from the first beta. Format 1 is every revision a reader of `v0.1.0-alpha.1` or later
-opens: `schemaVersion` 1 to 4, listed in [`schemas/label-format.json`](../../schemas/label-format.json)
+opens: `schemaVersion` 1 to 5, listed in [`schemas/label-format.json`](../../schemas/label-format.json)
 and described by [`schemas/label-document.schema.json`](../../schemas/label-document.schema.json).
 The guide is [the label format](../guides/label-format.md).
 
@@ -118,7 +150,7 @@ Throughout 1.x:
 
 - **Every label that opens today keeps opening, with the same meaning.** The test
   `crates/reyin-model/tests/compat_alpha1.rs` opens every document of the alpha.1 source tree,
-  unchanged, and one document for each of revisions 2 to 4. A change that fails it is a
+  unchanged, and one document for each of revisions 2 to 5. A change that fails it is a
   format 2 change.
 - **Only additions may change.** A release may add an optional key with a default, a new
   element type, a new value of an existing choice, a new variable kind or a new media kind. A

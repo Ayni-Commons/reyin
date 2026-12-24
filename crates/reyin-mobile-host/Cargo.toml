@@ -17,12 +17,24 @@ async-trait = "0.1"
 futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 reyin-model.workspace = true
-reyin-target = { path = "../reyin-target", version = "0.1.0-alpha.3" }
-reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.3", features = ["host-codec"] }
+reyin-target = { path = "../reyin-target", version = "0.1.0-alpha.4" }
+reyin-transport-ble = { path = "../reyin-transport-ble", version = "0.1.0-alpha.4", features = ["host-codec"] }
 serde = "1"
 serde_json = "1"
 tokio = { version = "1", default-features = false, features = ["sync", "time"] }
 uuid = "1"
+
+[features]
+# Test builds of the Android app only: sends 10,000 requests through the JNI path at launch (see
+# `src/android.rs`). Never in a shipped build.
+bridge-stress = []
+
+# The Kotlin host on Android is reached through JNI; the Java VM and the activity come from the
+# Android context the framework sets up. Both crates are already in the lock file (the framework
+# uses them).
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21.1"
+ndk-context = "0.1.1"
 
 [dev-dependencies]
 tokio = { version = "1", default-features = false, features = ["macros", "rt", "sync", "time", "test-util"] }

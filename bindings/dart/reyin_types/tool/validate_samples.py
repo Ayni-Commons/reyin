@@ -241,6 +241,40 @@ for name, mutate in [
 ]:
     expect_invalid("label-document.schema.json", "label_document.json", name, mutate)
 
+
+# Values typed in the editor: scalar values by variable key, only at schemaVersion 5.
+def with_editor_values(version, values):
+    def mutate(doc):
+        doc["schemaVersion"] = version
+        doc["editorValues"] = values
+
+    return mutate
+
+
+expect_valid_case(
+    "label-document.schema.json",
+    "label_document.json",
+    "editor values at schemaVersion 5",
+    with_editor_values(5, {"product": "Tea", "price": 8.99, "fragile": True}),
+)
+for name, mutate in [
+    ("editor values at schemaVersion 4", with_editor_values(4, {"product": "Tea"})),
+    ("an object as an editor value", with_editor_values(5, {"product": {"text": "Tea"}})),
+    ("a key that is not a variable key", with_editor_values(5, {"Product": "Tea"})),
+]:
+    expect_invalid("label-document.schema.json", "label_document.json", name, mutate)
+
+# The editor's own revision 5 fixture validates, and the same file at revision 4 does not.
+EDITOR_FIXTURE = REPO / "crates/reyin-editor-core/tests/fixtures/schema-5-editor-values.json"
+editor_fixture = json.loads(EDITOR_FIXTURE.read_text())
+label_validator = jsonschema.Draft202012Validator(
+    json.loads((SCHEMAS / "label-document.schema.json").read_text())
+)
+for error in label_validator.iter_errors(editor_fixture):
+    failures.append(f"{EDITOR_FIXTURE.name}: expected VALID, got: {error.message}")
+if label_validator.is_valid(dict(editor_fixture, schemaVersion=4)):
+    failures.append(f"{EDITOR_FIXTURE.name} at revision 4: expected INVALID, got valid")
+
 # Validate actual Dart serializer output, including absent USB patterns. This
 # gate runs after Dart dependencies/code generation, as in the dart-types job.
 encoded = subprocess.run(

@@ -190,6 +190,60 @@ mq.addEventListener('change', apply);
     let _ = document::eval(&script);
 }
 
+/// The colour the computed style reports, `rgb(r, g, b)` or `rgba(r, g, b, a)`, as `0xRRGGBB`.
+/// Anything else, and a colour that is not opaque, is `None`: the bars keep what they have.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn parse_css_rgb(text: &str) -> Option<u32> {
+    let inner = text
+        .trim()
+        .strip_prefix("rgba(")
+        .or_else(|| text.trim().strip_prefix("rgb("))?
+        .strip_suffix(')')?;
+    let parts: Vec<&str> = inner
+        .split([',', ' ', '/'])
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.len() == 4 && parts[3] != "1" {
+        return None;
+    }
+    if parts.len() != 3 && parts.len() != 4 {
+        return None;
+    }
+    let mut rgb = 0u32;
+    for part in &parts[..3] {
+        rgb = (rgb << 8) | part.parse::<u8>().ok().map(u32::from)?;
+    }
+    Some(rgb)
+}
+
+/// Runs in the page for as long as it lives: sends the colour of the page's background now and
+/// each time the theme changes (the choice in Settings, the dark style, or the phone's own dark
+/// mode), so the system bars can match what is on screen. A fixed script; it sends colours only.
+#[cfg(target_os = "android")]
+const PAGE_COLOUR_SCRIPT: &str = r#"
+const root = document.documentElement;
+let last = '';
+const report = () => {
+  const colour = getComputedStyle(document.body).backgroundColor;
+  if (colour !== last) { last = colour; dioxus.send(colour); }
+};
+report();
+new MutationObserver(report).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-dark-style'] });
+await new Promise(() => {});
+"#;
+
+/// Follows the page colour for the whole run and hands each one to the native side. The script
+/// reads the style after the attribute change has been applied (the observer runs after it).
+#[cfg(target_os = "android")]
+pub(crate) async fn follow_page_colour() {
+    let mut page = document::eval(PAGE_COLOUR_SCRIPT);
+    while let Ok(text) = page.recv::<String>().await {
+        if let Some(rgb) = parse_css_rgb(&text) {
+            crate::mobile_native::system_bars(rgb);
+        }
+    }
+}
+
 /// Every non-primitive token declared in the first :root block of
 /// styles/tokens.css, in file order. The token file is the source of truth; the
 /// test below fails when this list and the file drift apart.
@@ -266,6 +320,20 @@ pub(crate) const SEMANTIC_TOKENS: [&str; 67] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The computed colour of the page reaches the native bars as three bytes, and only when it
+    /// is opaque and well formed.
+    #[test]
+    fn the_page_colour_is_read_from_the_computed_style() {
+        assert_eq!(parse_css_rgb("rgb(246, 244, 237)"), Some(0xF6_F4_ED));
+        assert_eq!(parse_css_rgb("rgba(11, 19, 28, 1)"), Some(0x0B_13_1C));
+        assert_eq!(parse_css_rgb("rgb(11 19 28)"), Some(0x0B_13_1C));
+        assert_eq!(parse_css_rgb("rgba(11, 19, 28, 0)"), None);
+        assert_eq!(parse_css_rgb("rgb(300, 0, 0)"), None);
+        assert_eq!(parse_css_rgb("transparent"), None);
+        assert_eq!(parse_css_rgb("rgb(1, 2)"), None);
+        assert_eq!(parse_css_rgb(""), None);
+    }
 
     #[cfg(not(feature = "desktop"))]
     #[test]

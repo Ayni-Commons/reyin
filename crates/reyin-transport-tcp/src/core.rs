@@ -22,6 +22,9 @@ pub(crate) struct TransportCore {
     chunk_bytes: usize,
     state: watch::Sender<LinkState>,
     closed: AtomicBool,
+    /// Whether `write_all` may drop a closed socket, reconnect and carry on. Off for a link that
+    /// must never send a job again by itself (see [`TransportCore::single_attempt`]).
+    reconnect_in_write: bool,
 }
 
 impl TransportCore {
@@ -41,7 +44,17 @@ impl TransportCore {
             chunk_bytes: chunk_bytes.max(1),
             state,
             closed: AtomicBool::new(false),
+            reconnect_in_write: true,
         }
+    }
+
+    /// A link whose `write_all` never reconnects: a socket the printer closed, before or in
+    /// the middle of a job, ends the write with an error. The recovery would otherwise resend
+    /// the chunk that failed on a new connection, after the printer already holds the chunks
+    /// before it, and the caller could not tell. The next operation may still reconnect.
+    pub(crate) fn single_attempt(mut self) -> Self {
+        self.reconnect_in_write = false;
+        self
     }
 
     pub(crate) fn link_state(&self) -> watch::Receiver<LinkState> {
@@ -100,6 +113,11 @@ impl TransportCore {
             .expect("ensure_connected leaves a backend installed")
             .eof_pending()
         {
+            if !self.reconnect_in_write {
+                *guard = None;
+                self.set_state(LinkState::Down);
+                return Err(TransportError::Gone);
+            }
             tracing::debug!(
                 host = self.host,
                 port = self.port,
@@ -123,7 +141,7 @@ impl TransportCore {
                 .expect("ensure_connected leaves a backend installed");
             match backend.write_all(chunk).await {
                 Ok(()) => offset = end,
-                Err(error) if is_reconnectable(&error) && !retried => {
+                Err(error) if is_reconnectable(&error) && !retried && self.reconnect_in_write => {
                     tracing::debug!(
                         host = self.host,
                         port = self.port,
@@ -432,6 +450,59 @@ mod tests {
         let backends = connector.backend_states();
         assert_eq!(backends[0].lock().unwrap().writes, [b"aaaa".to_vec()]);
         assert_eq!(backends[1].lock().unwrap().writes, [b"bbbb".to_vec()]);
+    }
+
+    /// A link that must not send anything twice: a close in the middle of a job ends the write
+    /// with an error, and nothing is written to a second connection.
+    #[tokio::test]
+    async fn a_single_attempt_link_does_not_reconnect_when_the_printer_closes_mid_write() {
+        let connector = Arc::new(MockConnector::new());
+        connector.state.lock().unwrap().write_scripts = vec![
+            VecDeque::from([
+                WriteScript::Complete,
+                WriteScript::Fail(std::io::ErrorKind::BrokenPipe),
+            ]),
+            VecDeque::new(),
+        ]
+        .into();
+        let core = core_with_connector(&connector, 4).single_attempt();
+        let error = core.write_all(b"aaaabbbb").await.unwrap_err();
+        assert!(matches!(error, TransportError::Gone), "{error:?}");
+        assert_eq!(connector.connect_count(), 1, "no second connection");
+        assert_eq!(*core.link_state().borrow(), LinkState::Down);
+        let backends = connector.backend_states();
+        assert_eq!(backends[0].lock().unwrap().writes, [b"aaaa".to_vec()]);
+    }
+
+    /// The same for a socket the printer had already closed before the first byte.
+    #[tokio::test]
+    async fn a_single_attempt_link_does_not_reconnect_before_the_write() {
+        let connector = Arc::new(MockConnector::new());
+        connector.state.lock().unwrap().eof_pending_flags = vec![true, false].into();
+        let core = core_with_connector(&connector, 16).single_attempt();
+        let error = core.write_all(b"data").await.unwrap_err();
+        assert!(matches!(error, TransportError::Gone), "{error:?}");
+        assert_eq!(connector.connect_count(), 1);
+        assert_eq!(*core.link_state().borrow(), LinkState::Down);
+        assert!(
+            connector.backend_states()[0]
+                .lock()
+                .unwrap()
+                .writes
+                .is_empty()
+        );
+    }
+
+    /// Only the recovery after a drop is switched off: the first connection and the write are
+    /// the same.
+    #[tokio::test]
+    async fn a_single_attempt_link_connects_and_writes_normally() {
+        let connector = Arc::new(MockConnector::new());
+        let core = core_with_connector(&connector, 4).single_attempt();
+        core.write_all(b"aaaabbbb").await.unwrap();
+        assert_eq!(connector.connect_count(), 1);
+        let backends = connector.backend_states();
+        assert_eq!(backends[0].lock().unwrap().writes.concat(), b"aaaabbbb");
     }
 
     #[tokio::test]

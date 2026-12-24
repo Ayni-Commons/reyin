@@ -544,6 +544,10 @@ impl RunnerHost for CoreRunnerHost {
         self.manager.job(job).await?.resume(from).await
     }
 
+    async fn release_job(&self, job: &JobId) -> Result<(), Error> {
+        self.manager.job(job).await?.release().await
+    }
+
     async fn retry_rows(&self, batch: &BatchId, rows: &[u32]) -> Result<Vec<RetryRow>, Error> {
         // Held values, or the hashed snapshot of a batch that stores them. A batch with
         // secrets that is not held in memory fails here (`material`): its values are never
